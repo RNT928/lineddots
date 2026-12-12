@@ -1,35 +1,25 @@
-# The Lined Guard virus database
+# The virus database
 
-These are our own signatures. The package holds them in `signatures\`, and the
-app copies them into `%LOCALAPPDATA%\LinedGuard\db` before it starts the engine.
-Nothing is downloaded, and no ClamAV server is used.
+The package gets its database when it is built. The workflow downloads one file
+from Sanesecurity:
 
-The engine reads two kinds of file here:
+<https://ftp.swin.edu.au/sanesecurity/junk.ndb>
 
-| File | Holds | A line looks like |
-| --- | --- | --- |
-| `linedguard.hdb` | whole files, matched by MD5 | `44d88612fea8a8f36de82e1278abb02f:68:Lined-Guard.Test.Eicar` |
-| `linedguard.ndb` | byte patterns inside a file | `Lined-Guard.Tool.Mimikatz:0:*:6d696d696b61747a` |
+and puts it in `signatures\` inside the package. It is a set of spam and
+phishing signatures for the engine, and it is free to use.
 
-For `linedguard.hdb` the three parts are the MD5 of the file, its size in bytes
-(0 means any size), and the threat name.
+If that download fails, the build fails. A package whose engine cannot start is
+worse than no package.
 
-For `linedguard.ndb` the four parts are the threat name, the target type (0
-means any file), the offset (`*` means anywhere in the file, `0` means the first
-byte), and the bytes to find, written in hexadecimal.
+## Add another file
 
-## Add a signature
+Put a `.ndb`, `.hdb` or `.hsb` file in this folder. The build copies those
+files into `signatures\` next to `junk.ndb`. The name must end in one of the
+three, or the engine will not load it.
 
-1. Write the bytes of the pattern in hexadecimal, for example `malware` is
-   `6d616c77617265`.
-2. Add one line to `linedguard.ndb`.
-3. Put a new build in place and press **Update signatures**.
+The format of one line in `junk.ndb`:
 
-Keep each pattern long enough to be unlikely in a clean file. A short pattern
-finds too much.
+    Threat.Name:4:*:68657861646563696d616c
 
-## How big it is
-
-This set is small on purpose: it holds the test file and a few known tool
-patterns. It is our own database and it grows with each build. It does not
-detect as much as a large vendor database, and it does not replace one.
+That is the threat name, the file type (4 is mail), the offset (`*` is
+anywhere), and the bytes to find, written in hexadecimal.

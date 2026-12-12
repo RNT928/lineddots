@@ -59,7 +59,7 @@ Our build is already in the folder:
 
 1. `engine\` holds `guardd.exe`, `guard-scan.exe` and every library they need,
    so the folder runs on a PC with no C runtime installed.
-2. Press **Start engine**. The app copies our database from `signatures\` into
+2. Press **Start engine**. The app copies the database from `signatures\` into
    `%LOCALAPPDATA%\LinedGuard\db` and then starts the engine.
 3. The app writes `%LOCALAPPDATA%\LinedGuard\guardd.conf` (socket 3310, address
    127.0.0.1, database folder, log file) on every start and runs
@@ -67,24 +67,23 @@ Our build is already in the folder:
 
 ## The virus database
 
-The database is ours. It is the folder `signatures\` in this package:
-`linedguard.hdb` holds whole files, matched by MD5, and `linedguard.ndb` holds
-byte patterns. Nothing is downloaded and no ClamAV server is used.
+The repository holds no database. The build downloads one file from Sanesecurity
+and puts it in `signatures\` inside the package:
 
-**Update signatures** copies `signatures\` into `%LOCALAPPDATA%\LinedGuard\db`
-and asks a running engine to read the files again. That is how a newer build
-with newer signatures reaches a PC that already has an older copy.
+    https://ftp.swin.edu.au/sanesecurity/junk.ndb
 
-The build also adds two vendor databases, in the same text formats, so that
-the app catches junk mail and known bad programs:
+That set finds spam and phishing text inside mail files. It is free to use, and
+it is the only database the package has.
 
-| File | From | Finds |
-| --- | --- | --- |
-| `junk.ndb` | Sanesecurity | Spam and phishing text inside mail files |
-| `rogue.hdb` | Sanesecurity | Fake antivirus programs and other known malware |
+When the download fails, the build fails. A package whose engine cannot start is
+worse than no package.
 
-Our own set is small, and it grows with each build. `signatures\README.md`
-shows the line format and how to add one.
+**Update signatures** copies `signatures\` into `%LOCALAPPDATA%\LinedGuard\db`,
+removes every database file that the package does not hold, and asks a running
+engine to read the files again. A new build is how a newer database reaches a PC.
+
+The format of one line, and how to add a file of your own, is in
+`signatures\README.md`.
 
 ## Real-time protection
 
@@ -124,7 +123,7 @@ The app shows what the engine said, and it keeps the engine's words in
 | `%LOCALAPPDATA%\LinedGuard\db` | the virus database |
 | `%LOCALAPPDATA%\LinedGuard\quarantine` | the files moved out of their folders |
 | `engine\` | the engine programs, next to `Lined Guard.exe` |
-| `signatures\` | our database, next to `Lined Guard.exe` |
+| `signatures\` | the database the build downloaded |
 
 ## What the engine source changed
 

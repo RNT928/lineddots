@@ -157,26 +157,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path $engine | Out-Null
           Copy-Item -Path "$env:RUNNER_TEMP\engine\*" -Destination $engine -Recurse -Force
 
-          # Our own database travels with the package. The upstream updater, which
-          # downloads the ClamAV database, is not shipped.
-          Copy-Item -Path 'antivirus\signatures' -Destination (Join-Path $app 'signatures') -Recurse -Force
-          Remove-Item -Path (Join-Path $engine 'guard-update.exe') -Force -ErrorAction SilentlyContinue
+          # The database is downloaded now, when the package is built, so the
+          # repository holds no database of its own. The engine cannot start
+          # without it, so a failed download fails the build.
+          $signatures = Join-Path $app 'signatures'
+          New-Item -ItemType Directory -Force -Path $signatures | Out-Null
+          $junk = Join-Path $signatures 'junk.ndb'
+          Invoke-WebRequest -Uri 'https://ftp.swin.edu.au/sanesecurity/junk.ndb' -OutFile $junk -TimeoutSec 180
+          $size = (Get-Item $junk).Length
+          Write-Host "junk.ndb : $size bytes"
+          if ($size -lt 4096) { throw 'junk.ndb is too small to be right.' }
+          Copy-Item -Path 'antivirus\signatures\*.ndb', 'antivirus\signatures\*.hdb', 'antivirus\signatures\*.hsb' -Destination $signatures -Force -ErrorAction SilentlyContinue
 
-          # Two third-party databases in the engine's own text format: junk mail
-          # and phishing, and known bad programs. A failed download does not stop
-          # the build; the package still works with our own signatures.
-          foreach ($name in @('junk.ndb', 'rogue.hdb')) {
-            $target = Join-Path $app "signatures\$name"
-            try {
-              Invoke-WebRequest -Uri "https://ftp.swin.edu.au/sanesecurity/$name" -OutFile $target -TimeoutSec 180
-              $size = (Get-Item $target).Length
-              Write-Host "$name : $size bytes"
-              if ($size -lt 4096) { throw 'the file is too small to be right' }
-            } catch {
-              Write-Host "not downloaded: $name ($_)"
-              Remove-Item $target -ErrorAction SilentlyContinue
-            }
-          }
+          # The upstream updater, which downloads the ClamAV database, is not shipped.
+          Remove-Item -Path (Join-Path $engine 'guard-update.exe') -Force -ErrorAction SilentlyContinue
 
           # The engine programs use the C libraries from vcpkg and the C runtime
           # from Visual Studio. Put both next to the programs, so the folder runs

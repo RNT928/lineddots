@@ -609,8 +609,19 @@ bool engine_update(std::wstring& output) {
     return false;
   }
 
-  // An old ClamAV archive in the folder would load next to our own files, so it
-  // goes.
+  std::vector<std::wstring> names;
+  int copied = 0;
+  do {
+    if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+    names.push_back(found.cFileName);
+    std::wstring from = join_path(source, found.cFileName);
+    std::wstring to = join_path(db_dir(), found.cFileName);
+    if (CopyFileW(from.c_str(), to.c_str(), FALSE)) ++copied;
+  } while (FindNextFileW(search, &found));
+  FindClose(search);
+
+  // The package decides what the engine loads: a file the engine finds here and
+  // the package does not hold is an old database, and it goes.
   WIN32_FIND_DATAW old{};
   HANDLE scan = FindFirstFileW(join_path(db_dir(), L"*").c_str(), &old);
   if (scan != INVALID_HANDLE_VALUE) {
@@ -619,27 +630,29 @@ bool engine_update(std::wstring& output) {
       std::wstring name = old.cFileName;
       std::wstring lower = name;
       for (wchar_t& letter : lower) letter = (wchar_t)towlower(letter);
-      if (ends_with(lower, L".cvd") || ends_with(lower, L".cld") || ends_with(lower, L".cud"))
-        DeleteFileW(join_path(db_dir(), name).c_str());
+      bool wanted = false;
+      for (const std::wstring& kept : names) {
+        std::wstring kept_lower = kept;
+        for (wchar_t& letter : kept_lower) letter = (wchar_t)towlower(letter);
+        if (kept_lower == lower) {
+          wanted = true;
+          break;
+        }
+      }
+      if (!wanted) DeleteFileW(join_path(db_dir(), name).c_str());
     } while (FindNextFileW(scan, &old));
     FindClose(scan);
   }
-
-  int copied = 0;
-  do {
-    if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
-    std::wstring from = join_path(source, found.cFileName);
-    std::wstring to = join_path(db_dir(), found.cFileName);
-    if (CopyFileW(from.c_str(), to.c_str(), FALSE)) ++copied;
-  } while (FindNextFileW(search, &found));
-  FindClose(search);
 
   if (copied == 0 || !engine_has_database()) {
     output = L"No signature file could be copied from " + source + L".";
     return false;
   }
   wchar_t line[64] = {0};
-  swprintf_s(line, L"%d signature files are ready.", copied);
+  if (copied == 1)
+    swprintf_s(line, L"1 signature file is ready.");
+  else
+    swprintf_s(line, L"%d signature files are ready.", copied);
   output = line;
 
   EngineStatus status = engine_status();
