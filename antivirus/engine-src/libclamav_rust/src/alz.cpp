@@ -162,10 +162,11 @@ struct LocalHeader {
 /* Read one local file header. The signature is already read. */
 bool parse_local_header(Reader &reader, LocalHeader &header, std::string &error)
 {
-    uint8_t small = 0;
+    /* Not named 'small': the Windows headers use that name for 'char'. */
+    uint8_t flag = 0;
 
     if (!reader.u16(header.name_length) || !reader.u8(header.attribute) ||
-        !reader.u32(header.time_date) || !reader.u8(header.descriptor) || !reader.u8(small)) {
+        !reader.u32(header.time_date) || !reader.u8(header.descriptor) || !reader.u8(flag)) {
         error = "ALZ: cannot read the file header";
         return false;
     }
@@ -177,7 +178,7 @@ bool parse_local_header(Reader &reader, LocalHeader &header, std::string &error)
 
     const uint8_t size_bytes = static_cast<uint8_t>(header.descriptor / 0x10);
     if (size_bytes > 0) {
-        if (!reader.u8(header.compression) || !reader.u8(small) || !reader.u32(header.crc)) {
+        if (!reader.u8(header.compression) || !reader.u8(flag) || !reader.u32(header.crc)) {
             error = "ALZ: cannot read the compression fields";
             return false;
         }

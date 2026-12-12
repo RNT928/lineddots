@@ -212,7 +212,7 @@ std::vector<uint8_t> shrink_vertical(const std::vector<uint8_t> &source, uint32_
 
 /* Grey picture at 32 by 32, with the same grey weights as Pillow. */
 bool make_small_grey(const std::vector<uint8_t> &rgb, uint32_t width, uint32_t height,
-                     std::array<float, kSide * kSide> &small)
+                     std::array<float, kSide * kSide> &target)
 {
     if (width == 0 || height == 0 || rgb.size() < static_cast<size_t>(width) * height * 3) {
         return false;
@@ -231,8 +231,8 @@ bool make_small_grey(const std::vector<uint8_t> &rgb, uint32_t width, uint32_t h
     std::vector<uint8_t> both = shrink_vertical(rows, static_cast<uint32_t>(kSide), height,
                                                 static_cast<uint32_t>(kSide));
 
-    for (size_t i = 0; i < small.size(); i++) {
-        small[i] = static_cast<float>(both[i]);
+    for (size_t i = 0; i < target.size(); i++) {
+        target[i] = static_cast<float>(both[i]);
     }
     return true;
 }
