@@ -230,6 +230,9 @@ struct cli_mtarget {
 };
 
 #define CLI_MTARGETS 15
+/* The engine's C code is the only user of this table. C++ does not allow the
+ * plain 0 in an enum array, so C++ sees the table type and not the data. */
+#ifndef __cplusplus
 static const struct cli_mtarget cli_mtargets[CLI_MTARGETS] = {
     /* All types for target, name, idx, ac_only, pre-filtering?, # of types */
     {{CL_TYPE_ANY, 0, 0, 0, 0, 0, 0, 0, 0, 0}, "GENERIC", TARGET_GENERIC, 0, 1, 1},
@@ -247,6 +250,7 @@ static const struct cli_mtarget cli_mtargets[CLI_MTARGETS] = {
     {{CL_TYPE_JAVA, 0, 0, 0, 0, 0, 0, 0, 0, 0}, "JAVA", TARGET_JAVA, 1, 0, 1},
     {{CL_TYPE_INTERNAL, 0, 0, 0, 0, 0, 0, 0, 0, 0}, "INTERNAL", TARGET_INTERNAL, 1, 0, 1},
     {{CL_TYPE_OTHER, 0, 0, 0, 0, 0, 0, 0, 0, 0}, "OTHER", TARGET_OTHER, 1, 0, 1}};
+#endif
 
 // clang-format off
 
