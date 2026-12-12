@@ -45,6 +45,9 @@ what Windows itself has.
 - **Show in folder** (or a double-click on a row) opens the file in Explorer.
 - **Scan a file...** and **Scan a folder...** start a scan. The scan runs in
   the background, so the window stays usable; **Stop** ends it early.
+- **Real-time: on/off** turns the watcher on. While it is on, every new file in
+  Downloads, Desktop, Documents and Temp is scanned, and a threat goes to
+  quarantine at once. The choice is kept for the next start.
 
 ## Give it an engine
 
@@ -72,8 +75,35 @@ byte patterns. Nothing is downloaded and no ClamAV server is used.
 and asks a running engine to read the files again. That is how a newer build
 with newer signatures reaches a PC that already has an older copy.
 
-The set is small, and it grows with each build. `signatures\README.md` shows
-the line format and how to add one.
+The build also adds two vendor databases, in the same text formats, so that
+the app catches junk mail and known bad programs:
+
+| File | From | Finds |
+| --- | --- | --- |
+| `junk.ndb` | Sanesecurity | Spam and phishing text inside mail files |
+| `rogue.hdb` | Sanesecurity | Fake antivirus programs and other known malware |
+
+Our own set is small, and it grows with each build. `signatures\README.md`
+shows the line format and how to add one.
+
+## Real-time protection
+
+Press **Real-time: on** to watch the folders where new files land. Every 1.5
+seconds the app looks for a file that is new or changed, waits until it stops
+growing, scans it through the engine, and moves a threat to quarantine at once.
+The **Scan results** list gets a row for each one.
+
+That is how a junk mail attachment, a fake installer or a dropped download is
+stopped without a manual scan.
+
+What it does not do:
+
+- It has no kernel driver. A file is removed a moment after it lands, not
+  blocked inside the file system. A program that starts itself in that moment
+  is not stopped.
+- Files larger than 64 MB are skipped in the background.
+- Only those four folders are watched.
+- It needs the engine: with no engine, the button says so.
 
 ## When the engine does not start
 

@@ -10,8 +10,12 @@
 #include <shellapi.h>
 
 #include <cstdio>
+#include <map>
 #include <string>
+#include <string.h>
+#include <utility>
 #include <vector>
+#include <wchar.h>
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -31,6 +35,7 @@ enum : int {
   IDC_UPDATE,
   IDC_STARTENGINE,
   IDC_STOP,
+  IDC_REALTIME = 205,
   IDC_QUARANTINE = 210,
   IDC_RESTORE,
   IDC_REMOVE,
@@ -47,7 +52,8 @@ enum : UINT {
   WM_SCAN_DONE,
   WM_ENGINE_READY,
   WM_ENGINE_STEP,
-  WM_UPDATE_DONE
+  WM_UPDATE_DONE,
+  WM_REALTIME_HIT
 };
 
 const wchar_t kClassName[] = L"LinedGuardWindow";
@@ -66,6 +72,7 @@ struct App {
   HWND update = nullptr;
   HWND startEngine = nullptr;
   HWND stopButton = nullptr;
+  HWND realtime = nullptr;
   HWND quarantineButton = nullptr;
   HWND restoreButton = nullptr;
   HWND removeButton = nullptr;
@@ -80,7 +87,11 @@ struct App {
 
   int page = 0;  // 0 results, 1 quarantine, 2 history
   bool scanning = false;
-  bool starting = false;  // the engine start runs in the background
+  bool starting = false;      // the engine start runs in the background
+  volatile LONG realtimeOn = 0;  // the watcher thread runs
+  volatile LONG realtimeFiles = 0;
+  volatile LONG realtimeThreats = 0;
+  bool realtimeWanted = false;  // start it again when the engine comes up
   volatile LONG cancel = 0;
   long long scanStart = 0;
   int scanFiles = 0;
@@ -160,8 +171,8 @@ void layout_controls(HWND window) {
 
   int row2 = height - margin - 30;
   int row1 = row2 - 38;
-  HWND first[5] = {g.scanFile, g.scanFolder, g.update, g.startEngine, g.stopButton};
-  for (int i = 0; i < 5; ++i) {
+  HWND first[6] = {g.scanFile, g.scanFolder, g.update, g.startEngine, g.stopButton, g.realtime};
+  for (int i = 0; i < 6; ++i) {
     MoveWindow(first[i], margin + i * (button + gap), row1, button, 30, TRUE);
   }
   HWND second[4] = {g.quarantineButton, g.restoreButton, g.removeButton, g.openFolderButton};
@@ -378,6 +389,197 @@ DWORD WINAPI update_thread(LPVOID) {
   bool ok = guard::engine_update(output);
   PostMessageW(g.window, WM_UPDATE_DONE, ok ? 1 : 0, (LPARAM)new std::wstring(output));
   return 0;
+}
+
+// ---------------------------------------------------------------- real-time
+
+// A file is checked only after it stops changing: a download arrives in pieces,
+// and a half-written file is either a false alarm or a miss.
+struct FileStamp {
+  unsigned long long size = 0;
+  unsigned long long written = 0;
+};
+
+struct RealtimeHit {
+  std::wstring path;
+  std::wstring signature;
+  unsigned long long size = 0;
+  bool moved = false;  // it is in quarantine now
+  guard::QuarantineItem item;
+};
+
+unsigned long long file_ticks() {
+  FILETIME now{};
+  GetSystemTimeAsFileTime(&now);
+  return ((unsigned long long)now.dwHighDateTime << 32) | now.dwLowDateTime;
+}
+
+bool under_folder(const std::wstring& path, const std::wstring& folder) {
+  if (folder.empty() || path.size() <= folder.size()) return false;
+  return _wcsnicmp(path.c_str(), folder.c_str(), folder.size()) == 0;
+}
+
+// Where new files land: a download, a mail attachment saved from a mail
+// program, something dropped on the desktop, and a temporary copy.
+std::vector<std::wstring> watched_folders() {
+  std::vector<std::wstring> folders;
+  wchar_t home[MAX_PATH] = {0};
+  DWORD got = GetEnvironmentVariableW(L"USERPROFILE", home, MAX_PATH);
+  if (got > 0 && got < MAX_PATH) {
+    std::wstring root = home;
+    for (const wchar_t* name : {L"Downloads", L"Desktop", L"Documents"}) {
+      std::wstring path = guard::join_path(root, name);
+      if (guard::file_exists(path)) folders.push_back(path);
+    }
+  }
+  wchar_t temporary[MAX_PATH] = {0};
+  DWORD length = GetTempPathW(MAX_PATH, temporary);
+  if (length > 0 && length < MAX_PATH) {
+    std::wstring path = temporary;
+    while (!path.empty() && (path.back() == L'\\' || path.back() == L'/')) path.pop_back();
+    if (!path.empty()) folders.push_back(path);
+  }
+  return folders;
+}
+
+void stamp_scan(const std::wstring& folder, int depth, std::map<std::wstring, FileStamp>& seen,
+                std::vector<std::pair<std::wstring, FileStamp>>& fresh, unsigned long long now, bool report) {
+  WIN32_FIND_DATAW found{};
+  HANDLE search = FindFirstFileW(guard::join_path(folder, L"*").c_str(), &found);
+  if (search == INVALID_HANDLE_VALUE) return;
+  do {
+    std::wstring name = found.cFileName;
+    if (name == L"." || name == L"..") continue;
+    std::wstring path = folder + L"\\" + name;
+    if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+      if (depth > 0 && (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0)
+        stamp_scan(path, depth - 1, seen, fresh, now, report);
+      continue;
+    }
+    if ((found.dwFileAttributes & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_DEVICE)) != 0) continue;
+    FileStamp stamp;
+    stamp.size = ((unsigned long long)found.nFileSizeHigh << 32) | found.nFileSizeLow;
+    stamp.written =
+        ((unsigned long long)found.ftLastWriteTime.dwHighDateTime << 32) | found.ftLastWriteTime.dwLowDateTime;
+    // Still being written in the last second, or too big to check in the background.
+    if (stamp.size == 0 || stamp.written + 10000000ULL > now) continue;
+    std::map<std::wstring, FileStamp>::iterator known = seen.find(path);
+    bool changed =
+        known == seen.end() || known->second.size != stamp.size || known->second.written != stamp.written;
+    seen[path] = stamp;
+    if (report && changed && stamp.size <= 64ULL * 1024 * 1024) fresh.push_back(std::make_pair(path, stamp));
+  } while (FindNextFileW(search, &found));
+  FindClose(search);
+}
+
+DWORD WINAPI realtime_thread(LPVOID) {
+  std::map<std::wstring, FileStamp> seen;
+  std::vector<std::wstring> folders = watched_folders();
+  std::wstring skipData = guard::data_dir();
+  std::wstring skipEngine = guard::engine_dir();
+
+  {
+    // What is already there is not new.
+    std::vector<std::pair<std::wstring, FileStamp>> old;
+    unsigned long long now = file_ticks();
+    for (const std::wstring& folder : folders) stamp_scan(folder, 3, seen, old, now, false);
+  }
+
+  while (InterlockedCompareExchange(&g.realtimeOn, 1, 1) == 1) {
+    Sleep(1500);
+    if (InterlockedCompareExchange(&g.realtimeOn, 1, 1) != 1) break;
+
+    std::vector<std::pair<std::wstring, FileStamp>> fresh;
+    unsigned long long now = file_ticks();
+    for (const std::wstring& folder : folders) stamp_scan(folder, 3, seen, fresh, now, true);
+
+    for (const std::pair<std::wstring, FileStamp>& item : fresh) {
+      if (InterlockedCompareExchange(&g.realtimeOn, 1, 1) != 1) break;
+      if (under_folder(item.first, skipData) || under_folder(item.first, skipEngine)) continue;
+
+      std::wstring signature;
+      std::wstring error;
+      guard::ScanOutcome outcome = guard::engine_scan(item.first, signature, error);
+      if (outcome == guard::ScanOutcome::Clean) {
+        InterlockedIncrement(&g.realtimeFiles);
+        continue;
+      }
+      if (outcome != guard::ScanOutcome::Infected) continue;
+
+      InterlockedIncrement(&g.realtimeThreats);
+      RealtimeHit* hit = new RealtimeHit();
+      hit->path = item.first;
+      hit->signature = signature;
+      hit->size = item.second.size;
+      hit->item.id = guard::new_id();
+      hit->item.original = item.first;
+      hit->item.signature = signature;
+      hit->item.size = item.second.size;
+      hit->item.at = guard::now_ticks();
+      // The file goes to quarantine before the window hears about it, so a
+      // newer, faster copy cannot slip in.
+      hit->moved = guard::move_file(item.first, g.store.payload_path(hit->item.id));
+      PostMessageW(g.window, WM_REALTIME_HIT, 0, (LPARAM)hit);
+    }
+  }
+  return 0;
+}
+
+bool read_realtime_setting() {
+  FILE* file = nullptr;
+  if (_wfopen_s(&file, guard::join_path(guard::data_dir(), L"realtime.txt").c_str(), L"rb") != 0 || !file)
+    return false;
+  char text[8] = {0};
+  size_t got = fread(text, 1, sizeof text - 1, file);
+  fclose(file);
+  return got > 0 && text[0] == '1';
+}
+
+void save_realtime_setting(bool on) {
+  guard::make_dirs(guard::data_dir());
+  FILE* file = nullptr;
+  if (_wfopen_s(&file, guard::join_path(guard::data_dir(), L"realtime.txt").c_str(), L"wb") != 0 || !file) return;
+  fputs(on ? "1" : "0", file);
+  fclose(file);
+}
+
+void show_realtime_button() {
+  SetWindowTextW(g.realtime, g.realtimeOn ? L"Real-time: on" : L"Real-time: off");
+}
+
+void start_realtime() {
+  if (InterlockedCompareExchange(&g.realtimeOn, 0, 0) != 0) return;
+  if (!g.engine.running) {
+    set_message(L"Start the engine first. Real-time protection needs it.");
+    return;
+  }
+  g.realtimeWanted = true;
+  save_realtime_setting(true);
+  InterlockedExchange(&g.realtimeFiles, 0);
+  InterlockedExchange(&g.realtimeThreats, 0);
+  InterlockedExchange(&g.realtimeOn, 1);
+  show_realtime_button();
+  CloseHandle(CreateThread(nullptr, 0, realtime_thread, nullptr, 0, nullptr));
+  set_message(L"Real-time protection is on: Downloads, Desktop, Documents and Temp.");
+}
+
+void stop_realtime() {
+  InterlockedExchange(&g.realtimeOn, 0);
+  g.realtimeWanted = false;
+  save_realtime_setting(false);
+  show_realtime_button();
+  wchar_t line[176] = {0};
+  swprintf_s(line, L"Real-time protection is off. It checked %ld files and stopped %ld threats.",
+             InterlockedCompareExchange(&g.realtimeFiles, 0, 0),
+             InterlockedCompareExchange(&g.realtimeThreats, 0, 0));
+  set_message(line);
+}
+
+void toggle_realtime() {
+  if (InterlockedCompareExchange(&g.realtimeOn, 0, 0) != 0)
+    stop_realtime();
+  else
+    start_realtime();
 }
 
 void start_scan(const std::wstring& root) {
@@ -609,6 +811,7 @@ void create_controls(HWND window) {
   g.update = make_button(window, L"Update signatures", IDC_UPDATE);
   g.startEngine = make_button(window, L"Start engine", IDC_STARTENGINE);
   g.stopButton = make_button(window, L"Stop", IDC_STOP);
+  g.realtime = make_button(window, L"Real-time: off", IDC_REALTIME);
 
   g.quarantineButton = make_button(window, L"Quarantine", IDC_QUARANTINE);
   g.restoreButton = make_button(window, L"Put back", IDC_RESTORE);
@@ -627,6 +830,8 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
       create_controls(window);
       g.store.load();
       show_page(0);
+      g.realtimeWanted = read_realtime_setting();
+      show_realtime_button();
       set_message(L"Ready. The engine answers on 127.0.0.1:3310.");
       CloseHandle(CreateThread(nullptr, 0, engine_watch_thread, nullptr, 0, nullptr));
       return 0;
@@ -668,6 +873,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             InterlockedExchange(&g.cancel, 1);
             set_message(L"Stopping...");
           }
+          return 0;
+        case IDC_REALTIME:
+          toggle_realtime();
           return 0;
         case IDC_QUARANTINE:
           quarantine_selected();
@@ -761,7 +969,12 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         MessageBoxW(g.window, text.c_str(), L"Lined Guard: the engine did not start", MB_ICONWARNING);
         return 0;
       }
-      if (g.engine.running) set_message(L"The engine is running.");
+      if (g.engine.running) {
+        if (g.realtimeWanted && InterlockedCompareExchange(&g.realtimeOn, 0, 0) == 0)
+          start_realtime();
+        else
+          set_message(L"The engine is running.");
+      }
       return 0;
     }
     case WM_ENGINE_STEP: {
@@ -790,7 +1003,30 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
       set_message(L"Signatures: " + text);
       return 0;
     }
+    case WM_REALTIME_HIT: {
+      RealtimeHit* hit = (RealtimeHit*)lparam;
+      guard::Threat threat;
+      threat.path = hit->path;
+      threat.signature = hit->signature;
+      threat.size = hit->size;
+      threat.at = guard::now_ticks();
+      threat.state = hit->moved ? 1 : 0;
+      g.store.threats.insert(g.store.threats.begin(), threat);
+      if (hit->moved) g.store.quarantine.insert(g.store.quarantine.begin(), hit->item);
+      g.store.save_threats();
+      if (hit->moved) g.store.save_quarantine();
+      if (g.page == 0) refresh_list();
+      if (hit->moved)
+        set_message(L"Real-time: stopped " + guard::file_name(hit->path) + L" (" + hit->signature + L")");
+      else
+        set_message(L"Real-time: found " + guard::file_name(hit->path) + L" (" + hit->signature +
+                    L"), but the file is in use and could not be moved.");
+      delete hit;
+      return 0;
+    }
     case WM_CLOSE:
+      // The choice is kept for the next start; only the thread stops.
+      InterlockedExchange(&g.realtimeOn, 0);
       DestroyWindow(window);
       return 0;
     case WM_DESTROY:
