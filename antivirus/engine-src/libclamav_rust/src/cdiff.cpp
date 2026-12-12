@@ -45,6 +45,12 @@ void cli_dbgmsg_no_inline(const char *str, ...);
 uint8_t cli_get_debug_flag(void);
 }
 
+/* The Windows stand-ins in w32_stat.h turn rename() into w32_rename(). This file
+ * uses std::filesystem, so that name must go. */
+#ifdef rename
+#undef rename
+#endif
+
 namespace {
 
 /* Size of a digital signature. */

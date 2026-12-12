@@ -36,6 +36,8 @@ target_include_directories(clamav_rust
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/libclamav
+        ${CMAKE_SOURCE_DIR}/libclamunrar_iface
+        ${CMAKE_SOURCE_DIR}/libclammspack
         ${CMAKE_BINARY_DIR}
         ${JSONC_INCLUDE_DIRS})
 
