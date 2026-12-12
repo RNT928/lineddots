@@ -330,20 +330,17 @@ DWORD WINAPI engine_watch_thread(LPVOID) {
   return 0;
 }
 
-// Starts the engine on a worker thread: a first start downloads the database,
-// which takes minutes, and then the engine needs time to load it.
-DWORD WINAPI start_engine_thread(LPVOID parameter) {
-  bool update_first = parameter != nullptr;
-  if (update_first) {
-    PostMessageW(g.window, WM_ENGINE_STEP, 0,
-                 (LPARAM)new std::wstring(L"Downloading the virus database, this can take a while..."));
-    std::wstring output;
-    if (!guard::engine_update(output)) {
-      std::wstring text = L"The virus database could not be downloaded.";
-      if (!output.empty()) text += L"\n\n" + short_output(output);
-      PostMessageW(g.window, WM_ENGINE_READY, 0, (LPARAM)new std::wstring(text));
-      return 0;
-    }
+// Starts the engine on a worker thread: our database is copied first, then the
+// engine needs time to load it.
+DWORD WINAPI start_engine_thread(LPVOID) {
+  PostMessageW(g.window, WM_ENGINE_STEP, 0,
+               (LPARAM)new std::wstring(L"Installing the virus database..."));
+  std::wstring output;
+  if (!guard::engine_update(output)) {
+    std::wstring text = L"The virus database could not be installed.";
+    if (!output.empty()) text += L"\n\n" + short_output(output);
+    PostMessageW(g.window, WM_ENGINE_READY, 0, (LPARAM)new std::wstring(text));
+    return 0;
   }
 
   PostMessageW(g.window, WM_ENGINE_STEP, 0, (LPARAM)new std::wstring(L"Starting the engine..."));
@@ -365,7 +362,7 @@ DWORD WINAPI start_engine_thread(LPVOID parameter) {
   return 0;
 }
 
-void begin_start_engine(bool update_first) {
+void begin_start_engine() {
   if (g.starting) {
     set_message(L"The engine is starting...");
     return;
@@ -373,8 +370,7 @@ void begin_start_engine(bool update_first) {
   g.starting = true;
   update_buttons();
   set_message(L"Starting the engine...");
-  CloseHandle(CreateThread(nullptr, 0, start_engine_thread, update_first ? (LPVOID)1 : nullptr, 0,
-                           nullptr));
+  CloseHandle(CreateThread(nullptr, 0, start_engine_thread, nullptr, 0, nullptr));
 }
 
 DWORD WINAPI update_thread(LPVOID) {
@@ -397,7 +393,7 @@ void start_scan(const std::wstring& root) {
     int answer = MessageBoxW(g.window, L"The engine is not running. Start it now?", L"Lined Guard",
                              MB_ICONQUESTION | MB_YESNO);
     if (answer != IDYES) return;
-    begin_start_engine(!guard::engine_has_database());
+    begin_start_engine();
     return;
   }
 
@@ -559,24 +555,12 @@ void start_engine_now() {
     set_message(L"The engine is starting...");
     return;
   }
-  bool first_time = !guard::engine_has_database();
-  if (first_time) {
-    int answer = MessageBoxW(
-        g.window,
-        L"There is no virus database on this PC yet, and the engine cannot start without one.\n\n"
-        L"Download it now? It needs internet and takes a few minutes.",
-        L"Lined Guard", MB_ICONQUESTION | MB_YESNO);
-    if (answer != IDYES) {
-      set_message(L"The engine needs a virus database. Press Update signatures first.");
-      return;
-    }
-  }
-  begin_start_engine(first_time);
+  begin_start_engine();
 }
 
 void update_signatures() {
   if (g.scanning) return;
-  set_message(L"Downloading signatures...");
+  set_message(L"Installing signatures...");
   EnableWindow(g.update, FALSE);
   CloseHandle(CreateThread(nullptr, 0, update_thread, nullptr, 0, nullptr));
 }

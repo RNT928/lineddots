@@ -164,84 +164,6 @@ void parse_version(const std::wstring& reply, EngineStatus& status) {
   }
 }
 
-bool run_tool(const std::wstring& exe, const std::wstring& args, DWORD timeout_ms, std::string& output,
-              DWORD& exit_code) {
-  exit_code = 0;
-  SECURITY_ATTRIBUTES inherit{};
-  inherit.nLength = sizeof inherit;
-  inherit.bInheritHandle = TRUE;
-
-  HANDLE read_end = nullptr;
-  HANDLE write_end = nullptr;
-  if (!CreatePipe(&read_end, &write_end, &inherit, 0)) return false;
-  SetHandleInformation(read_end, HANDLE_FLAG_INHERIT, 0);
-
-  // A program that never reads its input still needs a handle there, or
-  // CreateProcess refuses to start it.
-  HANDLE quiet_input = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit,
-                                   OPEN_EXISTING, 0, nullptr);
-
-  STARTUPINFOW startup{};
-  startup.cb = sizeof startup;
-  startup.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-  startup.wShowWindow = SW_HIDE;
-  startup.hStdInput = quiet_input;
-  startup.hStdOutput = write_end;
-  startup.hStdError = write_end;
-
-  PROCESS_INFORMATION process{};
-  std::wstring command = L"\"" + exe + L"\" " + args;
-  std::vector<wchar_t> mutable_command(command.begin(), command.end());
-  mutable_command.push_back(L'\0');
-
-  BOOL started = CreateProcessW(nullptr, mutable_command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
-                               nullptr, nullptr, &startup, &process);
-  CloseHandle(write_end);
-  if (quiet_input != nullptr && quiet_input != INVALID_HANDLE_VALUE) CloseHandle(quiet_input);
-  if (!started) {
-    CloseHandle(read_end);
-    return false;
-  }
-
-  DWORD started_at = GetTickCount();
-  bool timed_out = false;
-  for (;;) {
-    DWORD available = 0;
-    if (!PeekNamedPipe(read_end, nullptr, 0, nullptr, &available, nullptr)) break;
-    if (available > 0) {
-      char buffer[4096];
-      DWORD got = 0;
-      if (ReadFile(read_end, buffer, sizeof buffer, &got, nullptr) && got > 0) {
-        output.append(buffer, got);
-        continue;
-      }
-      break;
-    }
-    if (WaitForSingleObject(process.hProcess, 100) == WAIT_OBJECT_0) {
-      // Take what is left in the pipe, then stop.
-      for (;;) {
-        char buffer[4096];
-        DWORD got = 0;
-        if (!PeekNamedPipe(read_end, nullptr, 0, nullptr, &available, nullptr) || available == 0) break;
-        if (!ReadFile(read_end, buffer, sizeof buffer, &got, nullptr) || got == 0) break;
-        output.append(buffer, got);
-      }
-      break;
-    }
-    if (GetTickCount() - started_at > timeout_ms) {
-      timed_out = true;
-      TerminateProcess(process.hProcess, 1);
-      break;
-    }
-  }
-
-  CloseHandle(read_end);
-  CloseHandle(process.hThread);
-  if (!timed_out) GetExitCodeProcess(process.hProcess, &exit_code);
-  CloseHandle(process.hProcess);
-  return !timed_out;
-}
-
 void walk_into(const std::wstring& dir, std::vector<std::wstring>& out, volatile LONG* cancel) {
   if (out.size() > 200000) return;
   std::wstring pattern = dir;
@@ -672,57 +594,65 @@ bool engine_wait_ready(int seconds) {
   return false;
 }
 
+// Our own database ships next to the programs, in <exe>\signatures. The engine
+// reads it from the data folder, so the app copies it there, and asks an engine
+// that is already running to read the files again. Nothing is downloaded.
 bool engine_update(std::wstring& output) {
-  std::wstring program = join_path(engine_dir(), L"guard-update.exe");
-  if (!file_exists(program)) {
-    output = L"engine\\guard-update.exe is missing. Unzip the Lined Guard package again.";
-    return false;
-  }
   make_dirs(data_dir());
   make_dirs(db_dir());
 
-  // The updater stops when it cannot read its settings file, and the file next
-  // to the program is not ours, so the app writes one of its own.
-  // --config-file is long only: -c means something else to this program.
-  std::wstring conf = join_path(data_dir(), L"guard-update.conf");
-  std::wstring settings = L"DatabaseDirectory \"" + db_dir() + L"\"\n" +
-                          L"DatabaseMirror database.clamav.net\n"
-                          L"LogFile \"" +
-                          join_path(data_dir(), L"guard-update.log") + L"\"\n"
-                          L"LogFileMaxSize 2M\n";
-  std::string settings_utf8 = wide_to_utf8(settings);
-  FILE* file = nullptr;
-  if (_wfopen_s(&file, conf.c_str(), L"wb") != 0 || !file) {
-    output = L"The updater settings could not be written to " + conf + L".";
-    return false;
-  }
-  fwrite(settings_utf8.data(), 1, settings_utf8.size(), file);
-  fclose(file);
-
-  std::string text;
-  DWORD code = 0;
-  bool ran = run_tool(program, L"--config-file \"" + conf + L"\" --foreground", 1800000, text, code);
-  // The whole of it stays on disk, so nothing is lost when the window has to
-  // cut it short.
-  write_lines(join_path(data_dir(), L"guard-update.out.log"), text);
-  output = trim(utf8_to_wide(text));
-  if (output.empty()) output = tail_of(join_path(data_dir(), L"guard-update.log"));
-  if (!ran) {
-    if (output.empty()) output = L"The updater did not finish in time.";
+  std::wstring source = join_path(exe_dir(), L"signatures");
+  WIN32_FIND_DATAW found{};
+  HANDLE search = FindFirstFileW(join_path(source, L"*").c_str(), &found);
+  if (search == INVALID_HANDLE_VALUE) {
+    output = L"The package has no signatures folder: " + source + L". Unzip the Lined Guard package again.";
     return false;
   }
 
-  // A program that exits with zero can still have written nothing: trust the
-  // folder, not the exit code alone.
-  bool have_database = engine_has_database();
-  if (code != 0 || !have_database) {
-    wchar_t line[128] = {0};
-    swprintf_s(line, L"The updater stopped with code %lu.", code);
-    std::wstring reason = line;
-    if (!output.empty()) reason += L"\n" + output;
-    if (!have_database) reason += L"\nThe database folder is still empty: " + db_dir();
-    output = reason;
+  // An old ClamAV archive in the folder would load next to our own files, so it
+  // goes.
+  WIN32_FIND_DATAW old{};
+  HANDLE scan = FindFirstFileW(join_path(db_dir(), L"*").c_str(), &old);
+  if (scan != INVALID_HANDLE_VALUE) {
+    do {
+      if ((old.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+      std::wstring name = old.cFileName;
+      std::wstring lower = name;
+      for (wchar_t& letter : lower) letter = (wchar_t)towlower(letter);
+      if (ends_with(lower, L".cvd") || ends_with(lower, L".cld") || ends_with(lower, L".cud"))
+        DeleteFileW(join_path(db_dir(), name).c_str());
+    } while (FindNextFileW(scan, &old));
+    FindClose(scan);
+  }
+
+  int copied = 0;
+  do {
+    if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+    std::wstring from = join_path(source, found.cFileName);
+    std::wstring to = join_path(db_dir(), found.cFileName);
+    if (CopyFileW(from.c_str(), to.c_str(), FALSE)) ++copied;
+  } while (FindNextFileW(search, &found));
+  FindClose(search);
+
+  if (copied == 0 || !engine_has_database()) {
+    output = L"No signature file could be copied from " + source + L".";
     return false;
+  }
+  wchar_t line[64] = {0};
+  swprintf_s(line, L"%d signature files are ready.", copied);
+  output = line;
+
+  EngineStatus status = engine_status();
+  if (status.running) {
+    SOCKET sock = connect_engine(30000);
+    if (sock != INVALID_SOCKET) {
+      char answer[256] = {0};
+      if (send_all(sock, "RELOAD\0", 7) && read_reply(sock, answer, sizeof answer)) {
+        std::wstring reply = trim(utf8_to_wide(answer));
+        if (!reply.empty()) output += L" Engine says: " + reply;
+      }
+      closesocket(sock);
+    }
   }
   return true;
 }

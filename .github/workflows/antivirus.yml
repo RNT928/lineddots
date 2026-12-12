@@ -157,6 +157,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path $engine | Out-Null
           Copy-Item -Path "$env:RUNNER_TEMP\engine\*" -Destination $engine -Recurse -Force
 
+          # Our own database travels with the package. The upstream updater, which
+          # downloads the ClamAV database, is not shipped.
+          Copy-Item -Path 'antivirus\signatures' -Destination (Join-Path $app 'signatures') -Recurse -Force
+          Remove-Item -Path (Join-Path $engine 'guard-update.exe') -Force -ErrorAction SilentlyContinue
+
           # The engine programs use the C libraries from vcpkg and the C runtime
           # from Visual Studio. Put both next to the programs, so the folder runs
           # on a PC that has neither installed.

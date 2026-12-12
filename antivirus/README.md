@@ -52,35 +52,39 @@ The app talks to the engine on `127.0.0.1:3310`, the daemon socket, which is how
 the engine works on Windows. With no engine, the app says so and offers to start
 one.
 
-**Option 1: our build (already in the folder)**
+Our build is already in the folder:
 
-1. `engine\` holds `guardd.exe`, `guard-scan.exe`, `guard-update.exe` and every
-   library they need, so the folder runs on a PC with no C runtime installed.
-2. Press **Start engine**. On a PC with no virus database yet, the app first
-   downloads the database into `%LOCALAPPDATA%\LinedGuard\db` (a few minutes),
-   then starts the engine. **Update signatures** downloads it later, alone.
+1. `engine\` holds `guardd.exe`, `guard-scan.exe` and every library they need,
+   so the folder runs on a PC with no C runtime installed.
+2. Press **Start engine**. The app copies our database from `signatures\` into
+   `%LOCALAPPDATA%\LinedGuard\db` and then starts the engine.
 3. The app writes `%LOCALAPPDATA%\LinedGuard\guardd.conf` (socket 3310, address
    127.0.0.1, database folder, log file) on every start and runs
    `engine\guardd.exe` with it.
 
-**Option 2: an installed ClamAV**
+## The virus database
 
-1. Install ClamAV from <https://www.clamav.net/downloads>.
-2. In `clamd.conf` set `TCPSocket 3310` and `TCPAddr 127.0.0.1`.
-3. Run `clamd.exe`, then start the app.
+The database is ours. It is the folder `signatures\` in this package:
+`linedguard.hdb` holds whole files, matched by MD5, and `linedguard.ndb` holds
+byte patterns. Nothing is downloaded and no ClamAV server is used.
+
+**Update signatures** copies `signatures\` into `%LOCALAPPDATA%\LinedGuard\db`
+and asks a running engine to read the files again. That is how a newer build
+with newer signatures reaches a PC that already has an older copy.
+
+The set is small, and it grows with each build. `signatures\README.md` shows
+the line format and how to add one.
 
 ## When the engine does not start
 
-The app shows what the engine said, and it keeps the words of both programs in
+The app shows what the engine said, and it keeps the engine's words in
 `%LOCALAPPDATA%\LinedGuard`:
 
 | File | Holds |
 | --- | --- |
 | `guardd.out.log` | what the engine printed while it started |
 | `guardd.log` | the engine log, `guardd.conf` sends it here |
-| `guard-update.log` | the signature download log |
-| `guard-update.out.log` | everything the updater printed |
-| `guardd.conf`, `guard-update.conf` | the settings the app wrote |
+| `guardd.conf` | the settings the app writes on every start |
 
 ## Folders
 
@@ -90,6 +94,7 @@ The app shows what the engine said, and it keeps the words of both programs in
 | `%LOCALAPPDATA%\LinedGuard\db` | the virus database |
 | `%LOCALAPPDATA%\LinedGuard\quarantine` | the files moved out of their folders |
 | `engine\` | the engine programs, next to `Lined Guard.exe` |
+| `signatures\` | our database, next to `Lined Guard.exe` |
 
 ## What the engine source changed
 

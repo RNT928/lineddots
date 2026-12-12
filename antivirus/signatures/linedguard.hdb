@@ -1,0 +1,3 @@
+# Lined Guard database: known bad files, matched by MD5.
+# Format: <md5>:<size in bytes or 0 for any>:<threat name>
+44d88612fea8a8f36de82e1278abb02f:68:Lined-Guard.Test.Eicar

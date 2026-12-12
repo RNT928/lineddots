@@ -90,7 +90,7 @@ bool engine_start(std::wstring& error);          // writes the config, starts gu
 bool engine_wait_ready(int seconds);
 bool engine_has_database();                      // is there a signature file in db_dir?
 std::wstring engine_log_tail();                  // the last lines the engine wrote
-bool engine_update(std::wstring& output);        // runs guard-update
+bool engine_update(std::wstring& output);        // copies our own signatures into db_dir
 
 // ---------------------------------------------------------------- the store
 
