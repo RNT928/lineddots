@@ -33,7 +33,6 @@ jobs:
       - name: Show the tools
         shell: pwsh
         run: |
-          cargo --version
           cmake --version
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" version
 
@@ -81,20 +80,7 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          $env:LIBCLANG_PATH = "$env:ProgramFiles\LLVM\bin"
           $out = "$env:RUNNER_TEMP\build"
-
-          # The build rule that makes the Rust library fails inside the full
-          # build and hides what cargo says, so it runs on its own first.
-          cmake --build $out --config Release --target clamav_rust_target 2>&1 |
-            Tee-Object -FilePath rust-build.log
-          if ($LASTEXITCODE -ne 0) {
-            Get-Content rust-build.log |
-              Where-Object { $_ -notmatch 'Environment:' } |
-              Select-Object -Last 40 |
-              ForEach-Object { Write-Host "::error::rust: $($_ -replace '%', '%25')" }
-            throw 'The Rust library did not build.'
-          }
 
           cmake --build $out --config Release --parallel 2>&1 | Tee-Object -FilePath build.log
           if ($LASTEXITCODE -ne 0) {

@@ -1,81 +1,53 @@
 #
-# libclamav features written in Rust
+# The parts of the engine that were written in Rust, now in C++.
 #
 # Copyright (C) 2021-2025 Cisco Systems, Inc. and/or its affiliates. All rights reserved.
 #
 
-# The Rust openssl-sys crate needs to know how to find the OpenSSL headers and libraries.
-get_filename_component(OPENSSL_DIR "${OPENSSL_INCLUDE_DIR}" DIRECTORY)
-
-# On Windows the found libraries can be a list with build-type keywords, for
-# example "optimized;<path>;debug;<path>". Take the plain library paths from
-# it, so the Rust crate gets a real folder and not the word "optimized".
-set(_openssl_crypto_lib "")
-foreach(_entry IN LISTS OPENSSL_CRYPTO_LIBRARY)
-    if(_entry MATCHES "\\.(lib|a)$")
-        set(_openssl_crypto_lib "${_entry}")
-        break()
-    endif()
-endforeach()
-set(_openssl_ssl_lib "")
-foreach(_entry IN LISTS OPENSSL_SSL_LIBRARY)
-    if(_entry MATCHES "\\.(lib|a)$")
-        set(_openssl_ssl_lib "${_entry}")
-        break()
-    endif()
-endforeach()
-if(NOT _openssl_crypto_lib)
-    set(_openssl_crypto_lib "${OPENSSL_CRYPTO_LIBRARY}")
-endif()
-if(NOT _openssl_ssl_lib)
-    set(_openssl_ssl_lib "${OPENSSL_SSL_LIBRARY}")
-endif()
-
-set(OPENSSL_LIBS "")
-
-# Get the libcrypto library.
-# Remove path and extension.
-get_filename_component(LIBNAME "${_openssl_crypto_lib}" NAME_WLE)
-# Remove "lib" prefix, if present.
-string(REGEX REPLACE "^lib" "" LIBNAME "${LIBNAME}")
-# Add libcrypto.
-set(OPENSSL_LIBS "${LIBNAME}")
-
-# Get the libssl library.
-# Remove path and extension.
-get_filename_component(LIBNAME "${_openssl_ssl_lib}" NAME_WLE)
-# Remove "lib" prefix, if present.
-string(REGEX REPLACE "^lib" "" LIBNAME "${LIBNAME}")
-# Add libssl.
-set(OPENSSL_LIBS "${OPENSSL_LIBS}:${LIBNAME}")
-
-# Get directory of the first library to use for the OPENSSL_LIB_DIR.
-get_filename_component(OPENSSL_LIB_DIR "${_openssl_crypto_lib}" DIRECTORY)
-
-set(ENVIRONMENT "")
-list(APPEND ENVIRONMENT "OPENSSL_DIR=${OPENSSL_DIR}")
-list(APPEND ENVIRONMENT "OPENSSL_INCLUDE_DIR=${OPENSSL_INCLUDE_DIR}")
-if(NOT MSVC)
-    # Setting OPENSSL_LIBS caused failures in testing for Windows.
-    # It's possible they require a different format or the .lib or .dll extensions.
-    # For now, we'll only set this for non-Windows builds.
-    list(APPEND ENVIRONMENT "OPENSSL_LIBS=${OPENSSL_LIBS}")
-endif()
-list(APPEND ENVIRONMENT "OPENSSL_LIB_DIR=${OPENSSL_LIB_DIR}")
-
-# libclamav rust static library
-add_rust_library(TARGET clamav_rust
-    SOURCE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    BINARY_DIRECTORY "${CMAKE_BINARY_DIR}"
-    ENVIRONMENT "${ENVIRONMENT}"
-    INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:LinedGuard::libclamav,INCLUDE_DIRECTORIES>"
-    # Tests cannot be pre-compiled here, because there are circular dependencies
-    # between libclamav_rust and libclamav to include calls like `cli_getdsig()`
-    # as well as the logging functions.
-    PRECOMPILE_TESTS FALSE
+# One static library, same name and same C symbols as before, so libclamav
+# links it the same way.
+add_library(clamav_rust STATIC
+    src/ffi_util.cpp
+    src/logging.cpp
+    src/util.cpp
+    src/evidence.cpp
+    src/fuzzy_hash.cpp
+    src/image_decode.cpp
+    src/codesign.cpp
+    src/cvd.cpp
+    src/tar.cpp
+    src/cdiff.cpp
+    src/onenote.cpp
+    src/alz.cpp
+    src/lha.cpp
+    src/scanners.cpp
+    src/css_image_extract.cpp
 )
-if (WIN32)
-    target_link_libraries(clamav_rust PUBLIC INTERFACE Userenv)
+
+set_target_properties(clamav_rust PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF)
+
+# include/ has clamav_rust.h, which the engine's C code includes.
+target_include_directories(clamav_rust
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/libclamav
+        ${CMAKE_BINARY_DIR}
+        ${JSONC_INCLUDE_DIRS})
+
+target_link_libraries(clamav_rust
+    PUBLIC
+        OpenSSL::SSL
+        OpenSSL::Crypto
+        ZLIB::ZLIB
+        BZip2::BZip2)
+
+if(WIN32)
+    target_link_libraries(clamav_rust PUBLIC Userenv)
 endif()
 
 if(WIN32)

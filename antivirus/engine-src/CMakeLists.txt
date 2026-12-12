@@ -131,7 +131,6 @@ if(MAINTAINER_MODE)
     # TODO: Gperf required to generate JS-normalization code.
     # find_package(GPERF REQUIRED)
 endif()
-find_package(Rust REQUIRED)
 
 if(ENABLE_FUZZ)
     # We'd like the fuzz targets to be statically linked
@@ -1101,7 +1100,6 @@ ${c}    Compiler:               ${e}
 ${b}        Build type:         ${e}${CMAKE_BUILD_TYPE}
 ${b}        C compiler:         ${e}${CMAKE_C_COMPILER}
 ${b}        C++ compiler:       ${e}${CMAKE_CXX_COMPILER}
-${b}        Rust toolchain:     ${e}${cargo_EXECUTABLE} (${cargo_VERSION})
 ${b}        CFLAGS:             ${e}${CMAKE_C_FLAGS_${_build_type}} ${CMAKE_C_FLAGS}
 ${b}        CXXFLAGS:           ${e}${CMAKE_CXX_FLAGS_${_build_type}} ${CMAKE_CXX_FLAGS}
 ${b}        WARNCFLAGS:         ${e}${WARNCFLAGS}")
