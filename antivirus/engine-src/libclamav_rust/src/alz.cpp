@@ -284,7 +284,8 @@ bool extract_deflate(const uint8_t *data, const LocalHeader &header, uint64_t ro
         return false;
     }
 
-    if (header.compressed_size > std::numeric_limits<uInt>::max()) {
+    /* The brackets keep the Windows 'max' macro out of the way. */
+    if (header.compressed_size > (std::numeric_limits<uInt>::max)()) {
         return false;
     }
 
@@ -342,7 +343,7 @@ bool extract_bzip2(const uint8_t *data, const LocalHeader &header, uint64_t room
         return false;
     }
 
-    if (header.compressed_size > std::numeric_limits<unsigned int>::max()) {
+    if (header.compressed_size > (std::numeric_limits<unsigned int>::max)()) {
         return false;
     }
 

@@ -46,8 +46,11 @@ target_link_libraries(clamav_rust
         ZLIB::ZLIB
         BZip2::BZip2)
 
+# The engine headers need the Windows stand-ins for the POSIX calls, the same
+# way libclamav gets them.
 if(WIN32)
-    target_link_libraries(clamav_rust PUBLIC Userenv)
+    target_include_directories(clamav_rust PRIVATE ${CMAKE_SOURCE_DIR}/win32/compat)
+    target_link_libraries(clamav_rust PUBLIC LinedGuard::win32_compat Userenv)
 endif()
 
 if(WIN32)
