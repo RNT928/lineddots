@@ -1,5 +1,5 @@
-// The Lined Guard window: status, scan, quarantine and history, in one plain
-// Win32 window. No browser, no script runtime.
+// The Lined Guard window: a dark sidebar, a protection card, counters and the
+// lists. All of it is drawn with GDI: no browser, no script runtime.
 #include "core.h"
 
 #include <objbase.h>
@@ -9,6 +9,7 @@
 #include <shlwapi.h>
 #include <shellapi.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -25,10 +26,7 @@
 namespace {
 
 enum : int {
-  IDC_TITLE = 100,
-  IDC_SUBTITLE,
-  IDC_STATUS,
-  IDC_PROGRESS,
+  IDC_PROGRESS = 100,
   IDC_LIST,
   IDC_SCANFILE = 200,
   IDC_SCANFOLDER,
@@ -57,13 +55,48 @@ enum : UINT {
 };
 
 const wchar_t kClassName[] = L"LinedGuardWindow";
+const wchar_t kButtonClass[] = L"LinedGuardButton";
+
+// The colours: a dark rail, a light page and one accent.
+const COLORREF kPage = RGB(0xF3, 0xF5, 0xF9);
+const COLORREF kCard = RGB(0xFF, 0xFF, 0xFF);
+const COLORREF kBorder = RGB(0xE1, 0xE7, 0xEF);
+const COLORREF kShadow = RGB(0xE8, 0xEC, 0xF2);
+const COLORREF kText = RGB(0x10, 0x1B, 0x2D);
+const COLORREF kMuted = RGB(0x66, 0x75, 0x8B);
+const COLORREF kAccent = RGB(0x2F, 0x6F, 0xED);
+const COLORREF kAccentDark = RGB(0x24, 0x58, 0xC4);
+const COLORREF kAccentSoft = RGB(0xE8, 0xF0, 0xFE);
+const COLORREF kGreen = RGB(0x16, 0xA3, 0x4A);
+const COLORREF kGreenSoft = RGB(0xE7, 0xF7, 0xEC);
+const COLORREF kRed = RGB(0xDC, 0x26, 0x26);
+const COLORREF kRedSoft = RGB(0xFD, 0xEC, 0xEC);
+const COLORREF kRail = RGB(0x0E, 0x16, 0x28);
+const COLORREF kRailLine = RGB(0x24, 0x2F, 0x45);
+const COLORREF kRailText = RGB(0xE8, 0xEE, 0xF8);
+const COLORREF kRailMuted = RGB(0x8A, 0x99, 0xB2);
+
+// The kinds of button this window draws itself.
+enum ButtonKind {
+  kPrimary = 0,
+  kSecondary,
+  kDanger,
+  kNav,
+  kSwitch
+};
+
+struct ButtonState {
+  std::wstring text;
+  int id = 0;
+  int kind = kSecondary;
+  bool selected = false;
+  bool hover = false;
+  bool pressed = false;
+};
 
 struct App {
   HWND window = nullptr;
   HWND list = nullptr;
-  HWND title = nullptr;
-  HWND subtitle = nullptr;
-  HWND engineText = nullptr;
   HWND progress = nullptr;
   HWND statusText = nullptr;
   HWND nav[3] = {nullptr, nullptr, nullptr};
@@ -78,16 +111,23 @@ struct App {
   HWND removeButton = nullptr;
   HWND openFolderButton = nullptr;
 
-  HFONT font = nullptr;
-  HFONT bold = nullptr;
-  HFONT smallFont = nullptr;
+  HFONT font = nullptr;      // 13 px, body text
+  HFONT semibold = nullptr;  // 13 px, button text
+  HFONT smallFont = nullptr;  // 12 px, muted text
+  HFONT headline = nullptr;  // 21 px, the protection line
+  HFONT pageTitle = nullptr;  // 17 px, the page name
+  HFONT number = nullptr;     // 26 px, the counters
+
+  int dpi = 96;
+  std::vector<HWND> buttons;
 
   guard::Store store;
   guard::EngineStatus engine;
+  std::wstring engineLine;
 
   int page = 0;  // 0 results, 1 quarantine, 2 history
   bool scanning = false;
-  bool starting = false;      // the engine start runs in the background
+  bool starting = false;         // the engine start runs in the background
   volatile LONG realtimeOn = 0;  // the watcher thread runs
   volatile LONG realtimeFiles = 0;
   volatile LONG realtimeThreats = 0;
@@ -102,6 +142,425 @@ struct App {
 };
 
 App g;
+std::map<HWND, ButtonState> g_buttonStates;
+
+// ---------------------------------------------------------------- scaling
+
+int S(int value) {
+  return MulDiv(value, g.dpi, 96);
+}
+
+HFONT make_font(int pixels, int weight) {
+  return CreateFontW(-S(pixels), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                     CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+}
+
+void make_fonts() {
+  if (g.font) DeleteObject(g.font);
+  if (g.semibold) DeleteObject(g.semibold);
+  if (g.smallFont) DeleteObject(g.smallFont);
+  if (g.headline) DeleteObject(g.headline);
+  if (g.pageTitle) DeleteObject(g.pageTitle);
+  if (g.number) DeleteObject(g.number);
+
+  g.font = make_font(13, FW_NORMAL);
+  g.semibold = make_font(13, FW_SEMIBOLD);
+  g.smallFont = make_font(12, FW_NORMAL);
+  g.headline = make_font(21, FW_SEMIBOLD);
+  g.pageTitle = make_font(17, FW_SEMIBOLD);
+  g.number = make_font(26, FW_SEMIBOLD);
+}
+
+// ---------------------------------------------------------------- drawing
+
+// RoundRect takes the width and height of the corner ellipse, so the radius is
+// doubled here and every caller can give a radius.
+void fill_round(HDC dc, const RECT& box, int radius, COLORREF fill, COLORREF border) {
+  HBRUSH brush = CreateSolidBrush(fill);
+  HPEN pen = CreatePen(PS_SOLID, 1, border);
+  HGDIOBJ oldBrush = SelectObject(dc, brush);
+  HGDIOBJ oldPen = SelectObject(dc, pen);
+  RoundRect(dc, box.left, box.top, box.right, box.bottom, radius * 2, radius * 2);
+  SelectObject(dc, oldBrush);
+  SelectObject(dc, oldPen);
+  DeleteObject(brush);
+  DeleteObject(pen);
+}
+
+void fill_rect(HDC dc, const RECT& box, COLORREF color) {
+  HBRUSH brush = CreateSolidBrush(color);
+  FillRect(dc, &box, brush);
+  DeleteObject(brush);
+}
+
+RECT inset(const RECT& box, int left, int top, int right, int bottom) {
+  RECT out = box;
+  out.left += left;
+  out.top += top;
+  out.right -= right;
+  out.bottom -= bottom;
+  return out;
+}
+
+void draw_text(HDC dc, const std::wstring& text, RECT box, HFONT font, COLORREF color, UINT format) {
+  HGDIOBJ old = SelectObject(dc, font);
+  SetBkMode(dc, TRANSPARENT);
+  SetTextColor(dc, color);
+  DrawTextW(dc, text.c_str(), -1, &box, format);
+  SelectObject(dc, old);
+}
+
+// The shield, drawn from a small path so the window needs no picture files.
+void draw_shield(HDC dc, int x, int y, int size, COLORREF body, COLORREF mark) {
+  const int points[][2] = {{50, 4}, {92, 20}, {92, 52}, {84, 74}, {68, 90}, {50, 97}, {32, 90}, {16, 74}, {8, 52}, {8, 20}};
+
+  POINT shape[10];
+  for (int i = 0; i < 10; ++i) {
+    shape[i].x = x + MulDiv(points[i][0], size, 100);
+    shape[i].y = y + MulDiv(points[i][1], size, 100);
+  }
+
+  HBRUSH brush = CreateSolidBrush(body);
+  HPEN pen = CreatePen(PS_SOLID, 1, body);
+  HGDIOBJ oldBrush = SelectObject(dc, brush);
+  HGDIOBJ oldPen = SelectObject(dc, pen);
+  Polygon(dc, shape, 10);
+  SelectObject(dc, oldBrush);
+  SelectObject(dc, oldPen);
+  DeleteObject(brush);
+  DeleteObject(pen);
+
+  // The check mark.
+  POINT tick[3];
+  tick[0].x = x + MulDiv(30, size, 100);
+  tick[0].y = y + MulDiv(52, size, 100);
+  tick[1].x = x + MulDiv(45, size, 100);
+  tick[1].y = y + MulDiv(66, size, 100);
+  tick[2].x = x + MulDiv(72, size, 100);
+  tick[2].y = y + MulDiv(36, size, 100);
+  int weight = MulDiv(9, size, 100);
+  if (weight < 2) weight = 2;
+  HPEN tickPen = CreatePen(PS_SOLID, weight, mark);
+  oldPen = SelectObject(dc, tickPen);
+  Polyline(dc, tick, 3);
+  SelectObject(dc, oldPen);
+  DeleteObject(tickPen);
+}
+
+void draw_card(HDC dc, const RECT& box) {
+  RECT shadow = box;
+  shadow.top += S(2);
+  shadow.bottom += S(2);
+  fill_round(dc, shadow, S(14), kShadow, kShadow);
+  fill_round(dc, box, S(14), kCard, kBorder);
+}
+
+// The little pill that says whether the engine runs.
+void draw_engine_chip(HDC dc, RECT box, bool on, const std::wstring& label) {
+  fill_round(dc, box, (box.bottom - box.top) / 2, on ? kGreenSoft : kRedSoft,
+             on ? kGreenSoft : kRedSoft);
+
+  int dot = S(8);
+  int center = (box.top + box.bottom) / 2;
+  int left = box.left + S(14);
+  HBRUSH brush = CreateSolidBrush(on ? kGreen : kRed);
+  HPEN pen = CreatePen(PS_SOLID, 1, on ? kGreen : kRed);
+  HGDIOBJ oldBrush = SelectObject(dc, brush);
+  HGDIOBJ oldPen = SelectObject(dc, pen);
+  Ellipse(dc, left, center - dot / 2, left + dot, center + dot / 2);
+  SelectObject(dc, oldBrush);
+  SelectObject(dc, oldPen);
+  DeleteObject(brush);
+  DeleteObject(pen);
+
+  RECT text = box;
+  text.left = left + dot + S(8);
+  text.right -= S(14);
+  draw_text(dc, label, text, g.smallFont, on ? RGB(0x14, 0x6B, 0x36) : RGB(0x99, 0x1B, 0x1B),
+            DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
+}
+
+const wchar_t* page_name() {
+  if (g.page == 1) return L"Quarantine";
+  if (g.page == 2) return L"History";
+  return L"Scan results";
+}
+
+std::wstring page_note() {
+  if (g.page == 1) {
+    size_t count = g.store.quarantine.size();
+    return std::to_wstring(count) + (count == 1 ? L" file kept out of reach" : L" files kept out of reach");
+  }
+  if (g.page == 2) {
+    size_t count = g.store.history.size();
+    return std::to_wstring(count) + (count == 1 ? L" finished scan" : L" finished scans");
+  }
+  size_t count = g.store.threats.size();
+  return std::to_wstring(count) + (count == 1 ? L" file found" : L" files found");
+}
+
+void draw_counter(HDC dc, const RECT& box, const std::wstring& number, const std::wstring& label, COLORREF accent) {
+  draw_card(dc, box);
+
+  RECT value = inset(box, S(18), S(16), S(18), S(44));
+  draw_text(dc, number, value, g.number, accent, DT_SINGLELINE | DT_LEFT | DT_TOP | DT_END_ELLIPSIS);
+
+  RECT caption = inset(box, S(18), S(52), S(18), S(12));
+  draw_text(dc, label, caption, g.smallFont, kMuted, DT_SINGLELINE | DT_LEFT | DT_TOP | DT_END_ELLIPSIS);
+}
+
+// ---------------------------------------------------------------- custom buttons
+
+void button_paint(HWND window) {
+  PAINTSTRUCT paint{};
+  HDC dc = BeginPaint(window, &paint);
+  RECT box{};
+  GetClientRect(window, &box);
+
+  ButtonState state;
+  std::map<HWND, ButtonState>::iterator found = g_buttonStates.find(window);
+  if (found != g_buttonStates.end()) state = found->second;
+
+  bool enabled = IsWindowEnabled(window) != FALSE;
+  COLORREF backdrop = (state.kind == kNav || state.kind == kSwitch) ? kRail : kCard;
+  fill_rect(dc, box, backdrop);
+
+  if (state.kind == kSwitch) {
+    bool on = InterlockedCompareExchange(&g.realtimeOn, 0, 0) != 0;
+    RECT text = box;
+    text.right -= S(56);
+    draw_text(dc, state.text, text, g.font, enabled ? kRailText : kRailMuted,
+              DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
+
+    int pillW = S(40);
+    int pillH = S(22);
+    RECT pill = box;
+    pill.left = box.right - S(12) - pillW;
+    pill.right = pill.left + pillW;
+    pill.top = (box.top + box.bottom) / 2 - pillH / 2;
+    pill.bottom = pill.top + pillH;
+    fill_round(dc, pill, pillH / 2, on ? kAccent : RGB(0x39, 0x46, 0x5C), on ? kAccent : RGB(0x39, 0x46, 0x5C));
+
+    int knob = pillH - S(6);
+    int center = (pill.top + pill.bottom) / 2;
+    int knobLeft = on ? pill.right - S(3) - knob : pill.left + S(3);
+    HBRUSH brush = CreateSolidBrush(RGB(0xFF, 0xFF, 0xFF));
+    HPEN pen = CreatePen(PS_SOLID, 1, RGB(0xFF, 0xFF, 0xFF));
+    HGDIOBJ oldBrush = SelectObject(dc, brush);
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    Ellipse(dc, knobLeft, center - knob / 2, knobLeft + knob, center + knob / 2);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(brush);
+    DeleteObject(pen);
+
+    EndPaint(window, &paint);
+    return;
+  }
+
+  COLORREF fill = kCard;
+  COLORREF border = kBorder;
+  COLORREF textColor = kText;
+
+  if (state.kind == kNav) {
+    fill = state.selected ? kRailLine : kRail;
+    border = fill;
+    textColor = state.selected ? RGB(0xFF, 0xFF, 0xFF) : kRailMuted;
+    if (state.hover && !state.selected) {
+      fill = RGB(0x18, 0x22, 0x36);
+      border = fill;
+      textColor = kRailText;
+    }
+  } else if (state.kind == kPrimary) {
+    fill = state.hover && enabled ? kAccentDark : kAccent;
+    border = fill;
+    textColor = RGB(0xFF, 0xFF, 0xFF);
+  } else if (state.kind == kDanger) {
+    fill = state.hover && enabled ? kRedSoft : kCard;
+    border = enabled ? RGB(0xF3, 0xC2, 0xC2) : kBorder;
+    textColor = enabled ? kRed : kMuted;
+  } else {
+    // A secondary button: white with a border.
+    if (state.hover && enabled) {
+      fill = RGB(0xF6, 0xF8, 0xFC);
+      border = RGB(0xCF, 0xD8, 0xE6);
+    }
+  }
+
+  if (!enabled) {
+    textColor = state.kind == kPrimary ? RGB(0xC7, 0xD2, 0xE2) : kMuted;
+    if (state.kind == kPrimary) {
+      fill = RGB(0xA9, 0xBE, 0xE6);
+      border = fill;
+    }
+  }
+  if (state.pressed && enabled && state.kind != kNav) {
+    fill = state.kind == kPrimary ? kAccentDark : RGB(0xEC, 0xF0, 0xF7);
+  }
+
+  RECT body = box;
+  fill_round(dc, body, S(9), fill, border);
+
+  if (state.kind == kNav && state.selected) {
+    RECT bar = box;
+    bar.left += S(1);
+    bar.right = bar.left + S(3);
+    bar.top += S(9);
+    bar.bottom -= S(9);
+    fill_round(dc, bar, S(2), kAccent, kAccent);
+  }
+
+  RECT text = box;
+  if (state.kind == kNav) text.left += S(14);
+  UINT format = DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS;
+  if (state.kind == kNav) format = DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS;
+  draw_text(dc, state.text, text, state.kind == kNav ? g.font : g.semibold, textColor, format);
+
+  if (GetFocus() == window) {
+    RECT ring = inset(box, S(2), S(2), S(2), S(2));
+    HBRUSH brush = (HBRUSH)GetStockObject(NULL_BRUSH);
+    HPEN pen = CreatePen(PS_DOT, 1, state.kind == kNav ? kRailMuted : kAccent);
+    HGDIOBJ oldBrush = SelectObject(dc, brush);
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    RoundRect(dc, ring.left, ring.top, ring.right, ring.bottom, S(8), S(8));
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
+  }
+
+  EndPaint(window, &paint);
+}
+
+// Tab and Shift+Tab move to the next button that can be used.
+void focus_next(HWND from, bool back) {
+  size_t count = g.buttons.size();
+  if (count == 0) return;
+  size_t start = 0;
+  for (size_t i = 0; i < count; ++i) {
+    if (g.buttons[i] == from) start = i;
+  }
+  for (size_t step = 1; step <= count; ++step) {
+    size_t next = back ? (start + count - step + 1) % count : (start + step) % count;
+    HWND candidate = g.buttons[next];
+    if (IsWindowVisible(candidate) && IsWindowEnabled(candidate)) {
+      SetFocus(candidate);
+      return;
+    }
+  }
+}
+
+void button_click(HWND window) {
+  std::map<HWND, ButtonState>::iterator found = g_buttonStates.find(window);
+  if (found == g_buttonStates.end() || !IsWindowEnabled(window)) return;
+  SendMessageW(GetParent(window), WM_COMMAND, MAKEWPARAM(found->second.id, BN_CLICKED), (LPARAM)window);
+}
+
+LRESULT CALLBACK button_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+  switch (message) {
+    case WM_PAINT:
+      button_paint(window);
+      return 0;
+    case WM_ERASEBKGND:
+      return 1;
+    case WM_MOUSEMOVE: {
+      ButtonState& state = g_buttonStates[window];
+      if (!state.hover) {
+        state.hover = true;
+        TRACKMOUSEEVENT track{};
+        track.cbSize = sizeof track;
+        track.dwFlags = TME_LEAVE;
+        track.hwndTrack = window;
+        TrackMouseEvent(&track);
+        InvalidateRect(window, nullptr, FALSE);
+      }
+      return 0;
+    }
+    case WM_MOUSELEAVE: {
+      ButtonState& state = g_buttonStates[window];
+      state.hover = false;
+      InvalidateRect(window, nullptr, FALSE);
+      return 0;
+    }
+    case WM_SETCURSOR: {
+      SetCursor(LoadCursorW(nullptr, IDC_HAND));
+      return TRUE;
+    }
+    case WM_LBUTTONDOWN: {
+      ButtonState& state = g_buttonStates[window];
+      state.pressed = true;
+      SetCapture(window);
+      SetFocus(window);
+      InvalidateRect(window, nullptr, FALSE);
+      return 0;
+    }
+    case WM_LBUTTONUP: {
+      ButtonState& state = g_buttonStates[window];
+      if (GetCapture() == window) ReleaseCapture();
+      bool inside = false;
+      if (state.pressed) {
+        POINT point{};
+        GetCursorPos(&point);
+        ScreenToClient(window, &point);
+        RECT box{};
+        GetClientRect(window, &box);
+        inside = PtInRect(&box, point) != FALSE;
+      }
+      state.pressed = false;
+      InvalidateRect(window, nullptr, FALSE);
+      if (inside) button_click(window);
+      return 0;
+    }
+    case WM_KEYDOWN: {
+      if (wparam == VK_SPACE || wparam == VK_RETURN) {
+        button_click(window);
+        return 0;
+      }
+      if (wparam == VK_TAB) {
+        focus_next(window, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
+        return 0;
+      }
+      break;
+    }
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+    case WM_ENABLE:
+    case WM_SETTEXT: {
+      if (message == WM_SETTEXT) {
+        g_buttonStates[window].text = lparam ? (const wchar_t*)lparam : L"";
+        return TRUE;
+      }
+      InvalidateRect(window, nullptr, FALSE);
+      return 0;
+    }
+    case WM_GETDLGCODE:
+      return DLGC_BUTTON;
+    case WM_NCHITTEST:
+      return HTCLIENT;
+    default:
+      break;
+  }
+  return DefWindowProcW(window, message, wparam, lparam);
+}
+
+HWND make_button(HWND parent, const wchar_t* text, int id, int kind) {
+  HWND button = CreateWindowExW(0, kButtonClass, text, WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 10, 10,
+                                parent, (HMENU)(INT_PTR)id, nullptr, nullptr);
+  ButtonState state;
+  state.text = text;
+  state.id = id;
+  state.kind = kind;
+  g_buttonStates[button] = state;
+  g.buttons.push_back(button);
+  SendMessageW(button, WM_SETFONT, (WPARAM)g.font, TRUE);
+  return button;
+}
+
+void select_nav(int page) {
+  for (int i = 0; i < 3; ++i) {
+    g_buttonStates[g.nav[i]].selected = (i == page);
+    InvalidateRect(g.nav[i], nullptr, FALSE);
+  }
+}
 
 // ---------------------------------------------------------------- helpers
 
@@ -136,77 +595,29 @@ std::wstring short_output(const std::wstring& text) {
 void set_engine_line() {
   std::wstring line;
   if (g.engine.running) {
-    line = L"Engine running: " + g.engine.product + L" " + g.engine.version;
-    if (!g.engine.signatures.empty()) line += L", " + g.engine.signatures + L" signatures";
-    if (!g.engine.databaseDate.empty()) line += L", " + g.engine.databaseDate;
+    line = g.engine.product.empty() ? L"Engine running" : g.engine.product + L" " + g.engine.version;
+    if (!g.engine.signatures.empty()) line += L"  \u00B7  " + g.engine.signatures + L" signatures";
+    if (!g.engine.databaseDate.empty()) line += L"  \u00B7  " + g.engine.databaseDate;
   } else {
-    line = g.engine.error.empty() ? L"Engine not running" : L"Engine not running: " + g.engine.error;
+    line = g.engine.error.empty() ? L"The engine is not running, so files cannot be checked."
+                                  : L"The engine is not running: " + g.engine.error;
   }
-  SetWindowTextW(g.engineText, line.c_str());
+  g.engineLine = line;
+  InvalidateRect(g.window, nullptr, FALSE);
 }
 
-void layout_controls(HWND window) {
-  RECT client{};
-  GetClientRect(window, &client);
-  int width = client.right - client.left;
-  int height = client.bottom - client.top;
-  const int margin = 16;
-  const int button = 132;
-  const int gap = 8;
-
-  MoveWindow(g.title, margin, 10, width - margin * 2 - 360, 30, TRUE);
-  MoveWindow(g.subtitle, margin, 40, width - margin * 2 - 360, 20, TRUE);
-  MoveWindow(g.engineText, width - margin - 350, 16, 350, 44, TRUE);
-
-  int nav_y = 72;
-  for (int i = 0; i < 3; ++i) {
-    MoveWindow(g.nav[i], margin + i * (button + gap), nav_y, button, 28, TRUE);
-  }
-  MoveWindow(g.progress, margin, nav_y + 40, width - margin * 2, 8, TRUE);
-
-  int list_y = nav_y + 56;
-  int list_height = height - list_y - 120;
-  if (list_height < 120) list_height = 120;
-  MoveWindow(g.list, margin, list_y, width - margin * 2, list_height, TRUE);
-
-  int row2 = height - margin - 30;
-  int row1 = row2 - 38;
-  HWND first[6] = {g.scanFile, g.scanFolder, g.update, g.startEngine, g.stopButton, g.realtime};
-  for (int i = 0; i < 6; ++i) {
-    MoveWindow(first[i], margin + i * (button + gap), row1, button, 30, TRUE);
-  }
-  HWND second[4] = {g.quarantineButton, g.restoreButton, g.removeButton, g.openFolderButton};
-  for (int i = 0; i < 4; ++i) {
-    MoveWindow(second[i], margin + i * (button + gap), row2, button, 30, TRUE);
-  }
-  MoveWindow(g.statusText, margin, height - 22, width - margin * 2, 18, TRUE);
+const wchar_t* threat_state(int state) {
+  if (state == 1) return L"In quarantine";
+  if (state == 2) return L"Removed";
+  return L"Found";
 }
 
-void set_font(HWND control, HFONT font) {
-  SendMessageW(control, WM_SETFONT, (WPARAM)font, TRUE);
-}
-
-HWND make_button(HWND parent, const wchar_t* text, int id) {
-  HWND button = CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0,
-                                0, 10, 10, parent, (HMENU)(INT_PTR)id, nullptr, nullptr);
-  set_font(button, g.font);
-  return button;
-}
-
-void update_buttons() {
-  bool results = g.page == 0;
-  bool quarantined = g.page == 1;
-  bool can_act = !g.scanning;
-
-  EnableWindow(g.scanFile, can_act);
-  EnableWindow(g.scanFolder, can_act);
-  EnableWindow(g.update, can_act);
-  EnableWindow(g.startEngine, can_act && !g.engine.running && !g.starting);
-  EnableWindow(g.stopButton, g.scanning);
-  EnableWindow(g.quarantineButton, can_act && results);
-  EnableWindow(g.restoreButton, can_act && quarantined);
-  EnableWindow(g.removeButton, can_act && (results || quarantined));
-  EnableWindow(g.openFolderButton, can_act && (results || quarantined));
+void add_column(const wchar_t* text, int width) {
+  LVCOLUMNW column{};
+  column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
+  column.pszText = (LPWSTR)text;
+  column.cx = S(width);
+  SendMessageW(g.list, LVM_INSERTCOLUMNW, 0, (LPARAM)&column);
 }
 
 void add_row(const std::wstring& a, const std::wstring& b, const std::wstring& c, const std::wstring& d,
@@ -227,18 +638,41 @@ void add_row(const std::wstring& a, const std::wstring& b, const std::wstring& c
   }
 }
 
-void add_column(const wchar_t* text, int width) {
-  LVCOLUMNW column{};
-  column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
-  column.pszText = (LPWSTR)text;
-  column.cx = width;
-  SendMessageW(g.list, LVM_INSERTCOLUMNW, 0, (LPARAM)&column);
+int selected_row() {
+  return (int)SendMessageW(g.list, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_SELECTED);
 }
 
-const wchar_t* threat_state(int state) {
-  if (state == 1) return L"In quarantine";
-  if (state == 2) return L"Removed";
-  return L"Found";
+void update_buttons() {
+  bool results = g.page == 0;
+  bool quarantined = g.page == 1;
+  bool can_act = !g.scanning;
+
+  EnableWindow(g.scanFile, can_act);
+  EnableWindow(g.scanFolder, can_act);
+  EnableWindow(g.update, can_act);
+  EnableWindow(g.startEngine, can_act && !g.engine.running && !g.starting);
+  EnableWindow(g.stopButton, g.scanning);
+  EnableWindow(g.quarantineButton, can_act && results);
+  EnableWindow(g.restoreButton, can_act && quarantined);
+  EnableWindow(g.removeButton, can_act && (results || quarantined));
+  EnableWindow(g.openFolderButton, can_act && (results || quarantined));
+  ShowWindow(g.stopButton, g.scanning ? SW_SHOW : SW_HIDE);
+  InvalidateRect(g.window, nullptr, FALSE);
+}
+
+// The column widths follow the width of the list, so the rows fill the card.
+void size_columns() {
+  if (SendMessageW(g.list, LVM_GETITEMCOUNT, 0, 0) == 0 &&
+      SendMessageW(g.list, LVM_GETCOLUMNWIDTH, 0, 0) == 0) {
+    return;
+  }
+  RECT box{};
+  GetClientRect(g.list, &box);
+  int width = std::max<int>(S(600), box.right - box.left - S(6));
+  const int parts[5] = {30, 33, 10, 15, 12};
+  for (int i = 0; i < 5; ++i) {
+    SendMessageW(g.list, LVM_SETCOLUMNWIDTH, (WPARAM)i, (LPARAM)MulDiv(width, parts[i], 100));
+  }
 }
 
 void refresh_list() {
@@ -246,44 +680,46 @@ void refresh_list() {
   }
   SendMessageW(g.list, LVM_DELETEALLITEMS, 0, 0);
 
+  RECT box{};
+  GetClientRect(g.list, &box);
+  int width = std::max<int>(S(600), box.right - box.left - S(24));
+
   if (g.page == 0) {
-    add_column(L"File", 300);
-    add_column(L"Threat", 260);
-    add_column(L"Size", 90);
-    add_column(L"When", 130);
-    add_column(L"State", 110);
+    add_column(L"File", MulDiv(width, 30, 100));
+    add_column(L"Threat", MulDiv(width, 33, 100));
+    add_column(L"Size", MulDiv(width, 10, 100));
+    add_column(L"When", MulDiv(width, 15, 100));
+    add_column(L"State", MulDiv(width, 12, 100));
     for (const guard::Threat& item : g.store.threats) {
       add_row(guard::file_name(item.path), item.signature, guard::format_size(item.size),
               guard::format_time(item.at), threat_state(item.state));
     }
   } else if (g.page == 1) {
-    add_column(L"File", 300);
-    add_column(L"Threat", 260);
-    add_column(L"Size", 90);
-    add_column(L"Quarantined", 180);
+    add_column(L"File", MulDiv(width, 30, 100));
+    add_column(L"Threat", MulDiv(width, 33, 100));
+    add_column(L"Size", MulDiv(width, 10, 100));
+    add_column(L"Quarantined", MulDiv(width, 17, 100));
+    add_column(L"", MulDiv(width, 10, 100));
     for (const guard::QuarantineItem& item : g.store.quarantine) {
       add_row(guard::file_name(item.original), item.signature, guard::format_size(item.size),
               guard::format_time(item.at), L"");
     }
   } else {
-    add_column(L"Target", 330);
-    add_column(L"Files", 70);
-    add_column(L"Threats", 70);
-    add_column(L"Errors", 70);
-    add_column(L"Started", 140);
-  }
-  if (g.page == 2) {
+    add_column(L"Target", MulDiv(width, 40, 100));
+    add_column(L"Files", MulDiv(width, 12, 100));
+    add_column(L"Threats", MulDiv(width, 12, 100));
+    add_column(L"Problems", MulDiv(width, 12, 100));
+    add_column(L"Started", MulDiv(width, 24, 100));
     for (const guard::HistoryItem& item : g.store.history) {
       std::wstring result = item.cancelled ? L"Stopped" : L"Finished";
       add_row(item.target, std::to_wstring(item.files), std::to_wstring(item.threats),
-              std::to_wstring(item.errors), guard::format_time(item.startedAt) + L" " + result);
+              std::to_wstring(item.errors), guard::format_time(item.startedAt) + L"  " + result);
     }
   }
 
-  for (int i = 0; i < 3; ++i) {
-    EnableWindow(g.nav[i], i != g.page);
-  }
+  select_nav(g.page);
   update_buttons();
+  InvalidateRect(g.window, nullptr, FALSE);
 }
 
 void show_page(int page) {
@@ -291,8 +727,74 @@ void show_page(int page) {
   refresh_list();
 }
 
-int selected_row() {
-  return (int)SendMessageW(g.list, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_SELECTED);
+// ---------------------------------------------------------------- layout
+
+void layout_controls(HWND window) {
+  RECT client{};
+  GetClientRect(window, &client);
+  const int width = client.right - client.left;
+  const int height = client.bottom - client.top;
+
+  const int rail = S(236);
+  const int pad = S(26);
+  const int gap = S(16);
+
+  // The rail: the views, the switch and the engine buttons.
+  int x = S(12);
+  int navY = S(112);
+  for (int i = 0; i < 3; ++i) {
+    MoveWindow(g.nav[i], x, navY + i * S(44), rail - S(24), S(36), TRUE);
+  }
+
+  int switchY = navY + 3 * S(44) + S(46);
+  MoveWindow(g.realtime, x, switchY, rail - S(24), S(42), TRUE);
+  MoveWindow(g.startEngine, x, switchY + S(52), rail - S(24), S(38), TRUE);
+  MoveWindow(g.update, x, switchY + S(52) + S(46), rail - S(24), S(38), TRUE);
+
+  // The page header.
+  int contentX = rail + pad;
+  int contentW = width - contentX - pad;
+  if (contentW < S(520)) contentW = S(520);
+
+  // The protection card.
+  int heroY = S(94);
+  int heroH = S(148);
+  int buttonW = S(126);
+  int buttonH = S(38);
+  int buttonsRight = contentX + contentW - S(22);
+  MoveWindow(g.stopButton, buttonsRight - buttonW, heroY + (heroH - buttonH) / 2, buttonW, buttonH, TRUE);
+  MoveWindow(g.scanFolder, buttonsRight - buttonW * 2 - S(10), heroY + (heroH - buttonH) / 2, buttonW, buttonH, TRUE);
+  MoveWindow(g.scanFile, buttonsRight - buttonW * 3 - S(20), heroY + (heroH - buttonH) / 2, buttonW, buttonH, TRUE);
+
+  // Three counters under it.
+  int tilesY = heroY + heroH + gap;
+  int tilesH = S(92);
+  int tileW = (contentW - gap * 2) / 3;
+
+  // The list card, from under the counters to the message line.
+  int cardY = tilesY + tilesH + gap;
+  int cardH = height - cardY - S(44);
+  if (cardH < S(200)) cardH = S(200);
+
+  int actionsRight = contentX + contentW - S(18);
+  int smallW = S(118);
+  int actionY = cardY + S(16);
+  MoveWindow(g.openFolderButton, actionsRight - smallW, actionY, smallW, S(32), TRUE);
+  MoveWindow(g.removeButton, actionsRight - smallW * 2 - S(8), actionY, smallW, S(32), TRUE);
+  MoveWindow(g.restoreButton, actionsRight - smallW * 3 - S(16), actionY, smallW, S(32), TRUE);
+  MoveWindow(g.quarantineButton, actionsRight - smallW * 3 - S(16), actionY, smallW, S(32), TRUE);
+
+  MoveWindow(g.progress, contentX + S(20), cardY + S(56), contentW - S(40), S(6), TRUE);
+
+  int listY = cardY + S(70);
+  int listH = cardH - (listY - cardY) - S(14);
+  if (listH < S(100)) listH = S(100);
+  MoveWindow(g.list, contentX + S(18), listY, contentW - S(36), listH, TRUE);
+  size_columns();
+
+  MoveWindow(g.statusText, contentX, height - S(34), contentW, S(20), TRUE);
+
+  (void)tileW;
 }
 
 // ---------------------------------------------------------------- work
@@ -544,7 +1046,8 @@ void save_realtime_setting(bool on) {
 }
 
 void show_realtime_button() {
-  SetWindowTextW(g.realtime, g.realtimeOn ? L"Real-time: on" : L"Real-time: off");
+  InvalidateRect(g.realtime, nullptr, FALSE);
+  InvalidateRect(g.window, nullptr, FALSE);
 }
 
 void start_realtime() {
@@ -767,82 +1270,229 @@ void update_signatures() {
   CloseHandle(CreateThread(nullptr, 0, update_thread, nullptr, 0, nullptr));
 }
 
-// ---------------------------------------------------------------- window
+// ---------------------------------------------------------------- the window
 
 void create_controls(HWND window) {
   HINSTANCE instance = (HINSTANCE)GetWindowLongPtrW(window, GWLP_HINSTANCE);
-  g.font = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-  g.bold = CreateFontW(-26, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-  g.smallFont = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
 
-  g.title = CreateWindowExW(0, L"STATIC", L"Lined Guard", WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10,
-                            window, (HMENU)(INT_PTR)IDC_TITLE, instance, nullptr);
-  set_font(g.title, g.bold);
+  g.nav[0] = make_button(window, L"Scan results", IDC_PAGE_RESULTS, kNav);
+  g.nav[1] = make_button(window, L"Quarantine", IDC_PAGE_QUARANTINE, kNav);
+  g.nav[2] = make_button(window, L"History", IDC_PAGE_HISTORY, kNav);
 
-  g.subtitle = CreateWindowExW(0, L"STATIC", L"Antivirus for Windows", WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0,
-                               10, 10, window, (HMENU)(INT_PTR)IDC_SUBTITLE, instance, nullptr);
-  set_font(g.subtitle, g.smallFont);
+  g.scanFile = make_button(window, L"Scan a file", IDC_SCANFILE, kPrimary);
+  g.scanFolder = make_button(window, L"Scan a folder", IDC_SCANFOLDER, kSecondary);
+  g.stopButton = make_button(window, L"Stop scan", IDC_STOP, kSecondary);
+  ShowWindow(g.stopButton, SW_HIDE);
 
-  g.engineText = CreateWindowExW(0, L"STATIC", L"Engine: checking...",
-                                 WS_CHILD | WS_VISIBLE | SS_RIGHT, 0, 0, 10, 10, window,
-                                 (HMENU)(INT_PTR)IDC_STATUS, instance, nullptr);
-  set_font(g.engineText, g.smallFont);
+  g.realtime = make_button(window, L"Real-time guard", IDC_REALTIME, kSwitch);
+  g.startEngine = make_button(window, L"Start engine", IDC_STARTENGINE, kSecondary);
+  g.update = make_button(window, L"Update database", IDC_UPDATE, kSecondary);
 
-  g.nav[0] = make_button(window, L"Scan results", IDC_PAGE_RESULTS);
-  g.nav[1] = make_button(window, L"Quarantine", IDC_PAGE_QUARANTINE);
-  g.nav[2] = make_button(window, L"History", IDC_PAGE_HISTORY);
+  g.quarantineButton = make_button(window, L"Quarantine", IDC_QUARANTINE, kSecondary);
+  g.restoreButton = make_button(window, L"Put back", IDC_RESTORE, kSecondary);
+  g.removeButton = make_button(window, L"Delete", IDC_REMOVE, kDanger);
+  g.openFolderButton = make_button(window, L"Show in folder", IDC_OPENFOLDER, kSecondary);
 
   g.progress = CreateWindowExW(0, PROGRESS_CLASSW, L"", WS_CHILD | PBS_MARQUEE, 0, 0, 10, 10, window,
                                (HMENU)(INT_PTR)IDC_PROGRESS, instance, nullptr);
+  SendMessageW(g.progress, PBM_SETMARQUEE, FALSE, 0);
 
-  g.list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
+  g.list = CreateWindowExW(0, WC_LISTVIEWW, L"",
                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL |
-                               LVS_SHOWSELALWAYS,
+                               LVS_SHOWSELALWAYS | LVS_NOSORTHEADER,
                            0, 0, 10, 10, window, (HMENU)(INT_PTR)IDC_LIST, instance, nullptr);
   SendMessageW(g.list, LVM_SETEXTENDEDLISTVIEWSTYLE, 0,
-               LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_GRIDLINES);
-  set_font(g.list, g.font);
+               LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
+  SendMessageW(g.list, LVM_SETBKCOLOR, 0, (LPARAM)kCard);
+  SendMessageW(g.list, LVM_SETTEXTBKCOLOR, 0, (LPARAM)kCard);
+  SendMessageW(g.list, WM_SETFONT, (WPARAM)g.font, TRUE);
 
-  g.scanFile = make_button(window, L"Scan a file...", IDC_SCANFILE);
-  g.scanFolder = make_button(window, L"Scan a folder...", IDC_SCANFOLDER);
-  g.update = make_button(window, L"Update signatures", IDC_UPDATE);
-  g.startEngine = make_button(window, L"Start engine", IDC_STARTENGINE);
-  g.stopButton = make_button(window, L"Stop", IDC_STOP);
-  g.realtime = make_button(window, L"Real-time: off", IDC_REALTIME);
+  // Taller rows, so the list does not look cramped.
+  HIMAGELIST spacer = ImageList_Create(1, S(28), ILC_COLOR32, 1, 1);
+  SendMessageW(g.list, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)spacer);
 
-  g.quarantineButton = make_button(window, L"Quarantine", IDC_QUARANTINE);
-  g.restoreButton = make_button(window, L"Put back", IDC_RESTORE);
-  g.removeButton = make_button(window, L"Delete", IDC_REMOVE);
-  g.openFolderButton = make_button(window, L"Show in folder", IDC_OPENFOLDER);
+  g.statusText = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_ENDELLIPSIS,
+                                 0, 0, 10, 10, window, nullptr, instance, nullptr);
+  SendMessageW(g.statusText, WM_SETFONT, (WPARAM)g.font, TRUE);
+}
 
-  g.statusText = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_ENDELLIPSIS, 0, 0,
-                                 10, 10, window, nullptr, instance, nullptr);
-  set_font(g.statusText, g.smallFont);
+void paint_window(HWND window) {
+  PAINTSTRUCT paint{};
+  HDC target = BeginPaint(window, &paint);
+
+  RECT client{};
+  GetClientRect(window, &client);
+  int width = client.right - client.left;
+  int height = client.bottom - client.top;
+
+  HDC dc = CreateCompatibleDC(target);
+  HBITMAP canvas = CreateCompatibleBitmap(target, width, height);
+  HGDIOBJ oldBitmap = SelectObject(dc, canvas);
+
+  fill_rect(dc, client, kPage);
+
+  const int rail = S(236);
+  const int pad = S(26);
+
+  // The rail.
+  RECT railBox{0, 0, rail, height};
+  fill_rect(dc, railBox, kRail);
+
+  // Brand.
+  draw_shield(dc, S(20), S(22), S(28), kAccent, RGB(0xFF, 0xFF, 0xFF));
+  draw_text(dc, L"Lined Guard", RECT{S(58), S(20), rail - S(12), S(42)}, g.pageTitle, kRailText,
+            DT_SINGLELINE | DT_LEFT | DT_VCENTER);
+  draw_text(dc, L"Windows protection", RECT{S(58), S(42), rail - S(12), S(62)}, g.smallFont, kRailMuted,
+            DT_SINGLELINE | DT_LEFT | DT_VCENTER);
+
+  // Rail labels and lines.
+  draw_text(dc, L"VIEWS", RECT{S(22), S(86), rail - S(20), S(104)}, g.smallFont, RGB(0x6B, 0x7A, 0x93),
+            DT_SINGLELINE | DT_LEFT | DT_VCENTER);
+
+  int switchY = S(112) + 3 * S(44) + S(46);
+  RECT line{ S(20), switchY - S(24), rail - S(20), switchY - S(23) };
+  fill_rect(dc, line, kRailLine);
+
+  draw_text(dc, L"PROTECTION", RECT{S(22), switchY - S(20), rail - S(20), switchY - S(2)}, g.smallFont,
+            RGB(0x6B, 0x7A, 0x93), DT_SINGLELINE | DT_LEFT | DT_VCENTER);
+
+  // What the guard has done, in the rail's foot.
+  wchar_t guardLine[128] = {0};
+  swprintf_s(guardLine, L"%ld files checked  \u00B7  %ld stopped",
+             InterlockedCompareExchange(&g.realtimeFiles, 0, 0),
+             InterlockedCompareExchange(&g.realtimeThreats, 0, 0));
+  draw_text(dc, guardLine, RECT{S(22), height - S(46), rail - S(20), height - S(24)}, g.smallFont,
+            kRailMuted, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+
+  // The page header.
+  int contentX = rail + pad;
+  int contentW = width - contentX - pad;
+
+  draw_text(dc, page_name(), RECT{contentX, S(28), contentX + contentW - S(280), S(58)}, g.headline, kText,
+            DT_SINGLELINE | DT_LEFT | DT_VCENTER);
+  draw_text(dc, page_note(), RECT{contentX, S(58), contentX + contentW - S(280), S(80)}, g.smallFont, kMuted,
+            DT_SINGLELINE | DT_LEFT | DT_VCENTER);
+
+  bool running = g.engine.running;
+  RECT chip;
+  chip.right = contentX + contentW;
+  chip.left = chip.right - S(196);
+  chip.top = S(30);
+  chip.bottom = chip.top + S(30);
+  draw_engine_chip(dc, chip, running, running ? L"Engine running" : L"Engine off");
+
+  // The protection card.
+  RECT hero{contentX, S(94), contentX + contentW, S(94) + S(148)};
+  draw_card(dc, hero);
+
+  COLORREF stateColor = kRed;
+  std::wstring headline = L"Protection is off";
+  std::wstring detail = g.engineLine;
+  if (g.scanning) {
+    stateColor = kAccent;
+    headline = L"Scanning now";
+    detail = std::to_wstring(g.scanFiles) + L" files checked  \u00B7  " + std::to_wstring(g.scanThreats) +
+             L" threats";
+  } else if (running) {
+    stateColor = kGreen;
+    headline = L"Your PC is protected";
+  }
+
+  draw_shield(dc, contentX + S(26), S(126), S(76), stateColor, RGB(0xFF, 0xFF, 0xFF));
+
+  draw_text(dc, headline, RECT{contentX + S(122), S(120), contentX + contentW - S(430), S(150)}, g.headline,
+            kText, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+  draw_text(dc, detail, RECT{contentX + S(122), S(150), contentX + contentW - S(430), S(196)}, g.smallFont,
+            kMuted, DT_WORDBREAK | DT_LEFT | DT_TOP);
+
+  // The counters.
+  int tilesY = S(94) + S(148) + S(16);
+  int gap = S(16);
+  int tileW = (contentW - gap * 2) / 3;
+
+  std::wstring lastScan = L"Never";
+  if (!g.store.history.empty()) lastScan = guard::format_time(g.store.history.front().startedAt);
+
+  std::wstring found = std::to_wstring(g.store.threats.size());
+  std::wstring kept = std::to_wstring(g.store.quarantine.size());
+
+  draw_counter(dc, RECT{contentX, tilesY, contentX + tileW, tilesY + S(92)}, found, L"Files found",
+               g.store.threats.empty() ? kText : kRed);
+  draw_counter(dc, RECT{contentX + tileW + gap, tilesY, contentX + tileW * 2 + gap, tilesY + S(92)}, kept,
+               L"In quarantine", g.store.quarantine.empty() ? kText : kAccent);
+  draw_counter(dc, RECT{contentX + (tileW + gap) * 2, tilesY, contentX + tileW * 3 + gap * 2,
+                        tilesY + S(92)},
+               lastScan, L"Last scan", kText);
+
+  // The list card.
+  int cardY = tilesY + S(92) + gap;
+  int cardH = height - cardY - S(44);
+  if (cardH < S(200)) cardH = S(200);
+  RECT card{contentX, cardY, contentX + contentW, cardY + cardH};
+  draw_card(dc, card);
+
+  draw_text(dc, page_name(), RECT{contentX + S(20), cardY + S(16), contentX + contentW - S(400),
+                                  cardY + S(44)},
+            g.pageTitle, kText, DT_SINGLELINE | DT_LEFT | DT_VCENTER);
+
+  BitBlt(target, 0, 0, width, height, dc, 0, 0, SRCCOPY);
+  SelectObject(dc, oldBitmap);
+  DeleteObject(canvas);
+  DeleteDC(dc);
+  EndPaint(window, &paint);
 }
 
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
   switch (message) {
     case WM_CREATE: {
       g.window = window;
+      HDC dc = GetDC(window);
+      g.dpi = GetDeviceCaps(dc, LOGPIXELSX);
+      ReleaseDC(window, dc);
+      if (g.dpi <= 0) g.dpi = 96;
+      make_fonts();
       create_controls(window);
+      layout_controls(window);
       g.store.load();
       show_page(0);
       g.realtimeWanted = read_realtime_setting();
       show_realtime_button();
-      set_message(L"Ready. The engine answers on 127.0.0.1:3310.");
+      set_message(L"Ready. Start the engine to check files.");
       CloseHandle(CreateThread(nullptr, 0, engine_watch_thread, nullptr, 0, nullptr));
       return 0;
     }
+    case WM_PAINT:
+      paint_window(window);
+      return 0;
+    case WM_ERASEBKGND:
+      return 1;
+    case WM_CTLCOLORSTATIC: {
+      HDC dc = (HDC)wparam;
+      SetBkMode(dc, TRANSPARENT);
+      SetTextColor(dc, kMuted);
+      return (LRESULT)GetStockObject(NULL_BRUSH);
+    }
     case WM_SIZE:
       layout_controls(window);
+      InvalidateRect(window, nullptr, FALSE);
       return 0;
+    case WM_DPICHANGED: {
+      g.dpi = HIWORD(wparam);
+      make_fonts();
+      for (HWND button : g.buttons) SendMessageW(button, WM_SETFONT, (WPARAM)g.font, TRUE);
+      SendMessageW(g.list, WM_SETFONT, (WPARAM)g.font, TRUE);
+      SendMessageW(g.statusText, WM_SETFONT, (WPARAM)g.font, TRUE);
+      RECT* suggested = (RECT*)lparam;
+      SetWindowPos(window, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,
+                   suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
+      layout_controls(window);
+      InvalidateRect(window, nullptr, TRUE);
+      return 0;
+    }
     case WM_GETMINMAXINFO: {
       MINMAXINFO* info = (MINMAXINFO*)lparam;
-      info->ptMinTrackSize.x = 900;
-      info->ptMinTrackSize.y = 620;
+      info->ptMinTrackSize.x = S(1040);
+      info->ptMinTrackSize.y = S(700);
       return 0;
     }
     case WM_COMMAND: {
@@ -917,6 +1567,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
       delete threat;
       g.store.save_threats();
       if (g.page == 0) refresh_list();
+      InvalidateRect(window, nullptr, FALSE);
       return 0;
     }
     case WM_SCAN_ERROR: {
@@ -966,7 +1617,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         delete failure;
         if (text.empty()) text = L"The engine did not start, and it said nothing about why.";
         set_message(L"Engine start failed: " + text);
-        MessageBoxW(g.window, text.c_str(), L"Lined Guard: the engine did not start", MB_ICONWARNING);
+        MessageBoxW(window, text.c_str(), L"Lined Guard: the engine did not start", MB_ICONWARNING);
         return 0;
       }
       if (g.engine.running) {
@@ -994,7 +1645,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         std::wstring shortText = short_output(text);
         if (shortText.empty()) shortText = L"The updater gave no reason.";
         set_message(L"Update failed: " + shortText);
-        MessageBoxW(g.window, shortText.c_str(), L"Lined Guard: the update failed", MB_ICONWARNING);
+        MessageBoxW(window, shortText.c_str(), L"Lined Guard: the update failed", MB_ICONWARNING);
         return 0;
       }
       size_t line_end = text.find(L'\n');
@@ -1022,6 +1673,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         set_message(L"Real-time: found " + guard::file_name(hit->path) + L" (" + hit->signature +
                     L"), but the file is in use and could not be moved.");
       delete hit;
+      InvalidateRect(window, nullptr, FALSE);
       return 0;
     }
     case WM_CLOSE:
@@ -1050,17 +1702,26 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
   WSADATA winsock{};
   WSAStartup(MAKEWORD(2, 2), &winsock);
 
+  // The buttons paint themselves, so they look the same on every Windows.
+  WNDCLASSEXW button_class{};
+  button_class.cbSize = sizeof button_class;
+  button_class.lpfnWndProc = button_proc;
+  button_class.hInstance = instance;
+  button_class.hCursor = LoadCursorW(nullptr, IDC_HAND);
+  button_class.lpszClassName = kButtonClass;
+  if (!RegisterClassExW(&button_class)) return 1;
+
   WNDCLASSEXW window_class{};
   window_class.cbSize = sizeof window_class;
   window_class.lpfnWndProc = window_proc;
   window_class.hInstance = instance;
   window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-  window_class.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+  window_class.hbrBackground = nullptr;
   window_class.lpszClassName = kClassName;
   if (!RegisterClassExW(&window_class)) return 1;
 
   HWND window = CreateWindowExW(0, kClassName, L"Lined Guard", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                                CW_USEDEFAULT, 1020, 700, nullptr, nullptr, instance, nullptr);
+                                CW_USEDEFAULT, 1180, 780, nullptr, nullptr, instance, nullptr);
   if (!window) return 1;
 
   ShowWindow(window, show);

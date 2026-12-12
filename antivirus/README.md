@@ -35,19 +35,31 @@ what Windows itself has.
 
 ## The window
 
-- The top line shows the engine: its version, its signature count and the date
-  of the database, or that it is not running.
-- **Scan results** lists what the engine found: the file, the threat name, its
-  size and when it was found.
-- **Quarantine** lists the files that were moved away. **Put back** returns a
-  file to its old folder; **Delete** removes it for good.
-- **History** lists past scans: files, threats, problems and how the scan ended.
-- **Show in folder** (or a double-click on a row) opens the file in Explorer.
-- **Scan a file...** and **Scan a folder...** start a scan. The scan runs in
-  the background, so the window stays usable; **Stop** ends it early.
-- **Real-time: on/off** turns the watcher on. While it is on, every new file in
+The window has a dark rail on the left and a light page on the right. All of it
+is drawn by the program itself, so it looks the same on every Windows and needs
+no picture files.
+
+- The page header has a small pill that says whether the engine is running,
+  green or red.
+- The big card says **Your PC is protected** when the engine runs, **Scanning
+  now** while a scan runs, and **Protection is off** when the engine is down. It
+  also shows the engine version, the signature count and the database date.
+- Three counters show the files found, the files in quarantine and the time of
+  the last scan.
+- The buttons in the rail are **Scan results**, **Quarantine** and **History**.
+  The chosen page has a blue bar and a brighter name.
+- **Real-time guard** is a switch in the rail. While it is on, every new file in
   Downloads, Desktop, Documents and Temp is scanned, and a threat goes to
-  quarantine at once. The choice is kept for the next start.
+  quarantine at once. The choice is kept for the next start. The foot of the
+  rail counts the files checked and the threats stopped.
+- **Scan a file** and **Scan a folder** start a scan. The scan runs in the
+  background, so the window stays usable; **Stop scan** ends it early.
+- The list shows the file, the threat name, its size, the time and the state.
+  **Quarantine** moves a file away, **Put back** returns it to its old folder,
+  **Delete** removes it for good, and **Show in folder** (or a double-click on a
+  row) opens it in Explorer.
+- **Start engine** and **Update database** are under the switch in the rail.
+- The line at the bottom of the page tells what the app is doing now.
 
 ## Give it an engine
 
@@ -78,7 +90,7 @@ it is the only database the package has.
 When the download fails, the build fails. A package whose engine cannot start is
 worse than no package.
 
-**Update signatures** copies `signatures\` into `%LOCALAPPDATA%\LinedGuard\db`,
+**Update database** copies `signatures\` into `%LOCALAPPDATA%\LinedGuard\db`,
 removes every database file that the package does not hold, and asks a running
 engine to read the files again. A new build is how a newer database reaches a PC.
 
@@ -87,7 +99,7 @@ The format of one line, and how to add a file of your own, is in
 
 ## Real-time protection
 
-Press **Real-time: on** to watch the folders where new files land. Every 1.5
+Turn **Real-time guard** on to watch the folders where new files land. Every 1.5
 seconds the app looks for a file that is new or changed, waits until it stops
 growing, scans it through the engine, and moves a threat to quarantine at once.
 The **Scan results** list gets a row for each one.
