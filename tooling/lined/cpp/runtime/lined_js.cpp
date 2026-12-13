@@ -9,7 +9,17 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <thread>
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 #ifdef _WIN32
 #include <malloc.h>
@@ -141,6 +151,120 @@ JSValue js_exists(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   std::error_code code;
   const bool found = fs::exists(fs::path(to_text(ctx, argv[0])), code);
   return JS_NewBool(ctx, found);
+}
+
+// ---------------------------------------------------------------------------
+// `os`
+// ---------------------------------------------------------------------------
+
+#ifndef _WIN32
+
+struct AddressEntry {
+  std::string address;
+  std::string netmask;
+  std::string family;
+  bool internal = false;
+};
+
+std::map<std::string, std::vector<AddressEntry>> list_addresses() {
+  std::map<std::string, std::vector<AddressEntry>> found;
+  struct ifaddrs* list = nullptr;
+  if (getifaddrs(&list) != 0) {
+    return found;
+  }
+  for (struct ifaddrs* entry = list; entry != nullptr; entry = entry->ifa_next) {
+    if (entry->ifa_addr == nullptr || entry->ifa_name == nullptr) {
+      continue;
+    }
+    const int family = entry->ifa_addr->sa_family;
+    if (family != AF_INET && family != AF_INET6) {
+      continue;
+    }
+    const void* address = family == AF_INET
+                              ? static_cast<const void*>(&reinterpret_cast<const sockaddr_in*>(
+                                                             entry->ifa_addr)->sin_addr)
+                              : static_cast<const void*>(&reinterpret_cast<const sockaddr_in6*>(
+                                                             entry->ifa_addr)->sin6_addr);
+    char text[INET6_ADDRSTRLEN] = {};
+    if (inet_ntop(family, address, text, sizeof text) == nullptr) {
+      continue;
+    }
+    AddressEntry item;
+    item.address = text;
+    item.family = family == AF_INET ? "IPv4" : "IPv6";
+    item.internal = (entry->ifa_flags & IFF_LOOPBACK) != 0;
+    if (entry->ifa_netmask != nullptr) {
+      const void* mask = family == AF_INET
+                             ? static_cast<const void*>(&reinterpret_cast<const sockaddr_in*>(
+                                                            entry->ifa_netmask)->sin_addr)
+                             : static_cast<const void*>(&reinterpret_cast<const sockaddr_in6*>(
+                                                            entry->ifa_netmask)->sin6_addr);
+      char mask_text[INET6_ADDRSTRLEN] = {};
+      if (inet_ntop(family, mask, mask_text, sizeof mask_text) != nullptr) {
+        item.netmask = mask_text;
+      }
+    }
+    found[entry->ifa_name].push_back(item);
+  }
+  freeifaddrs(list);
+  return found;
+}
+
+#endif
+
+JSValue js_network_interfaces(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  JSValue object = JS_NewObject(ctx);
+#ifndef _WIN32
+  for (const auto& [name, entries] : list_addresses()) {
+    JSValue array = JS_NewArray(ctx);
+    for (size_t index = 0; index < entries.size(); ++index) {
+      JSValue item = JS_NewObject(ctx);
+      JS_SetPropertyStr(ctx, item, "address", JS_NewString(ctx, entries[index].address.c_str()));
+      JS_SetPropertyStr(ctx, item, "netmask", JS_NewString(ctx, entries[index].netmask.c_str()));
+      JS_SetPropertyStr(ctx, item, "family", JS_NewString(ctx, entries[index].family.c_str()));
+      JS_SetPropertyStr(ctx, item, "internal", JS_NewBool(ctx, entries[index].internal));
+      JS_SetPropertyUint32(ctx, array, static_cast<uint32_t>(index), item);
+    }
+    JS_SetPropertyStr(ctx, object, name.c_str(), array);
+  }
+#endif
+  return object;
+}
+
+JSValue js_hostname(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  char name[256] = {};
+#ifndef _WIN32
+  if (gethostname(name, sizeof name - 1) != 0) {
+    name[0] = '\0';
+  }
+#endif
+  return JS_NewString(ctx, name);
+}
+
+JSValue js_platform(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+#if defined(_WIN32)
+  return JS_NewString(ctx, "win32");
+#elif defined(__APPLE__)
+  return JS_NewString(ctx, "darwin");
+#elif defined(__linux__)
+  return JS_NewString(ctx, "linux");
+#else
+  return JS_NewString(ctx, "unknown");
+#endif
+}
+
+JSValue js_tmpdir(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  const std::string text = fs::temp_directory_path().string();
+  return JS_NewString(ctx, text.c_str());
+}
+
+JSValue js_homedir(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+#if defined(_WIN32)
+  const char* home = std::getenv("USERPROFILE");
+#else
+  const char* home = std::getenv("HOME");
+#endif
+  return JS_NewString(ctx, home != nullptr ? home : "");
 }
 
 JSValue js_exit(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -426,6 +550,39 @@ JSValue load_module(JSContext* ctx, const fs::path& path);
 // `import` and `export`: the engine does the work, we resolve the names.
 // ---------------------------------------------------------------------------
 
+/// The names each built-in module exports. `nullopt` means "not a built-in".
+std::optional<std::string> builtin_exports(const std::string& name) {
+  if (name == "fs") {
+    return "readFileSync writeFileSync existsSync";
+  }
+  if (name == "path") {
+    return "join dirname basename extname resolve isAbsolute sep delimiter";
+  }
+  if (name == "os") {
+    return "networkInterfaces hostname platform tmpdir homedir";
+  }
+  return std::nullopt;
+}
+
+/// `node:fs` and the rest become a small module over the global object.
+std::string builtin_module_source(const std::string& name, const std::string& names) {
+  std::string source =
+      "const __b = globalThis.__lined_builtins[\"" + name + "\"];\nexport default __b;\n";
+  size_t begin = 0;
+  while (begin < names.size()) {
+    const size_t end = names.find(' ', begin);
+    const std::string word = names.substr(begin, end == std::string::npos ? end : end - begin);
+    if (!word.empty()) {
+      source += "export const " + word + " = __b." + word + ";\n";
+    }
+    if (end == std::string::npos) {
+      break;
+    }
+    begin = end + 1;
+  }
+  return source;
+}
+
 /// Compiles one module for the engine. The engine resolves a relative specifier
 /// against the importing module's path, and this resolves what is left: the
 /// extension, an `index` file, `node_modules`, and JSON.
@@ -434,22 +591,28 @@ JSModuleDef* load_module_source(JSContext* ctx, const char* name, void*) {
     return nullptr;
   }
   const std::string requested = name;
-  if (requested.rfind("node:", 0) == 0) {
-    JS_ThrowInternalError(ctx, "cannot load '%s': the node: modules are not there yet",
-                          requested.c_str());
-    return nullptr;
+  std::string builtin = requested;
+  if (builtin.rfind("node:", 0) == 0) {
+    builtin = builtin.substr(5);
   }
-  const std::optional<fs::path> found = resolve_spec(requested, fs::current_path());
-  if (!found.has_value()) {
-    JS_ThrowInternalError(ctx, "cannot find module '%s'", requested.c_str());
-    return nullptr;
+  std::string filename = requested;
+  std::string source;
+  if (const std::optional<std::string> names = builtin_exports(builtin)) {
+    source = builtin_module_source(builtin, *names);
+    filename = "<" + requested + ">";
+  } else {
+    const std::optional<fs::path> found = resolve_spec(requested, fs::current_path());
+    if (!found.has_value()) {
+      JS_ThrowInternalError(ctx, "cannot find module '%s'", requested.c_str());
+      return nullptr;
+    }
+    filename = found->string();
+    source = read_text(filename);
+    if (found->extension() == ".json") {
+      source = "export default " + source + ";";
+    }
   }
-  const std::string path = found->string();
-  std::string source = read_text(path);
-  if (found->extension() == ".json") {
-    source = "export default " + source + ";";
-  }
-  JSValue compiled = JS_Eval(ctx, source.c_str(), source.size(), name,
+  JSValue compiled = JS_Eval(ctx, source.c_str(), source.size(), filename.c_str(),
                              JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
   if (JS_IsException(compiled)) {
     return nullptr;
@@ -671,6 +834,21 @@ int main(int argc, char** argv) {
                          JS_NewString(ctx, argv[index]));
   }
   JS_SetPropertyStr(ctx, process, "argv", arguments);
+  JSValue environment = JS_NewObject(ctx);
+#ifdef _WIN32
+  for (char** entry = _environ; entry != nullptr && *entry != nullptr; ++entry) {
+#else
+  for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
+#endif
+    const std::string pair = *entry;
+    const size_t equals = pair.find('=');
+    if (equals == std::string::npos) {
+      continue;
+    }
+    JS_SetPropertyStr(ctx, environment, pair.substr(0, equals).c_str(),
+                      JS_NewString(ctx, pair.substr(equals + 1).c_str()));
+  }
+  JS_SetPropertyStr(ctx, process, "env", environment);
   JS_SetPropertyStr(ctx, process, "exit", JS_NewCFunction(ctx, js_exit, "exit", 1));
   JS_SetPropertyStr(
       ctx, process, "cwd",
@@ -703,6 +881,24 @@ int main(int argc, char** argv) {
   JS_SetPropertyStr(ctx, path, "delimiter", JS_NewString(ctx, ":"));
 #endif
   JS_SetPropertyStr(ctx, global, "path", path);
+
+  JSValue os = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, os, "networkInterfaces",
+                    JS_NewCFunction(ctx, js_network_interfaces, "networkInterfaces", 0));
+  JS_SetPropertyStr(ctx, os, "hostname", JS_NewCFunction(ctx, js_hostname, "hostname", 0));
+  JS_SetPropertyStr(ctx, os, "platform", JS_NewCFunction(ctx, js_platform, "platform", 0));
+  JS_SetPropertyStr(ctx, os, "tmpdir", JS_NewCFunction(ctx, js_tmpdir, "tmpdir", 0));
+  JS_SetPropertyStr(ctx, os, "homedir", JS_NewCFunction(ctx, js_homedir, "homedir", 0));
+  JS_SetPropertyStr(ctx, global, "os", os);
+
+  JSValue builtins = JS_NewObject(ctx);
+  JSValue global_now = JS_GetGlobalObject(ctx);
+  for (const char* name : {"fs", "path", "os"}) {
+    JSValue value = JS_GetPropertyStr(ctx, global_now, name);
+    JS_SetPropertyStr(ctx, builtins, name, value);
+  }
+  JS_FreeValue(ctx, global_now);
+  JS_SetPropertyStr(ctx, global, "__lined_builtins", builtins);
 
   JS_SetPropertyStr(ctx, global, "setTimeout", JS_NewCFunction(ctx, js_set_timeout, "setTimeout", 2));
   JS_SetPropertyStr(ctx, global, "setInterval",
