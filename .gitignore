@@ -4,6 +4,14 @@ node_modules/
 # build output
 dist/
 .vite/
+
+# lined runtime: built from tooling/lined/engine (110 MB binary, not committed)
+tooling/lined/bin/
+tooling/lined/engine/out/
+tooling/lined/engine/out-install/
+tooling/lined/engine/config.gypi
+tooling/lined/engine/node
+tooling/lined/engine/*.pyc
 native/build/
 native/out/
 

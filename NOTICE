@@ -79,5 +79,18 @@ UltimateAntiCheat (native/third_party/UltimateAntiCheat/)
   under the Lined License 1.0.
 ────────────────────────────────────────────────────────────────────────────
 
+────────────────────────────────────────────────────────────────────────────
+Runtime (tooling/lined/engine/)
+  Lined's own JavaScript runtime: a fork of the Node.js source tree, renamed to
+  `lined`. The binary is `lined`, `process.release.name` is `lined`, and the help
+  text is Lined's. The version string stays the upstream one because it says
+  which API level the runtime implements.
+  Upstream code: Node.js v24.x, Copyright Node.js contributors, MIT licensed;
+  see tooling/lined/engine/LICENSE, retained verbatim, with the third-party
+  notices it carries. Node.js is a trademark of the OpenJS Foundation; this fork
+  is not the Node.js project and is not published by it.
+  Build it with tooling/lined/engine/build.sh.
+────────────────────────────────────────────────────────────────────────────
+
 If you redistribute Lined (source or a running service), keep this
 NOTICE, the LICENSE text and the per-asset attribution files intact.

@@ -85,7 +85,7 @@ Deep dives: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) ·
 | Rendering    | `@lined/engine` (Three.js 0.184, rebranded; imperative, one WebGL canvas; the HUD is DOM) |
 | Client app   | React 19 + React Router, bundled by `lined` (this repo's toolchain) |
 | Styling      | Tailwind CSS v4                                                     |
-| Game server  | [`ws`](https://github.com/websockets/ws) on the Node.js runtime `lined` provisions, run via `linedx` |
+| Game server  | [`ws`](https://github.com/websockets/ws) on the `lined` runtime (this repo's fork of Node.js, `tooling/lined/engine`), run via `linedx` |
 | HTTP / API   | Express (static client + stats/auth/admin APIs)                     |
 | Store        | SQLite via `better-sqlite3` (WAL), **or PostgreSQL when `DATABASE_URL` is set** — the same SQL through a synchronous bridge and a dialect-compat layer. No ORM, no migration framework (schema is created idempotently in code). |
 | Language     | TypeScript end to end (the optional Windows client in `native/` is C++ / D3D11) |
@@ -137,9 +137,15 @@ above reuses it. `TOOLCHAIN_IMAGE=<tag>` overrides the base image.
 
 **Prerequisites:** **`lined`** on your `PATH` — it is this repo's package
 manager, task runner and bundler (see [Toolchain](#toolchain)), and it installs
-the Node.js the game runs on (`engines` is `>=24.11 <25 || >=26`, the range
-the linedx loader supports). You don't need Node.js, npm or tsx installed
+the JavaScript runtime the game runs on (`engines` is `>=24.11 <25 || >=26`, the
+range the linedx loader supports). You don't need Node.js, npm or tsx installed
 yourself.
+
+The runtime itself is Lined's own: `tooling/lined/engine` is a fork of the
+Node.js source tree, renamed to `lined`. Build it once with
+`tooling/lined/engine/build.sh` (30 to 60 minutes), which puts the binary at
+`tooling/lined/bin/lined`. Until the toolchain is switched over, `lined` still
+provisions an upstream runtime of the same API version.
 
 ```bash
 git clone https://github.com/lineddots/lineddots.git
