@@ -1,6 +1,6 @@
 
 # Build the frontend
-FROM node:24-alpine AS build
+FROM node:24-trixie-slim AS build
 
 WORKDIR /app
 
