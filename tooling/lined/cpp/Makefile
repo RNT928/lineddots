@@ -4,7 +4,7 @@ INCLUDES := -Iinclude -Itests
 CASES ?= ../crates/lined_global_cli/src/commands/linedx_script_cases.json
 BUILD := build
 
-SOURCES := src/args.cpp src/execute.cpp src/plan.cpp src/script.cpp
+SOURCES := src/args.cpp src/execute.cpp src/plan.cpp src/process.cpp src/script.cpp
 
 .PHONY: all test clean
 

@@ -13,11 +13,12 @@ library only.
 | The decision order of `execute_linedx`: help, version, script, error, package | `crates/lined_global_cli/src/commands/linedx.rs` |
 | Which `lined/dist` holds the loader, and the argv Node.js gets (`build_node_args`, `file_url`) | `linedx_script.rs`: `resolve_loader_dir`, `choose_loader_dir`, `execute` |
 | The `node_modules/.bin` directories a run sees first on `PATH`, and the `PATH` rewrite | `linedx.rs`: `local_bin_env`, `prepend_node_modules_bin_to_path` |
+| Process spawn: inherited stdio, the child's `PATH` and cwd, exit code, 128 + signal | `shim/exec.rs`: `exec_tool` |
+| `node_modules/.bin` lookup and `PATH` lookup for a command | `linedx.rs`: `find_local_binary`; `shim/dispatch.rs`: `find_system_tool` |
 
 | Not ported yet | Why it needs more than a port |
 | --- | --- |
-| Process spawn: run Node.js, collect its exit code | Needs the `lined` shim dispatch and the Node.js runtime selection |
-| Global install lookup, system `PATH` lookup, `pnpm dlx`, shell mode | Needs the install layout and the `LINED_ENV_FORBIDDEN` rules |
+| The `lined node` shim dispatch, the global install lookup, `pnpm dlx`, shell mode | Needs the install layout and the `LINED_ENV_FORBIDDEN` rules |
 | The rest of the toolchain | Rolldown, Oxc, Vite and Vitest are 469k lines of Rust and TypeScript |
 
 A token that is not a script falls through to `RunPackage`, which says what

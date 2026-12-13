@@ -203,4 +203,51 @@ std::string prepend_to_path(const std::string& path_value,
                             const std::vector<fs::path>& dirs,
                             char separator);
 
+
+// ---------------------------------------------------------------------------
+// Process spawn.
+// ---------------------------------------------------------------------------
+
+/// What the child gets.
+struct ProcessOptions {
+  /// The child's `PATH`. Nothing keeps the inherited one.
+  std::optional<std::string> path;
+  /// Working directory; empty keeps the current one.
+  fs::path cwd;
+  /// Environment changes: an empty value removes the variable.
+  std::vector<std::pair<std::string, std::string>> env;
+};
+
+struct ProcessResult {
+  /// The shell convention: 128 + the signal number when the child was killed.
+  int exit_code = 1;
+  /// Set when the process did not start at all.
+  std::string error;
+};
+
+/// Runs `args` with inherited stdio and waits for it. Mirrors `exec_tool` in
+/// `crates/lined_global_cli/src/shim/exec.rs`: the child owns the terminal, and its
+/// exit code comes back unchanged.
+ProcessResult run_process(const std::vector<std::string>& args, const ProcessOptions& options);
+
+/// `args` as a Node.js run: `node` from `path_value`, in `cwd`. The shim selection
+/// that `lined node` does is not part of this port yet.
+ProcessResult run_node(const std::vector<std::string>& args,
+                       const fs::path& cwd,
+                       const std::string& path_value);
+
+// ---------------------------------------------------------------------------
+// Binary lookup.
+// ---------------------------------------------------------------------------
+
+/// The nearest `node_modules/.bin/<command>` from `cwd` up. On Windows the wrapper
+/// is `<command>.cmd`, as in `find_local_binary`.
+std::optional<fs::path> find_local_binary(const fs::path& cwd, const std::string& command);
+
+/// The first `command` on `path_value`. On Windows the extensions `.exe`, `.cmd`,
+/// `.bat` and `.com` count; on Unix the file must be executable.
+std::optional<fs::path> find_in_path(const std::string& command,
+                                     const std::string& path_value,
+                                     char separator);
+
 }  // namespace linedx

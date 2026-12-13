@@ -9,6 +9,7 @@ add_library(linedx STATIC
   src/args.cpp
   src/execute.cpp
   src/plan.cpp
+  src/process.cpp
   src/script.cpp
 )
 target_include_directories(linedx PUBLIC include)

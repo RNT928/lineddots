@@ -27,6 +27,11 @@ void write_file(const fs::path& path) {
   out << "";
 }
 
+std::string read_file(const fs::path& path) {
+  std::ifstream input(path, std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+}
+
 /// A `lined/dist` holding `entries`, and its `dist` path.
 fs::path make_dist(const fs::path& package_dir, const std::vector<std::string>& entries) {
   for (const std::string& entry : entries) {
@@ -164,6 +169,82 @@ bool check_execute() {
   if (linedx::prepend_to_path("", bins, ':') != bins[0].string() + ":" + bins[1].string()) {
     fail("prepend_to_path did not build a PATH from an empty value");
   }
+
+#ifndef _WIN32
+  // A child's exit code comes back unchanged.
+  const linedx::ProcessOptions none;
+  const linedx::ProcessResult exit_seven =
+      linedx::run_process({"/bin/sh", "-c", "exit 7"}, none);
+  if (exit_seven.exit_code != 7 || !exit_seven.error.empty()) {
+    fail("a child exit code did not come back: " + exit_seven.error);
+  }
+
+  // A command that does not exist is reported, with the shell's 127.
+  const linedx::ProcessResult missing =
+      linedx::run_process({"linedx-no-such-command"}, none);
+  if (missing.error.empty() || missing.exit_code != 127) {
+    fail("a missing command was not reported");
+  }
+
+  // The child gets the PATH and the working directory the caller sets.
+  const fs::path bin_a = root / "binA";
+  const fs::path bin_b = root / "binB";
+  const fs::path mark = root / "mark.txt";
+  for (const auto& [dir, word] : std::vector<std::pair<fs::path, std::string>>{{bin_a, "local"},
+                                                                             {bin_b, "global"}}) {
+    fs::create_directories(dir);
+    const fs::path tool = dir / "tool";
+    {
+      std::ofstream script(tool);
+      script << "#!/bin/sh\nprintf " << word << " > \"$MARK\"\n";
+    }
+    fs::permissions(tool, fs::perms::owner_all);
+  }
+  linedx::ProcessOptions with_path;
+  with_path.path = bin_a.string() + ":" + bin_b.string();
+  with_path.env = {{"MARK", mark.string()}};
+  const linedx::ProcessResult local =
+      linedx::run_process({"tool"}, with_path);
+  if (local.exit_code != 0 || read_file(mark) != "local") {
+    fail("the child did not see the first PATH directory: " + local.error);
+  }
+  with_path.path = bin_b.string() + ":" + bin_a.string();
+  linedx::run_process({"tool"}, with_path);
+  if (read_file(mark) != "global") {
+    fail("the child ignored the PATH order");
+  }
+  linedx::ProcessOptions with_cwd;
+  with_cwd.cwd = project;
+  const fs::path printed = root / "printed.txt";
+  linedx::run_process({"/bin/sh", "-c", "pwd > " + printed.string()}, with_cwd);
+  if (linedx::real_dir(read_file(printed).substr(0, read_file(printed).find('\n'))) !=
+      linedx::real_dir(project)) {
+    fail("the child did not start in the working directory we set");
+  }
+
+  // The nearest node_modules/.bin wins, and PATH lookup follows its order.
+  const fs::path project_bin = project.parent_path() / "node_modules" / ".bin";
+  fs::create_directories(project_bin);
+  write_file(project_bin / "tool");
+  if (linedx::find_local_binary(project, "tool") !=
+      std::optional<fs::path>(linedx::real_dir(project_bin / "tool"))) {
+    fail("find_local_binary did not find the nearest node_modules/.bin entry");
+  }
+  if (linedx::find_local_binary(project, "absent").has_value()) {
+    fail("find_local_binary found a binary that does not exist");
+  }
+  if (linedx::find_in_path("tool", bin_a.string() + ":" + bin_b.string(), ':') !=
+      std::optional<fs::path>(linedx::real_dir(bin_a / "tool"))) {
+    fail("find_in_path did not take the first match");
+  }
+  if (linedx::find_in_path("tool", bin_b.string() + ":" + bin_a.string(), ':') !=
+      std::optional<fs::path>(linedx::real_dir(bin_b / "tool"))) {
+    fail("find_in_path ignored the PATH order");
+  }
+  if (linedx::find_in_path("absent", bin_a.string(), ':').has_value()) {
+    fail("find_in_path found a command that does not exist");
+  }
+#endif
 
   fs::remove_all(root);
   return failures == 0;

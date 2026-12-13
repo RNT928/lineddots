@@ -8,6 +8,10 @@
 #include <string_view>
 #include <vector>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include "linedx/linedx.hpp"
 
 namespace linedx {
@@ -160,6 +164,97 @@ std::vector<fs::path> local_bin_dirs(const fs::path& cwd) {
   }
   // Walking up already gives the nearest directory first.
   return dirs;
+}
+
+namespace {
+
+/// A file this system can run: an executable on Unix, a regular file on Windows,
+/// where the extension decides.
+bool is_runnable(const fs::path& path) {
+#ifdef _WIN32
+  std::error_code code;
+  return fs::is_regular_file(path, code);
+#else
+  return ::access(path.c_str(), X_OK) == 0;
+#endif
+}
+
+/// The names a command can have: Windows resolves the extensions itself.
+std::vector<std::string> candidate_names(const std::string& command) {
+#ifdef _WIN32
+  return {command, command + ".exe", command + ".cmd", command + ".bat", command + ".com"};
+#else
+  return {command};
+#endif
+}
+
+}  // namespace
+
+std::optional<fs::path> find_local_binary(const fs::path& cwd, const std::string& command) {
+  std::error_code code;
+  fs::path current = fs::absolute(cwd, code);
+  if (code) {
+    return std::nullopt;
+  }
+  while (true) {
+    const fs::path bin_dir = current / "node_modules" / ".bin";
+#ifdef _WIN32
+    // Windows installs `.cmd` wrappers, not the bare name.
+    const fs::path candidate = bin_dir / (command + ".cmd");
+#else
+    const fs::path candidate = bin_dir / command;
+#endif
+    if (fs::exists(candidate, code)) {
+      return candidate;
+    }
+    code.clear();
+    if (!current.has_parent_path() || current.parent_path() == current) {
+      return std::nullopt;
+    }
+    current = current.parent_path();
+  }
+}
+
+std::optional<fs::path> find_in_path(const std::string& command,
+                                     const std::string& path_value,
+                                     char separator) {
+  std::vector<std::string> dirs;
+  std::string part;
+  for (const char character : path_value) {
+    if (character == separator) {
+      dirs.push_back(part);
+      part.clear();
+    } else {
+      part += character;
+    }
+  }
+  if (!part.empty()) {
+    dirs.push_back(part);
+  }
+
+  const std::vector<std::string> names = candidate_names(command);
+  for (const std::string& dir : dirs) {
+    // An empty PATH entry would mean "this directory", which `lined` never wants.
+    if (dir.empty()) {
+      continue;
+    }
+    for (const std::string& name : names) {
+      const fs::path candidate = fs::path(dir) / name;
+      if (is_runnable(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+ProcessResult run_node(const std::vector<std::string>& args,
+                       const fs::path& cwd,
+                       const std::string& path_value) {
+  ProcessOptions options;
+  options.path = path_value;
+  options.cwd = cwd;
+  return run_process(args, options);
 }
 
 std::string prepend_to_path(const std::string& path_value,
