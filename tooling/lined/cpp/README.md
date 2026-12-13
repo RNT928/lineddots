@@ -147,6 +147,8 @@ stdout, stderr and the exit code, byte for byte:
 | `crates/rolldown/tests/rolldown/function/format/export_proto_namespace/_test.mjs` | `node:module` and `node:assert`; exits 0 |
 | `vite/playground/ssr-deps/read-file-content/index.js` | `node:fs/promises` through `require`; exits 0 |
 | `crates/rolldown/tests/rolldown/function/inline_common_chunks/kept_as_file/computed_require/first.mjs` | prints a value from an imported CommonJS file |
+| `crates/rolldown/tests/rolldown/issues/3529/main.mjs` | prints two objects whose values are `[Getter]` accessors |
+| `crates/rolldown/tests/rolldown/function/output_paths_namespace_star_external/_test.mjs` | `node:assert/strict` and `node:module`; exits 0 |
 | `tests/js/parity/stdlib.mjs` | `node:url`, `node:module`, `node:fs/promises`, six error codes, and a `stat` of a fixed file |
 
 The three `packages/...` files are real repository files, not fixtures. They load
@@ -166,6 +168,13 @@ that neither run changes.
 
 `make parity` needs Node.js installed, because Node.js is the reference it
 compares against.
+
+`console.log`, `console.error` and `util.inspect` print a value the way Node.js
+prints it: unquoted keys, single quotes (double when the string holds a single
+quote), `[Getter]`, `[Setter]`, `[Getter/Setter]`, `[Object: null prototype]`,
+`Map(2) { ... }`, `Set(2) { ... }`, `[Function: name]`, `[class Name]`, class name
+prefixes, `[Circular *1]`, depth 2 with `[Object]`/`[Array]`, and a break at 80
+columns into one entry per line. A getter is never called to print it.
 
 `import` of a `.cjs` file gives its `module.exports` as the default export, and a
 `#!` line at the top of a file is dropped before the module prologue, so a
@@ -187,6 +196,10 @@ accessor and we print JSON), the oxc-node importer (`node:vm`), an uncaught
 (`node:net`, `node:http`, `node:crypto`, `node:worker_threads`). The app code in
 `server/` and `src/` is TypeScript, so it is out of reach until something reads
 TypeScript.
+
+Two printing gaps remain: a long array of plain numbers stays on one line where
+Node.js lays it out in columns, and an `Error` prints its message plus our own
+stack line where Node.js prints its internal frames.
 
 Not there yet: TypeScript or JSX syntax, `node:crypto`, `node:http`, `node:net`,
 `node:stream`, `node:zlib`, `node:vm`, `node:events`, `node:worker_threads`,

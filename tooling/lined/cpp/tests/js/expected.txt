@@ -2,4 +2,4 @@ HELLO lined
 json 42
 read ok
 argv one,two
-obj {"name":"lined","n":2}
+obj { name: 'lined', n: 2 }

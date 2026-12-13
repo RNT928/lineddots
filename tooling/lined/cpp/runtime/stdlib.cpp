@@ -261,10 +261,221 @@ function __lined_stat(size, kind, mtimeMs, ctimeMs, atimeMs) {
 }
 
 // ---------------------------------------------------------------------------
+// util.inspect: the shape Node.js prints for a value.
+// ---------------------------------------------------------------------------
+function __lined_spaces(count) {
+  return ' '.repeat(Math.max(0, count));
+}
+
+function __lined_quote_string(text) {
+  const quote = text.includes("'") && !text.includes('"') ? '"' : "'";
+  let out = quote;
+  for (const character of text) {
+    const code = character.charCodeAt(0);
+    if (character === '\\') out += '\\\\';
+    else if (character === quote) out += '\\' + quote;
+    else if (character === '\n') out += '\\n';
+    else if (character === '\r') out += '\\r';
+    else if (character === '\t') out += '\\t';
+    else if (character === '\b') out += '\\b';
+    else if (character === '\f') out += '\\f';
+    else if (character === '\v') out += '\\v';
+    else if (code === 0) out += '\\x00';
+    else if (code < 0x20) out += '\\x' + code.toString(16).padStart(2, '0');
+    else out += character;
+  }
+  return out + quote;
+}
+
+function __lined_quote_key(name) {
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : __lined_quote_string(name);
+}
+
+function __lined_number_text(value) {
+  if (Object.is(value, -0)) return '-0';
+  return String(value);
+}
+
+function __lined_function_text(value, depth, state, counts, indent, column) {
+  const source = Function.prototype.toString.call(value);
+  const name = value.name;
+  const className = source.startsWith('class ') || source.startsWith('class{');
+  const base = className
+    ? name ? `[class ${name}]` : '[class (anonymous)]'
+    : name ? `[Function: ${name}]` : '[Function (anonymous)]';
+  const names = Object.keys(value);
+  if (names.length === 0 || depth > 2) return base;
+  const parts = names.map(
+    (key) => `${__lined_quote_key(key)}: ${__lined_inspect_value(value[key], depth + 1, state, counts, indent + 2, indent + 2)}`,
+  );
+  return base + ' ' + __lined_braces(parts, indent, column + base.length + 1);
+}
+
+// One `{ ... }` group: on one line when it fits, one entry per line when not.
+function __lined_braces(parts, indent, column) {
+  if (parts.length === 0) return '{}';
+  const inline = `{ ${parts.join(', ')} }`;
+  if (!inline.includes('\n') && column + inline.length <= 80) return inline;
+  return `{\n${parts.map((part) => `${__lined_spaces(indent + 2)}${part}`).join(',\n')}\n${__lined_spaces(indent)}}`;
+}
+
+// Count how often each object appears, so a repeated one can be marked.
+function __lined_count_refs(value, counts, depth) {
+  if (value === null || typeof value !== 'object') return;
+  counts.set(value, (counts.get(value) || 0) + 1);
+  if (counts.get(value) > 1 || depth >= 5) return;
+  if (Array.isArray(value)) {
+    for (const item of value) __lined_count_refs(item, counts, depth + 1);
+    return;
+  }
+  if (value instanceof Map) {
+    for (const [key, item] of value) {
+      __lined_count_refs(key, counts, depth + 1);
+      __lined_count_refs(item, counts, depth + 1);
+    }
+    return;
+  }
+  if (value instanceof Set) {
+    for (const item of value) __lined_count_refs(item, counts, depth + 1);
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    let item;
+    try {
+      item = value[key];
+    } catch {
+      continue;
+    }
+    __lined_count_refs(item, counts, depth + 1);
+  }
+}
+
+function __lined_object_text(value, depth, state, counts, indent, column) {
+  const names = Object.keys(value);
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  const parts = [];
+  for (const name of names) {
+    const descriptor = descriptors[name];
+    let text;
+    if (descriptor && (descriptor.get || descriptor.set)) {
+      text = descriptor.get && descriptor.set ? '[Getter/Setter]' : descriptor.get ? '[Getter]' : '[Setter]';
+    } else {
+      text = __lined_inspect_value(value[name], depth + 1, state, counts, indent + 2, indent + 2);
+    }
+    parts.push(`${__lined_quote_key(name)}: ${text}`);
+  }
+  const prefix = __lined_object_prefix(value);
+  return prefix + __lined_braces(parts, indent, column + prefix.length);
+}
+
+function __lined_object_prefix(value) {
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype === null) return '[Object: null prototype] ';
+  const constructor = prototype.constructor;
+  if (typeof constructor === 'function' && constructor.name && constructor.name !== 'Object') {
+    return `${constructor.name} `;
+  }
+  return '';
+}
+
+function __lined_array_text(value, depth, state, counts, indent, column) {
+  const parts = [];
+  for (let index = 0; index < value.length; index += 1) {
+    if (!(index in value)) {
+      let empty = 0;
+      while (index < value.length && !(index in value)) {
+        empty += 1;
+        index += 1;
+      }
+      index -= 1;
+      parts.push(`<${empty} empty item${empty === 1 ? '' : 's'}>`);
+      continue;
+    }
+    parts.push(__lined_inspect_value(value[index], depth + 1, state, counts, indent + 2, indent + 2));
+  }
+  if (parts.length === 0) return '[]';
+  const inline = `[ ${parts.join(', ')} ]`;
+  if (!inline.includes('\n') && column + inline.length <= 80) return inline;
+  return `[\n${parts.map((part) => `${__lined_spaces(indent + 2)}${part}`).join(',\n')}\n${__lined_spaces(indent)}]`;
+}
+
+function __lined_inspect_value(value, depth, state, counts, indent, column) {
+  if (value === null) return 'null';
+  const kind = typeof value;
+  if (kind === 'undefined') return 'undefined';
+  if (kind === 'string') return __lined_quote_string(value);
+  if (kind === 'number') return __lined_number_text(value);
+  if (kind === 'bigint') return `${value}n`;
+  if (kind === 'boolean') return String(value);
+  if (kind === 'symbol') return String(value);
+  if (kind === 'function') return __lined_function_text(value, depth, state, counts, indent, column);
+
+  let prefix = '';
+  if (state.refs.has(value)) return `[Circular *${state.refs.get(value)}]`;
+  if ((counts.get(value) || 0) > 1) {
+    const id = state.next;
+    state.next += 1;
+    state.refs.set(value, id);
+    prefix = `<ref *${id}> `;
+  }
+
+  if (value instanceof Date) return prefix + value.toISOString();
+  if (value instanceof RegExp) return prefix + String(value);
+  if (value instanceof Error) {
+    const head = `${value.name}: ${value.message}`;
+    const stack = value.stack ? String(value.stack) : '';
+    if (!stack) return prefix + head;
+    return prefix + (stack.startsWith(value.name) ? stack : `${head}\n${stack.replace(/\s+$/, '')}`);
+  }
+  if (value instanceof Map) {
+    if (depth > 2) return prefix + '[Map]';
+    const parts = [];
+    for (const [key, item] of value) {
+      parts.push(
+        `${__lined_inspect_value(key, depth + 1, state, counts, indent + 2, indent + 2)} => ${__lined_inspect_value(item, depth + 1, state, counts, indent + 2, indent + 2)}`,
+      );
+    }
+    return prefix + `Map(${value.size}) ` + __lined_braces(parts, indent, column + prefix.length + `Map(${value.size}) `.length);
+  }
+  if (value instanceof Set) {
+    if (depth > 2) return prefix + '[Set]';
+    const parts = [];
+    for (const item of value) {
+      parts.push(__lined_inspect_value(item, depth + 1, state, counts, indent + 2, indent + 2));
+    }
+    return prefix + `Set(${value.size}) ` + __lined_braces(parts, indent, column + prefix.length + `Set(${value.size}) `.length);
+  }
+  if (Array.isArray(value)) {
+    if (depth > 2) return prefix + '[Array]';
+    return prefix + __lined_array_text(value, depth, state, counts, indent, column + prefix.length);
+  }
+  if (depth > 2) return prefix + '[Object]';
+  return prefix + __lined_object_text(value, depth, state, counts, indent, column + prefix.length);
+}
+
+function __lined_inspect(value) {
+  const counts = new Map();
+  __lined_count_refs(value, counts, 0);
+  return __lined_inspect_value(value, 0, { refs: new Map(), next: 1 }, counts, 0, 0);
+}
+
+// `console.log` prints a string as it is and inspects everything else.
+// `column` is how much of the line is already there, for wrapping.
+function __lined_show(value, column = 0) {
+  if (typeof value === 'string') return value;
+  const counts = new Map();
+  __lined_count_refs(value, counts, 0);
+  return __lined_inspect_value(value, 0, { refs: new Map(), next: 1 }, counts, 0, column);
+}
+
+globalThis.__lined_inspect = __lined_inspect;
+globalThis.__lined_show = __lined_show;
+
+// ---------------------------------------------------------------------------
 // node:assert: the calls this repository's scripts use, and the deep compare
 // behind them.
 // ---------------------------------------------------------------------------
-function __lined_inspect(value) {
+function __lined_assert_text(value) {
   if (typeof value === 'string') return `'${value}'`;
   if (typeof value === 'bigint') return `${value}n`;
   if (value === null || typeof value !== 'object') return String(value);
@@ -304,7 +515,7 @@ function __lined_assertion_error(message, actual, expected, operator) {
 function __lined_assert(value, message) {
   if (!value) {
     throw __lined_assertion_error(
-      message === undefined ? `${__lined_inspect(value)} == true` : String(message),
+      message === undefined ? `${__lined_assert_text(value)} == true` : String(message),
       value, true, '==',
     );
   }
@@ -314,7 +525,7 @@ __lined_assert.ok = __lined_assert;
 __lined_assert.equal = (actual, expected, message) => {
   if (actual != expected) {
     throw __lined_assertion_error(
-      message === undefined ? `${__lined_inspect(actual)} == ${__lined_inspect(expected)}` : String(message),
+      message === undefined ? `${__lined_assert_text(actual)} == ${__lined_assert_text(expected)}` : String(message),
       actual, expected, '==',
     );
   }
@@ -322,7 +533,7 @@ __lined_assert.equal = (actual, expected, message) => {
 __lined_assert.notEqual = (actual, expected, message) => {
   if (actual == expected) {
     throw __lined_assertion_error(
-      message === undefined ? `${__lined_inspect(actual)} != ${__lined_inspect(expected)}` : String(message),
+      message === undefined ? `${__lined_assert_text(actual)} != ${__lined_assert_text(expected)}` : String(message),
       actual, expected, '!=',
     );
   }
@@ -331,7 +542,7 @@ __lined_assert.strictEqual = (actual, expected, message) => {
   if (!Object.is(actual, expected)) {
     throw __lined_assertion_error(
       message === undefined
-        ? `Expected values to be strictly equal:\n\n${__lined_inspect(actual)} !== ${__lined_inspect(expected)}\n`
+        ? `Expected values to be strictly equal:\n\n${__lined_assert_text(actual)} !== ${__lined_assert_text(expected)}\n`
         : String(message),
       actual, expected, 'strictEqual',
     );
@@ -341,7 +552,7 @@ __lined_assert.notStrictEqual = (actual, expected, message) => {
   if (Object.is(actual, expected)) {
     throw __lined_assertion_error(
       message === undefined
-        ? `Expected "actual" to be strictly unequal to:\n\n${__lined_inspect(expected)}\n`
+        ? `Expected "actual" to be strictly unequal to:\n\n${__lined_assert_text(expected)}\n`
         : String(message),
       actual, expected, 'notStrictEqual',
     );
@@ -351,7 +562,7 @@ __lined_assert.deepStrictEqual = (actual, expected, message) => {
   if (!__lined_deep_equal(actual, expected)) {
     throw __lined_assertion_error(
       message === undefined
-        ? `Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ ${__lined_inspect(actual)}\n- ${__lined_inspect(expected)}\n`
+        ? `Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ ${__lined_assert_text(actual)}\n- ${__lined_assert_text(expected)}\n`
         : String(message),
       actual, expected, 'deepStrictEqual',
     );

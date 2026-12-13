@@ -141,7 +141,14 @@ compare ssr-read-file "$ssr" "$ssr/index.js"
 computed=$repo/tooling/lined/rolldown/crates/rolldown/tests/rolldown/function/inline_common_chunks/kept_as_file/computed_require
 compare cjs-default "$computed" "$computed/first.mjs"
 
-# 6. node:url, node:module and node:fs/promises, with deliberate errors and a
+# 6. Object printing: accessors from an imported CommonJS file, and a namespace
+#    with the same shape, both print as Node.js prints them.
+issued=$repo/tooling/lined/rolldown/crates/rolldown/tests/rolldown/issues/3529
+compare issue-3529 "$issued" "$issued/main.mjs"
+exports_ns=$repo/tooling/lined/rolldown/crates/rolldown/tests/rolldown/function/output_paths_namespace_star_external
+compare output-namespace "$exports_ns" "$exports_ns/_test.mjs"
+
+# 7. node:url, node:module and node:fs/promises, with deliberate errors and a
 #    stat whose size and mtime both runtimes must report the same way.
 compare stdlib "$here/parity" "$here/parity/stdlib.mjs"
 
@@ -156,8 +163,6 @@ skip "packages/rolldown/bin/cli.mjs" \
   "node:module — it loads ../dist/cli.mjs, which this checkout has not built"
 skip "rolldown *_test.mjs fixtures" \
   "the dist/ next to each fixture is build output, and this checkout has not built it"
-skip "rolldown issues/3529/main.mjs" \
-  "prints an object with accessors: Node.js prints [Getter] and we print JSON"
 skip "oxc-node/core/importer.mjs" \
   "node:vm — a later item"
 skip "scripts/shot.mjs, scripts/sfx-render.mjs, scripts/supervisor.mjs, server/pg-worker.mjs" \

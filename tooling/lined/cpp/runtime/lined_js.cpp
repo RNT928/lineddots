@@ -97,6 +97,29 @@ std::string shown(JSContext* ctx, JSValueConst value) {
   return "[object]";
 }
 
+/// Calls one of the printers in the JavaScript standard library: `__lined_show`
+/// keeps a string as it is, `__lined_inspect` quotes it.
+std::string js_print(JSContext* ctx, const char* name, JSValueConst value, int column = 0) {
+  JSValue global = JS_GetGlobalObject(ctx);
+  JSValue function = JS_GetPropertyStr(ctx, global, name);
+  JS_FreeValue(ctx, global);
+  if (!JS_IsFunction(ctx, function)) {
+    JS_FreeValue(ctx, function);
+    return shown(ctx, value);
+  }
+  JSValue arguments[2] = {value, JS_NewInt32(ctx, column)};
+  JSValue printed = JS_Call(ctx, function, JS_UNDEFINED, 2, arguments);
+  JS_FreeValue(ctx, arguments[1]);
+  JS_FreeValue(ctx, function);
+  if (JS_IsException(printed)) {
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    return shown(ctx, value);
+  }
+  const std::string text = to_text(ctx, printed);
+  JS_FreeValue(ctx, printed);
+  return text;
+}
+
 JSValue console_print(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, bool to_error) {
   std::ostream& out = to_error ? std::cerr : std::cout;
   std::string line;
@@ -104,7 +127,8 @@ JSValue console_print(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv
     if (index != 0) {
       line += " ";
     }
-    line += shown(ctx, argv[index]);
+    // Node.js inspects each argument on its own, so the column stays 0.
+    line += js_print(ctx, "__lined_show", argv[index]);
   }
   out << line << "\n";
   out.flush();
@@ -282,84 +306,16 @@ JSValue js_util_format(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
     out += character;
   }
   for (int index = next; index < argc; ++index) {
-    out += " " + shown(ctx, argv[index]);
+    out += " " + js_print(ctx, "__lined_show", argv[index]);
   }
   return JS_NewString(ctx, out.c_str());
-}
-
-/// Close to Node.js: `{ ok: true }`, `[1, 'a']`, and single quotes on strings.
-std::string inspect_value(JSContext* ctx, JSValueConst value, int depth) {
-  if (JS_IsString(value)) {
-    return "'" + to_text(ctx, value) + "'";
-  }
-  if (JS_IsNull(value) || JS_IsUndefined(value) || JS_IsNumber(value) || JS_IsBool(value)) {
-    return shown(ctx, value);
-  }
-  if (JS_IsFunction(ctx, value)) {
-    return "[Function]";
-  }
-  if (depth >= 2) {
-    return "[Object]";
-  }
-  if (JS_IsArray(value)) {
-    JSValue length_value = JS_GetPropertyStr(ctx, value, "length");
-    int32_t length = 0;
-    JS_ToInt32(ctx, &length, length_value);
-    JS_FreeValue(ctx, length_value);
-    std::string out = "[";
-    for (int32_t index = 0; index < length; ++index) {
-      if (index != 0) {
-        out += ", ";
-      }
-      JSValue item = JS_GetPropertyUint32(ctx, value, static_cast<uint32_t>(index));
-      out += inspect_value(ctx, item, depth + 1);
-      JS_FreeValue(ctx, item);
-    }
-    return out + "]";
-  }
-
-  JSValue global = JS_GetGlobalObject(ctx);
-  JSValue object = JS_GetPropertyStr(ctx, global, "Object");
-  JSValue keys_function = JS_GetPropertyStr(ctx, object, "keys");
-  JSValue keys = JS_Call(ctx, keys_function, JS_UNDEFINED, 1, &value);
-  JS_FreeValue(ctx, keys_function);
-  JS_FreeValue(ctx, object);
-  JS_FreeValue(ctx, global);
-  if (JS_IsException(keys)) {
-    JS_FreeValue(ctx, JS_GetException(ctx));
-    return "[Object]";
-  }
-  JSValue length_value = JS_GetPropertyStr(ctx, keys, "length");
-  int32_t length = 0;
-  JS_ToInt32(ctx, &length, length_value);
-  JS_FreeValue(ctx, length_value);
-  std::string out = "{";
-  if (length > 0) {
-    out += " ";
-  }
-  for (int32_t index = 0; index < length; ++index) {
-    if (index != 0) {
-      out += ", ";
-    }
-    JSValue key = JS_GetPropertyUint32(ctx, keys, static_cast<uint32_t>(index));
-    const std::string name = to_text(ctx, key);
-    JS_FreeValue(ctx, key);
-    JSValue item = JS_GetPropertyStr(ctx, value, name.c_str());
-    out += name + ": " + inspect_value(ctx, item, depth + 1);
-    JS_FreeValue(ctx, item);
-  }
-  if (length > 0) {
-    out += " ";
-  }
-  JS_FreeValue(ctx, keys);
-  return out + "}";
 }
 
 JSValue js_util_inspect(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (argc < 1) {
     return JS_NewString(ctx, "undefined");
   }
-  return JS_NewString(ctx, inspect_value(ctx, argv[0], 0).c_str());
+  return JS_NewString(ctx, js_print(ctx, "__lined_inspect", argv[0]).c_str());
 }
 
 // ---------------------------------------------------------------------------
