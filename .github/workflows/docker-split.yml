@@ -1,0 +1,41 @@
+
+name: Docker Split - Build Check
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - docker-split
+    paths:
+      - 'Dockerfile'
+      - 'docker/**'
+      - '.github/workflows/docker-split.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    name: Inspect Docker project
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show repository structure
+        run: |
+          echo "Repository structure:"
+          find . -maxdepth 2 -type f \
+            -not -path './.git/*' | sort
+
+      - name: Check Dockerfile
+        run: |
+          if [ -f Dockerfile ]; then
+            echo "Existing Dockerfile found."
+          else
+            echo "No root Dockerfile found."
+          fi
+
+      - name: Check Docker availability
+        run: docker --version
