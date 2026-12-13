@@ -84,7 +84,7 @@ function envWithDashAsSh(tmp: string): NodeJS.ProcessEnv {
 
 function commitPostCheckoutHook(tmp: string, lines: Array<string>): void {
   writeFileSync(
-    join(tmp, '.vite-hooks', 'post-checkout'),
+    join(tmp, '.lined-hooks', 'post-checkout'),
     ['#!/usr/bin/env sh', ...lines, ''].join('\n'),
     { mode: 0o755 },
   );
@@ -105,7 +105,7 @@ describe('install', () => {
         execSync('git init', { cwd: tmp, stdio: 'ignore' });
         process.chdir(tmp);
 
-        const hooksDir = '.vite-hooks';
+        const hooksDir = '.lined-hooks';
         const result = install(hooksDir);
         expect(result.isError).toBe(false);
 
@@ -129,16 +129,16 @@ describe('install', () => {
         execSync('git init', { cwd: tmp, stdio: 'ignore' });
         process.chdir(tmp);
 
-        const dispatcherPath = join(tmp, '.vite-hooks', '_', 'h');
-        expect(install('.vite-hooks').isError).toBe(false);
+        const dispatcherPath = join(tmp, '.lined-hooks', '_', 'h');
+        expect(install('.lined-hooks').isError).toBe(false);
         const firstInode = statSync(dispatcherPath).ino;
 
         // A hook shell that has the old file open keeps reading the old file.
-        expect(install('.vite-hooks').isError).toBe(false);
+        expect(install('.lined-hooks').isError).toBe(false);
         expect(statSync(dispatcherPath).ino).not.toBe(firstInode);
         expect(statSync(dispatcherPath).mode & 0o777).toBe(0o755);
         expect(
-          readdirSync(join(tmp, '.vite-hooks', '_')).filter((name) => name.endsWith('.tmp')),
+          readdirSync(join(tmp, '.lined-hooks', '_')).filter((name) => name.endsWith('.tmp')),
         ).toEqual([]);
       } finally {
         process.chdir(originalCwd);
@@ -156,11 +156,11 @@ describe('install', () => {
       try {
         execSync('git init', { cwd: tmp, stdio: 'ignore' });
         process.chdir(tmp);
-        expect(install('.vite-hooks').isError).toBe(false);
+        expect(install('.lined-hooks').isError).toBe(false);
         // lined 1.8.0 and earlier wrote a dispatcher without the brace group
         // and without a final newline. A shell reads more of it after the hook.
         writeFileSync(
-          join(tmp, '.vite-hooks', '_', 'h'),
+          join(tmp, '.lined-hooks', '_', 'h'),
           [
             '#!/usr/bin/env sh',
             'n=$(basename "$0")',
@@ -196,7 +196,7 @@ describe('install', () => {
         }
         expect(existsSync(join(tmp, '.git', 'hook-started'))).toBe(true);
 
-        expect(install('.vite-hooks').isError).toBe(false);
+        expect(install('.lined-hooks').isError).toBe(false);
         writeFileSync(join(tmp, '.git', 'hook-release'), '');
         const [code] = await closed;
 
@@ -223,12 +223,12 @@ describe('install', () => {
       try {
         execSync('git init', { cwd: tmp, stdio: 'ignore' });
         process.chdir(tmp);
-        expect(install('.vite-hooks').isError).toBe(false);
+        expect(install('.lined-hooks').isError).toBe(false);
 
         // lined 1.8.0 and earlier write in place, for example after a checkout
         // of a branch that pins one. The new bytes are not valid shell, so the
         // checkout fails if the shell reads the dispatcher after the hook.
-        commitPostCheckoutHook(tmp, ["printf '%2048s' '' | tr ' ' ')' > .vite-hooks/_/h"]);
+        commitPostCheckoutHook(tmp, ["printf '%2048s' '' | tr ' ' ')' > .lined-hooks/_/h"]);
 
         const checkout = spawnSync('git', ['checkout', '-b', 'other'], {
           cwd: tmp,
@@ -248,7 +248,7 @@ describe('install', () => {
     const prev = process.env.LINED_GIT_HOOKS;
     process.env.LINED_GIT_HOOKS = '0';
     try {
-      const result = install('.vite-hooks');
+      const result = install('.lined-hooks');
       expect(result).toEqual({ message: 'skip install (git hooks disabled)', isError: false });
     } finally {
       if (prev === undefined) {
@@ -263,7 +263,7 @@ describe('install', () => {
     const prev = process.env.VITE_GIT_HOOKS;
     process.env.VITE_GIT_HOOKS = '0';
     try {
-      const result = install('.vite-hooks');
+      const result = install('.lined-hooks');
       expect(result).toEqual({ message: 'skip install (git hooks disabled)', isError: false });
     } finally {
       if (prev === undefined) {
@@ -297,8 +297,8 @@ describe('install', () => {
       mkdirSync(join(tmp, '.husky'));
       writeFileSync(join(tmp, '.husky', 'pre-commit'), 'npm test\n');
       writeFileSync(join(tmp, 'package.json'), '{}');
-      mkdirSync(join(tmp, '.vite-hooks'));
-      writeFileSync(join(tmp, '.vite-hooks', 'pre-commit'), 'npm test\n');
+      mkdirSync(join(tmp, '.lined-hooks'));
+      writeFileSync(join(tmp, '.lined-hooks', 'pre-commit'), 'npm test\n');
       process.chdir(tmp);
 
       expect(install()).toEqual({
@@ -309,7 +309,7 @@ describe('install', () => {
         '.husky/_',
       );
       expect(readFileSync(join(tmp, '.husky', 'pre-commit'), 'utf8')).toBe('npm test\n');
-      expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
+      expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
     } finally {
       process.chdir(originalCwd);
       rmSync(tmp, { recursive: true, force: true });
@@ -317,13 +317,13 @@ describe('install', () => {
   });
 
   it.each([
-    ['.husky', '.vite-hooks', 'missing'],
-    ['.husky', '.vite-hooks', 'empty'],
-    ['.husky/_', '.vite-hooks', 'missing'],
-    ['.husky/_', '.vite-hooks', 'empty'],
-    ['./.husky/_/', '.vite-hooks', 'empty'],
+    ['.husky', '.lined-hooks', 'missing'],
+    ['.husky', '.lined-hooks', 'empty'],
+    ['.husky/_', '.lined-hooks', 'missing'],
+    ['.husky/_', '.lined-hooks', 'empty'],
+    ['./.husky/_/', '.lined-hooks', 'empty'],
     ['.husky/_', '.custom-hooks', 'empty'],
-    ['.husky/_', 'packages/app/.vite-hooks', 'empty'],
+    ['.husky/_', 'packages/app/.lined-hooks', 'empty'],
   ])(
     'recovers %s after migration to %s when the old directory is %s',
     (hooksPath, hooksDir, state) => {
@@ -389,15 +389,15 @@ describe('install', () => {
         for (const [name, contents] of Object.entries(files)) {
           writeFileSync(join(internal, name), contents);
         }
-        mkdirSync(join(tmp, '.vite-hooks'));
-        writeFileSync(join(tmp, '.vite-hooks', 'pre-commit'), 'exit 0\n');
+        mkdirSync(join(tmp, '.lined-hooks'));
+        writeFileSync(join(tmp, '.lined-hooks', 'pre-commit'), 'exit 0\n');
         process.chdir(tmp);
         for (const setup of [install, enable]) {
           const skipped = setup();
           expect(skipped.isError).toBe(false);
-          expect(skipped.message).toContain('Lined hooks at .vite-hooks are not active');
+          expect(skipped.message).toContain('Lined hooks at .lined-hooks are not active');
           expect(skipped.message).toContain('lined hooks enable --replace-husky');
-          expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
+          expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
         }
         const replacement = enable(undefined, { replaceHusky: true });
         expect(replacement.isError).toBe(false);
@@ -405,7 +405,7 @@ describe('install', () => {
         expect(replacement.message).toContain('no longer run');
         expect(
           execFileSync('git', ['config', '--get', 'core.hooksPath'], { encoding: 'utf8' }).trim(),
-        ).toBe('.vite-hooks/_');
+        ).toBe('.lined-hooks/_');
         for (const [name, contents] of Object.entries(files)) {
           expect(readFileSync(join(internal, name), 'utf8')).toBe(contents);
         }
@@ -426,10 +426,10 @@ describe('install', () => {
       execFileSync('git', ['config', 'core.hooksPath', '.husky'], { cwd: tmp });
       writeFileSync(join(tmp, 'package.json'), '{}');
       mkdirSync(join(tmp, '.husky', '_'), { recursive: true });
-      mkdirSync(join(tmp, '.vite-hooks'));
-      writeFileSync(join(tmp, '.vite-hooks', 'pre-commit'), 'exit 0\n');
+      mkdirSync(join(tmp, '.lined-hooks'));
+      writeFileSync(join(tmp, '.lined-hooks', 'pre-commit'), 'exit 0\n');
       process.chdir(tmp);
-      expect(install().message).toContain('Lined hooks at .vite-hooks are not active');
+      expect(install().message).toContain('Lined hooks at .lined-hooks are not active');
       expect(enable(undefined, { replaceHusky: true }).message).toContain(
         'Replaced core.hooksPath ".husky"',
       );
@@ -439,7 +439,7 @@ describe('install', () => {
     }
   });
 
-  it.each(['.vite-hooks', '.custom-hooks'])(
+  it.each(['.lined-hooks', '.custom-hooks'])(
     'explicitly replaces custom Husky checks with migrated checks in %s',
     (dir) => {
       const tmp = mkdtempSync(join(tmpdir(), 'hooks-husky-replace-'));
@@ -502,8 +502,8 @@ describe('install', () => {
         } else {
           writeFileSync(hook, rejectingScript, { mode: 0o755 });
         }
-        mkdirSync(join(tmp, '.vite-hooks'));
-        writeFileSync(join(tmp, '.vite-hooks', 'commit-msg'), 'exit 0\n');
+        mkdirSync(join(tmp, '.lined-hooks'));
+        writeFileSync(join(tmp, '.lined-hooks', 'commit-msg'), 'exit 0\n');
         process.chdir(tmp);
         function assertCommitRejected(): void {
           const result = runCommit(tmp);
@@ -523,7 +523,7 @@ describe('install', () => {
               encoding: 'utf8',
             }).trim(),
           ).toBe('.husky/_');
-          expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
+          expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
           assertCommitRejected();
         }
       } finally {
@@ -547,13 +547,13 @@ describe('install', () => {
       execFileSync('git', ['init'], { cwd: tmp, stdio: 'ignore' });
       execFileSync('git', ['config', 'core.hooksPath', '.husky/_'], { cwd: tmp });
       writeFileSync(join(tmp, 'package.json'), JSON.stringify(pkg));
-      mkdirSync(join(tmp, '.vite-hooks'));
-      writeFileSync(join(tmp, '.vite-hooks', 'pre-commit'), 'exit 1\n');
+      mkdirSync(join(tmp, '.lined-hooks'));
+      writeFileSync(join(tmp, '.lined-hooks', 'pre-commit'), 'exit 1\n');
       process.chdir(tmp);
 
       expect(install().message).toContain('core.hooksPath is already set to ".husky/_", skipping');
       expect(enable(undefined, { replaceHusky: true }).message).toContain('skipping');
-      expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
+      expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
     } finally {
       process.chdir(originalCwd);
       rmSync(tmp, { recursive: true, force: true });
@@ -574,8 +574,8 @@ describe('install', () => {
       execFileSync('git', ['init'], { cwd: tmp, stdio: 'ignore' });
       execFileSync('git', ['config', 'core.hooksPath', hooksPath], { cwd: tmp });
       writeFileSync(join(tmp, 'package.json'), '{}');
-      mkdirSync(join(tmp, '.vite-hooks'));
-      writeFileSync(join(tmp, '.vite-hooks', 'pre-commit'), 'exit 0\n');
+      mkdirSync(join(tmp, '.lined-hooks'));
+      writeFileSync(join(tmp, '.lined-hooks', 'pre-commit'), 'exit 0\n');
       mkdirSync(join(tmp, hooksPath), { recursive: true });
       const oldHook = join(tmp, hooksPath, hook);
       writeFileSync(oldHook, '#!/bin/sh\necho "original hook rejected" >&2\nexit 1\n');
@@ -595,7 +595,7 @@ describe('install', () => {
       const after = runHook();
       expect(after.status).toBe(1);
       expect(after.stderr).toContain('original hook rejected');
-      expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
+      expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
     } finally {
       process.chdir(originalCwd);
       rmSync(tmp, { recursive: true, force: true });
@@ -621,8 +621,8 @@ describe('install', () => {
         const unmigrated = migratedWorktree === 'original' ? linked : original;
         execFileSync('git', ['config', '--local', 'core.hooksPath', '.husky'], { cwd: original });
         writeFileSync(join(migrated, 'package.json'), '{}');
-        mkdirSync(join(migrated, '.vite-hooks'));
-        writeFileSync(join(migrated, '.vite-hooks', 'pre-commit'), 'exit 0\n');
+        mkdirSync(join(migrated, '.lined-hooks'));
+        writeFileSync(join(migrated, '.lined-hooks', 'pre-commit'), 'exit 0\n');
         writeFileSync(
           join(unmigrated, 'package.json'),
           JSON.stringify({ devDependencies: { husky: '*' } }),
@@ -645,7 +645,7 @@ describe('install', () => {
         const after = runCommit(unmigrated, 'rejected');
         expect(after.status).toBe(1);
         expect(after.stderr).toContain('unmigrated hook rejected');
-        expect(existsSync(join(migrated, '.vite-hooks', '_'))).toBe(false);
+        expect(existsSync(join(migrated, '.lined-hooks', '_'))).toBe(false);
       } finally {
         process.chdir(originalCwd);
         rmSync(tmp, { recursive: true, force: true });
@@ -662,8 +662,8 @@ describe('install', () => {
         execFileSync('git', ['init'], { cwd: tmp, stdio: 'ignore' });
         execFileSync('git', ['config', 'core.hooksPath', '.husky/_'], { cwd: tmp });
         writeFileSync(join(tmp, 'package.json'), '{}');
-        mkdirSync(join(tmp, '.vite-hooks'));
-        writeFileSync(join(tmp, '.vite-hooks', 'pre-commit'), 'exit 1\n');
+        mkdirSync(join(tmp, '.lined-hooks'));
+        writeFileSync(join(tmp, '.lined-hooks', 'pre-commit'), 'exit 1\n');
         mkdirSync(join(tmp, 'external'));
         if (linkedDir === '.husky/_') {
           mkdirSync(join(tmp, '.husky'));
@@ -674,7 +674,7 @@ describe('install', () => {
         expect(install().message).toContain(
           'core.hooksPath is already set to ".husky/_", skipping',
         );
-        expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
+        expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
       } finally {
         process.chdir(originalCwd);
         rmSync(tmp, { recursive: true, force: true });
@@ -703,8 +703,8 @@ describe('install', () => {
       }
       execFileSync('git', ['config', '--local', 'core.hooksPath', hooksPath], { cwd: tmp });
       writeFileSync(join(tmp, 'package.json'), '{}');
-      mkdirSync(join(tmp, '.vite-hooks'));
-      writeFileSync(join(tmp, '.vite-hooks', 'pre-commit'), 'exit 1\n');
+      mkdirSync(join(tmp, '.lined-hooks'));
+      writeFileSync(join(tmp, '.lined-hooks', 'pre-commit'), 'exit 1\n');
       process.chdir(tmp);
       if (scenario === 'worktree-scoped Husky path') {
         execFileSync('git', ['config', 'extensions.worktreeConfig', 'true']);
@@ -718,7 +718,7 @@ describe('install', () => {
       } else if (scenario === 'invalid manifest') {
         writeFileSync(join(tmp, 'package.json'), '{');
       } else if (scenario === 'no migrated hook') {
-        rmSync(join(tmp, '.vite-hooks', 'pre-commit'));
+        rmSync(join(tmp, '.lined-hooks', 'pre-commit'));
       } else if (scenario === 'disabled hooks') {
         execFileSync('git', ['config', 'lined.hooks.disabled', 'true']);
       } else if (scenario === 'Husky in an ancestor manifest') {
@@ -727,9 +727,9 @@ describe('install', () => {
           JSON.stringify({ devDependencies: { husky: '*' } }),
         );
         const sub = join(tmp, 'packages', 'app');
-        mkdirSync(join(sub, '.vite-hooks'), { recursive: true });
+        mkdirSync(join(sub, '.lined-hooks'), { recursive: true });
         writeFileSync(join(sub, 'package.json'), '{}');
-        writeFileSync(join(sub, '.vite-hooks', 'pre-commit'), 'exit 1\n');
+        writeFileSync(join(sub, '.lined-hooks', 'pre-commit'), 'exit 1\n');
         process.chdir(sub);
       }
 
@@ -744,7 +744,7 @@ describe('install', () => {
       expect(
         execFileSync('git', ['config', '--get', 'core.hooksPath'], { encoding: 'utf8' }).trim(),
       ).toBe(hooksPath);
-      expect(existsSync(join(process.cwd(), '.vite-hooks', '_'))).toBe(false);
+      expect(existsSync(join(process.cwd(), '.lined-hooks', '_'))).toBe(false);
     } finally {
       if (oldGlobal === undefined) {
         delete process.env.GIT_CONFIG_GLOBAL;
@@ -766,8 +766,8 @@ describe('install', () => {
         execFileSync('git', ['init'], { cwd: tmp, stdio: 'ignore' });
         execFileSync('git', ['config', 'core.hooksPath', '.husky/_'], { cwd: tmp });
         writeFileSync(join(tmp, 'package.json'), '{}');
-        mkdirSync(join(tmp, '.vite-hooks'));
-        writeFileSync(join(tmp, '.vite-hooks', 'pre-commit'), 'exit 0\n');
+        mkdirSync(join(tmp, '.lined-hooks'));
+        writeFileSync(join(tmp, '.lined-hooks', 'pre-commit'), 'exit 0\n');
         process.chdir(tmp);
         process.env[name] = '0';
         expect(enable(undefined, { replaceHusky: true })).toEqual({
@@ -777,7 +777,7 @@ describe('install', () => {
         expect(
           execFileSync('git', ['config', '--get', 'core.hooksPath'], { encoding: 'utf8' }).trim(),
         ).toBe('.husky/_');
-        expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
+        expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
       } finally {
         if (previous === undefined) {
           delete process.env[name];
@@ -853,7 +853,7 @@ describe('install', () => {
       expect(readFileSync(configPath, 'utf8')).toBe(configBefore);
 
       // A different spelling is a real write, so it still needs the lock.
-      expect(install('./.vite-hooks').isError).toBe(true);
+      expect(install('./.lined-hooks').isError).toBe(true);
     } finally {
       process.chdir(originalCwd);
       rmSync(tmp, { recursive: true, force: true });
@@ -878,7 +878,7 @@ describe('install', () => {
       await once(holder, 'exit');
 
       expect(execSync('git config --local core.hooksPath', { cwd: tmp }).toString().trim()).toBe(
-        '.vite-hooks/_',
+        '.lined-hooks/_',
       );
       expect(execSync('git config --local lined.hooks.prefix', { cwd: tmp }).toString().trim()).toBe(
         '.',
@@ -900,7 +900,7 @@ describe('install', () => {
 
       // The other run stores the same values but still holds the lock afterwards.
       const sameValues =
-        '[core]\n\thooksPath = .vite-hooks/_\n[lined "hooks"]\n\tdir = .vite-hooks\n\tprefix = .\n';
+        '[core]\n\thooksPath = .lined-hooks/_\n[lined "hooks"]\n\tdir = .lined-hooks\n\tprefix = .\n';
       const writer = spawn(process.execPath, [
         '-e',
         `setTimeout(() => require('node:fs').appendFileSync(${JSON.stringify(configPath)}, ${JSON.stringify(sameValues)}), 100)`,
@@ -910,7 +910,7 @@ describe('install', () => {
 
       expect(existsSync(`${configPath}.lock`)).toBe(true);
       expect(execSync('git config --local core.hooksPath', { cwd: tmp }).toString().trim()).toBe(
-        '.vite-hooks/_',
+        '.lined-hooks/_',
       );
     } finally {
       process.chdir(originalCwd);
@@ -933,7 +933,7 @@ describe('install', () => {
           message: 'core.hooksPath is already set to ".worktree-hooks", skipping',
           isError: false,
         });
-        expect(existsSync(join(tmp, '.vite-hooks'))).toBe(false);
+        expect(existsSync(join(tmp, '.lined-hooks'))).toBe(false);
         expect(execSync('git config --get core.hooksPath', { cwd: tmp }).toString().trim()).toBe(
           '.worktree-hooks',
         );
@@ -952,13 +952,13 @@ describe('install', () => {
       try {
         execSync('git init', { cwd: tmp, stdio: 'ignore' });
         const externalFile = join(tmp, 'external-hook-runner');
-        mkdirSync(join(tmp, '.vite-hooks', '_'), { recursive: true });
+        mkdirSync(join(tmp, '.lined-hooks', '_'), { recursive: true });
         writeFileSync(externalFile, 'keep me\n');
-        symlinkSync(externalFile, join(tmp, '.vite-hooks', '_', 'h'));
+        symlinkSync(externalFile, join(tmp, '.lined-hooks', '_', 'h'));
         process.chdir(tmp);
 
         expect(install()).toEqual({
-          message: 'symbolic hook path ".vite-hooks/_/h" not allowed',
+          message: 'symbolic hook path ".lined-hooks/_/h" not allowed',
           isError: false,
         });
         expect(readFileSync(externalFile, 'utf8')).toBe('keep me\n');
@@ -980,13 +980,13 @@ describe('install', () => {
       try {
         execSync('git init', { cwd: tmp, stdio: 'ignore' });
         const externalFile = join(tmp, 'external-hook-runner');
-        mkdirSync(join(tmp, '.vite-hooks', '_'), { recursive: true });
+        mkdirSync(join(tmp, '.lined-hooks', '_'), { recursive: true });
         writeFileSync(externalFile, 'keep me\n');
-        linkSync(externalFile, join(tmp, '.vite-hooks', '_', 'h'));
+        linkSync(externalFile, join(tmp, '.lined-hooks', '_', 'h'));
         process.chdir(tmp);
 
         expect(install()).toEqual({
-          message: 'multiply linked hook path ".vite-hooks/_/h" not allowed',
+          message: 'multiply linked hook path ".lined-hooks/_/h" not allowed',
           isError: false,
         });
         expect(readFileSync(externalFile, 'utf8')).toBe('keep me\n');
@@ -1005,7 +1005,7 @@ describe('install', () => {
     const originalCwd = process.cwd();
     try {
       execSync('git init', { cwd: tmp, stdio: 'ignore' });
-      const internalDir = join(tmp, '.vite-hooks', '_');
+      const internalDir = join(tmp, '.lined-hooks', '_');
       mkdirSync(internalDir, { recursive: true });
       writeFileSync(join(internalDir, 'h'), 'stale\n');
       writeFileSync(join(internalDir, 'pre-commit'), 'stale\n');
@@ -1033,14 +1033,14 @@ describe('enable / disable / status', () => {
         execSync('git init', { cwd: tmp, stdio: 'ignore' });
         process.chdir(tmp);
 
-        const hooksDir = '.vite-hooks';
+        const hooksDir = '.lined-hooks';
         mkdirSync(hooksDir, { recursive: true });
         writeFileSync(join(hooksDir, 'pre-commit'), 'lined staged\n');
 
         expect(enable(hooksDir).isError).toBe(false);
         expect(existsSync(join(tmp, hooksDir, '_', 'pre-commit'))).toBe(true);
         expect(execSync('git config --get core.hooksPath', { cwd: tmp }).toString().trim()).toBe(
-          '.vite-hooks/_',
+          '.lined-hooks/_',
         );
         expect(isHooksUserDisabled()).toBe(false);
 
@@ -1065,7 +1065,7 @@ describe('enable / disable / status', () => {
         expect(existsSync(join(tmp, hooksDir, '_', 'pre-commit'))).toBe(true);
         expect(existsSync(join(tmp, hooksDir, 'pre-commit'))).toBe(true);
         expect(execSync('git config --get core.hooksPath', { cwd: tmp }).toString().trim()).toBe(
-          '.vite-hooks/_',
+          '.lined-hooks/_',
         );
         expect(isHooksUserDisabled()).toBe(false);
       } finally {
@@ -1109,8 +1109,8 @@ describe('enable / disable / status', () => {
         execSync('git config core.hooksPath .husky/_', { cwd: tmp });
         mkdirSync(join(tmp, '.husky', '_'), { recursive: true });
         writeFileSync(join(tmp, '.husky', 'pre-commit'), 'npm test\n');
-        mkdirSync(join(tmp, '.vite-hooks', '_'), { recursive: true });
-        writeFileSync(join(tmp, '.vite-hooks', '_', 'h'), 'stale\n');
+        mkdirSync(join(tmp, '.lined-hooks', '_'), { recursive: true });
+        writeFileSync(join(tmp, '.lined-hooks', '_', 'h'), 'stale\n');
         process.chdir(tmp);
 
         const result = disable();
@@ -1119,7 +1119,7 @@ describe('enable / disable / status', () => {
         expect(execSync('git config --get core.hooksPath', { cwd: tmp }).toString().trim()).toBe(
           '.husky/_',
         );
-        expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
+        expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
         expect(existsSync(join(tmp, '.husky', 'pre-commit'))).toBe(true);
         expect(isHooksUserDisabled()).toBe(true);
       } finally {
@@ -1136,8 +1136,8 @@ describe('enable / disable / status', () => {
       execSync('git init', { cwd: tmp, stdio: 'ignore' });
       process.chdir(tmp);
 
-      mkdirSync('.vite-hooks', { recursive: true });
-      writeFileSync(join(tmp, '.vite-hooks', 'pre-commit'), 'lined staged\n');
+      mkdirSync('.lined-hooks', { recursive: true });
+      writeFileSync(join(tmp, '.lined-hooks', 'pre-commit'), 'lined staged\n');
 
       const unset = status();
       expect(unset.isError).toBe(false);
@@ -1188,7 +1188,7 @@ describe('enable / disable / status', () => {
         expect(disabled.isError).toBe(false);
         expect(existsSync(join(tmp, customDir, '_'))).toBe(false);
         expect(existsSync(join(tmp, customDir, 'pre-commit'))).toBe(true);
-        expect(existsSync(join(tmp, '.vite-hooks'))).toBe(false);
+        expect(existsSync(join(tmp, '.lined-hooks'))).toBe(false);
         expect(isHooksUserDisabled()).toBe(true);
 
         const inactive = status();
@@ -1226,7 +1226,7 @@ describe('enable / disable / status', () => {
         process.chdir(tmp);
 
         expect(enable().isError).toBe(false);
-        const absoluteHooksPath = join(tmp, '.vite-hooks', '_');
+        const absoluteHooksPath = join(tmp, '.lined-hooks', '_');
         execSync(`git config core.hooksPath ${JSON.stringify(absoluteHooksPath)}`, { cwd: tmp });
 
         expect(status().status?.ownsHooksPath).toBe(true);
@@ -1248,13 +1248,13 @@ describe('enable / disable / status', () => {
         process.chdir(tmp);
 
         expect(enable().isError).toBe(false);
-        const absoluteHooksPath = join(tmp, '.vite-hooks', '_');
+        const absoluteHooksPath = join(tmp, '.lined-hooks', '_');
         execSync(`git config core.hooksPath ${JSON.stringify(absoluteHooksPath)}`, { cwd: tmp });
 
         const result = disable();
         expect(result.isError).toBe(false);
         expect(result.message).toContain('unset core.hooksPath');
-        expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
+        expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
         expect(() => execSync('git config --get core.hooksPath', { cwd: tmp })).toThrow(
           /Command failed: git config/,
         );
@@ -1275,10 +1275,10 @@ describe('enable / disable / status', () => {
         process.chdir(tmp);
 
         // Pre-`lined hooks` clone: dispatcher + core.hooksPath, no lined.hooks.* keys.
-        mkdirSync(join(tmp, '.vite-hooks', '_'), { recursive: true });
-        writeFileSync(join(tmp, '.vite-hooks', '_', 'h'), '#!/usr/bin/env sh\n');
-        writeFileSync(join(tmp, '.vite-hooks', '_', 'pre-commit'), '#!/usr/bin/env sh\n');
-        execSync('git config core.hooksPath .vite-hooks/_', { cwd: tmp });
+        mkdirSync(join(tmp, '.lined-hooks', '_'), { recursive: true });
+        writeFileSync(join(tmp, '.lined-hooks', '_', 'h'), '#!/usr/bin/env sh\n');
+        writeFileSync(join(tmp, '.lined-hooks', '_', 'pre-commit'), '#!/usr/bin/env sh\n');
+        execSync('git config core.hooksPath .lined-hooks/_', { cwd: tmp });
 
         mkdirSync(join(tmp, 'pkg'));
         process.chdir(join(tmp, 'pkg'));
@@ -1286,13 +1286,13 @@ describe('enable / disable / status', () => {
         const before = status();
         expect(before.status?.ownsHooksPath).toBe(true);
         expect(before.status?.dispatcherInstalled).toBe(true);
-        expect(before.status?.hooksDir).toBe('.vite-hooks');
+        expect(before.status?.hooksDir).toBe('.lined-hooks');
 
         const result = disable();
         expect(result.isError).toBe(false);
         expect(result.message).toContain('unset core.hooksPath');
-        expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
-        expect(existsSync(join(tmp, 'pkg', '.vite-hooks'))).toBe(false);
+        expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
+        expect(existsSync(join(tmp, 'pkg', '.lined-hooks'))).toBe(false);
         expect(() => execSync('git config --get core.hooksPath', { cwd: tmp })).toThrow(
           /Command failed: git config/,
         );
@@ -1303,7 +1303,7 @@ describe('enable / disable / status', () => {
 
         process.chdir(tmp);
         expect(enable().isError).toBe(false);
-        expect(existsSync(join(tmp, '.vite-hooks', '_', 'pre-commit'))).toBe(true);
+        expect(existsSync(join(tmp, '.lined-hooks', '_', 'pre-commit'))).toBe(true);
       } finally {
         process.chdir(originalCwd);
         rmSync(tmp, { recursive: true, force: true });
@@ -1320,15 +1320,15 @@ describe('enable / disable / status', () => {
         execSync('git init', { cwd: tmp, stdio: 'ignore' });
         process.chdir(tmp);
         expect(enable().isError).toBe(false);
-        expect(existsSync(join(tmp, '.vite-hooks', '_', 'pre-commit'))).toBe(true);
+        expect(existsSync(join(tmp, '.lined-hooks', '_', 'pre-commit'))).toBe(true);
 
         mkdirSync(join(tmp, 'pkg'));
         process.chdir(join(tmp, 'pkg'));
 
         const result = disable();
         expect(result.isError).toBe(false);
-        expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
-        expect(existsSync(join(tmp, 'pkg', '.vite-hooks'))).toBe(false);
+        expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
+        expect(existsSync(join(tmp, 'pkg', '.lined-hooks'))).toBe(false);
         expect(() => execSync('git config --get core.hooksPath', { cwd: tmp })).toThrow(
           /Command failed: git config/,
         );
@@ -1351,15 +1351,15 @@ describe('enable / disable / status', () => {
         process.chdir(join(tmp, 'pkg'));
 
         expect(enable().isError).toBe(false);
-        expect(existsSync(join(tmp, 'pkg', '.vite-hooks', '_', 'pre-commit'))).toBe(true);
+        expect(existsSync(join(tmp, 'pkg', '.lined-hooks', '_', 'pre-commit'))).toBe(true);
         expect(execSync('git config --get core.hooksPath', { cwd: tmp }).toString().trim()).toBe(
-          'pkg/.vite-hooks/_',
+          'pkg/.lined-hooks/_',
         );
 
         process.chdir(tmp);
         const result = disable();
         expect(result.isError).toBe(false);
-        expect(existsSync(join(tmp, 'pkg', '.vite-hooks', '_'))).toBe(false);
+        expect(existsSync(join(tmp, 'pkg', '.lined-hooks', '_'))).toBe(false);
         expect(() => execSync('git config --get core.hooksPath', { cwd: tmp })).toThrow(
           /Command failed: git config/,
         );
@@ -1378,16 +1378,16 @@ describe('enable / disable / status', () => {
       try {
         execSync('git init', { cwd: tmp, stdio: 'ignore' });
         execSync('git config extensions.worktreeConfig true', { cwd: tmp });
-        execSync('git config --local core.hooksPath .vite-hooks/_', { cwd: tmp });
+        execSync('git config --local core.hooksPath .lined-hooks/_', { cwd: tmp });
         execSync('git config --worktree core.hooksPath .husky/_', { cwd: tmp });
-        mkdirSync(join(tmp, '.vite-hooks', '_'), { recursive: true });
-        writeFileSync(join(tmp, '.vite-hooks', '_', 'h'), 'stale\n');
+        mkdirSync(join(tmp, '.lined-hooks', '_'), { recursive: true });
+        writeFileSync(join(tmp, '.lined-hooks', '_', 'h'), 'stale\n');
         process.chdir(tmp);
 
         const result = disable();
         expect(result.isError).toBe(false);
         expect(isHooksUserDisabled()).toBe(true);
-        expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
+        expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
         expect(() => execSync('git config --local --get core.hooksPath', { cwd: tmp })).toThrow(
           /Command failed: git config/,
         );
@@ -1413,15 +1413,15 @@ describe('enable / disable / status', () => {
         execSync('git init', { cwd: tmp, stdio: 'ignore' });
         execSync('git config extensions.worktreeConfig true', { cwd: tmp });
         execSync('git config --local core.hooksPath .husky/_', { cwd: tmp });
-        execSync('git config --worktree core.hooksPath .vite-hooks/_', { cwd: tmp });
-        mkdirSync(join(tmp, '.vite-hooks', '_'), { recursive: true });
-        writeFileSync(join(tmp, '.vite-hooks', '_', 'h'), 'stale\n');
+        execSync('git config --worktree core.hooksPath .lined-hooks/_', { cwd: tmp });
+        mkdirSync(join(tmp, '.lined-hooks', '_'), { recursive: true });
+        writeFileSync(join(tmp, '.lined-hooks', '_', 'h'), 'stale\n');
         process.chdir(tmp);
 
         const result = disable();
         expect(result.isError).toBe(false);
         expect(isHooksUserDisabled()).toBe(true);
-        expect(existsSync(join(tmp, '.vite-hooks', '_'))).toBe(false);
+        expect(existsSync(join(tmp, '.lined-hooks', '_'))).toBe(false);
         // Local foreign value must remain; effective path should fall back to it.
         expect(
           execSync('git config --local --get core.hooksPath', { cwd: tmp }).toString().trim(),
@@ -1447,21 +1447,21 @@ describe('enable / disable / status', () => {
       try {
         execSync('git init', { cwd: tmp, stdio: 'ignore' });
         const externalFile = join(tmp, 'external-hook-runner');
-        mkdirSync(join(tmp, '.vite-hooks', '_'), { recursive: true });
+        mkdirSync(join(tmp, '.lined-hooks', '_'), { recursive: true });
         writeFileSync(externalFile, 'keep me\n');
-        symlinkSync(externalFile, join(tmp, '.vite-hooks', '_', 'h'));
-        execSync('git config core.hooksPath .vite-hooks/_', { cwd: tmp });
+        symlinkSync(externalFile, join(tmp, '.lined-hooks', '_', 'h'));
+        execSync('git config core.hooksPath .lined-hooks/_', { cwd: tmp });
         process.chdir(tmp);
 
         expect(disable()).toEqual({
-          message: 'symbolic hook path ".vite-hooks/_/h" not allowed',
+          message: 'symbolic hook path ".lined-hooks/_/h" not allowed',
           isError: false,
         });
         expect(isHooksUserDisabled()).toBe(false);
         expect(execSync('git config --get core.hooksPath', { cwd: tmp }).toString().trim()).toBe(
-          '.vite-hooks/_',
+          '.lined-hooks/_',
         );
-        expect(existsSync(join(tmp, '.vite-hooks', '_', 'h'))).toBe(true);
+        expect(existsSync(join(tmp, '.lined-hooks', '_', 'h'))).toBe(true);
       } finally {
         process.chdir(originalCwd);
         rmSync(tmp, { recursive: true, force: true });
@@ -1472,7 +1472,7 @@ describe('enable / disable / status', () => {
 
 describe('hookScript env gates', () => {
   it('honors LINED_GIT_HOOKS and keeps VITE_GIT_HOOKS as a deprecated alias', () => {
-    const script = hookScript('.vite-hooks');
+    const script = hookScript('.lined-hooks');
     expect(script).toContain('"$LINED_GIT_HOOKS" = "2"');
     expect(script).toContain('"$VITE_GIT_HOOKS" = "2"');
     expect(script).toContain('"${LINED_GIT_HOOKS-}" = "0"');
@@ -1512,11 +1512,11 @@ describe('hookScript', () => {
       const tmp = mkdtempSync(join(tmpdir(), 'absolute hooks-'));
       try {
         execFileSync('git', ['init', '--quiet'], { cwd: tmp });
-        const dir = join(tmp, '.vite-hooks');
+        const dir = join(tmp, '.lined-hooks');
         const dispatcher = join(dir, '_');
         mkdirSync(dispatcher, { recursive: true });
         mkdirSync(join(tmp, 'node_modules', '.bin'), { recursive: true });
-        writeFileSync(join(dispatcher, 'h'), hookScript('.vite-hooks'));
+        writeFileSync(join(dispatcher, 'h'), hookScript('.lined-hooks'));
         writeFileSync(join(dispatcher, 'pre-commit'), HOOK_STUB_SCRIPT);
         writeFileSync(
           join(dir, 'pre-commit'),
@@ -1557,7 +1557,7 @@ describe('hookScript', () => {
     (linedHome) => {
       const tmp = mkdtempSync(join(tmpdir(), 'hooks-path-test-'));
       try {
-        const hooksDir = join(tmp, '.vite-hooks');
+        const hooksDir = join(tmp, '.lined-hooks');
         const internalHooksDir = join(hooksDir, '_');
         const nodeModulesBin = join(tmp, 'node_modules', '.bin');
         const home = join(tmp, 'home');
@@ -1569,7 +1569,7 @@ describe('hookScript', () => {
         mkdirSync(join(tmp, 'lined-home', 'bin'), { recursive: true });
         mkdirSync(join(home, '.lined', 'bin'), { recursive: true });
 
-        writeFileSync(join(internalHooksDir, 'h'), hookScript('.vite-hooks'), { mode: 0o755 });
+        writeFileSync(join(internalHooksDir, 'h'), hookScript('.lined-hooks'), { mode: 0o755 });
         writeFileSync(
           join(internalHooksDir, 'pre-commit'),
           '#!/usr/bin/env sh\n. "$(dirname "$0")/h"',
@@ -1580,7 +1580,7 @@ describe('hookScript', () => {
           mode: 0o755,
         });
 
-        const output = execSync('sh .vite-hooks/_/pre-commit', {
+        const output = execSync('sh .lined-hooks/_/pre-commit', {
           cwd: tmp,
           env: {
             HOME: home,

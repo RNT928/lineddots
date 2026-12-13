@@ -69,9 +69,9 @@ it('lets install recheck the hooks state after the first-run prompt', async () =
   hooks.resolveHooksLocation.mockReturnValueOnce({
     toplevel: '/missing-repo',
     baseDir: '/missing-repo',
-    dir: '.vite-hooks',
+    dir: '.lined-hooks',
     prefix: '',
-    target: '.vite-hooks/_',
+    target: '.lined-hooks/_',
   });
   prompts.defaultInteractive.mockReturnValueOnce(true);
 

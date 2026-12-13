@@ -80,7 +80,7 @@ function hasHuskySetup(
 }
 
 export function hasExistingViteHooksPolicy(projectPath: string): boolean {
-  const hooksDir = path.join(projectPath, '.vite-hooks');
+  const hooksDir = path.join(projectPath, '.lined-hooks');
   const stats = fs.lstatSync(hooksDir, { throwIfNoEntry: false });
   if (!stats?.isDirectory()) {
     return false;
@@ -91,10 +91,10 @@ export function hasExistingViteHooksPolicy(projectPath: string): boolean {
 }
 
 /**
- * List the supported hook files present in `.vite-hooks/`, in canonical order.
+ * List the supported hook files present in `.lined-hooks/`, in canonical order.
  */
 export function listExistingViteHookNames(projectPath: string): Array<string> {
-  const hooksDir = path.join(projectPath, '.vite-hooks');
+  const hooksDir = path.join(projectPath, '.lined-hooks');
   return SUPPORTED_GIT_HOOK_NAMES.filter((hookName) =>
     fs.lstatSync(path.join(hooksDir, hookName), { throwIfNoEntry: false })?.isFile(),
   );
@@ -118,13 +118,13 @@ export function isViteHooksSetupComplete(projectPath: string): boolean {
   if (!gitRoot || path.resolve(projectPath) !== path.resolve(gitRoot)) {
     return false;
   }
-  if (normalizeGitHooksPath(getConfiguredHooksPath(projectPath)) !== '.vite-hooks/_') {
+  if (normalizeGitHooksPath(getConfiguredHooksPath(projectPath)) !== '.lined-hooks/_') {
     return false;
   }
-  if (findUnsafeHookInstallPath(projectPath, '.vite-hooks')) {
+  if (findUnsafeHookInstallPath(projectPath, '.lined-hooks')) {
     return false;
   }
-  const dispatcherDir = path.join(projectPath, '.vite-hooks', '_');
+  const dispatcherDir = path.join(projectPath, '.lined-hooks', '_');
   for (const name of ['h', ...listExistingViteHookNames(projectPath)]) {
     const filePath = path.join(dispatcherDir, name);
     const stats = fs.lstatSync(filePath, { throwIfNoEntry: false });
@@ -136,7 +136,7 @@ export function isViteHooksSetupComplete(projectPath: string): boolean {
     if (process.platform !== 'win32' && (stats.mode & 0o111) === 0) {
       return false;
     }
-    const expectedContent = name === 'h' ? hookScript('.vite-hooks') : HOOK_STUB_SCRIPT;
+    const expectedContent = name === 'h' ? hookScript('.lined-hooks') : HOOK_STUB_SCRIPT;
     if (fs.readFileSync(filePath, 'utf8') !== expectedContent) {
       return false;
     }
@@ -195,7 +195,7 @@ function vpConfigHookCommands(script: string | undefined): Array<VpConfigHookCom
     if (
       parsed.status === 'ok' &&
       (parsed.value.hooksDir === undefined ||
-        normalizeGitHooksPath(parsed.value.hooksDir) === '.vite-hooks')
+        normalizeGitHooksPath(parsed.value.hooksDir) === '.lined-hooks')
     ) {
       result.push({ args, hooksEnabled: parsed.value.hooks !== false });
     }
@@ -223,10 +223,10 @@ function enableVpConfigHooks(script: string): string | null {
 
 function findNonRegularViteHookPath(projectPath: string): string | null {
   for (const hookName of SUPPORTED_GIT_HOOK_NAMES) {
-    const hookPath = path.join(projectPath, '.vite-hooks', hookName);
+    const hookPath = path.join(projectPath, '.lined-hooks', hookName);
     const stats = fs.lstatSync(hookPath, { throwIfNoEntry: false });
     if (stats && !stats.isFile()) {
-      return path.join('.vite-hooks', hookName);
+      return path.join('.lined-hooks', hookName);
     }
   }
   return null;
@@ -261,7 +261,7 @@ function findWorkspacePackageHookPolicy(
     if (gitRoot && path.resolve(packagePath) === path.resolve(gitRoot)) {
       const configuredHooksPath = getConfiguredHooksPath(packagePath);
       const normalizedHooksPath = normalizeGitHooksPath(configuredHooksPath);
-      if (configuredHooksPath && normalizedHooksPath !== '.vite-hooks/_') {
+      if (configuredHooksPath && normalizedHooksPath !== '.lined-hooks/_') {
         return `core.hooksPath is already set to "${configuredHooksPath}" in workspace package "${pkg.path}" — leaving the existing hook setup unchanged.`;
       }
     }
@@ -331,10 +331,10 @@ export function preflightGitHooksSetup(
   if (disabledHooksEnvironment) {
     return `Git hooks are disabled through ${disabledHooksEnvironment}=0 — skipping git hooks setup.`;
   }
-  if (configuredHooksPath && normalizedHooksPath !== '.vite-hooks/_') {
+  if (configuredHooksPath && normalizedHooksPath !== '.lined-hooks/_') {
     return `core.hooksPath is already set to "${configuredHooksPath}" — leaving the existing hook setup unchanged.`;
   }
-  const unsafeInstallPath = findUnsafeHookInstallPath(projectPath, '.vite-hooks');
+  const unsafeInstallPath = findUnsafeHookInstallPath(projectPath, '.lined-hooks');
   if (unsafeInstallPath) {
     return `Git hook dispatcher path "${unsafeInstallPath.relativePath}" is unsafe — leaving the existing hook setup unchanged.`;
   }
@@ -391,7 +391,7 @@ export function installGitHooks(
 
   const gitRoot = findGitRoot(projectPath);
 
-  const hooksDir = '.vite-hooks';
+  const hooksDir = '.lined-hooks';
   const hasExistingHookPolicy = hasExistingViteHooksPolicy(projectPath);
 
   editJsonFile<{
@@ -511,7 +511,7 @@ function hasUnsupportedLintStagedConfig(projectPath: string): boolean {
 
 const DEFAULT_STAGED_CONFIG = { '*': 'lined check --fix' };
 
-export function createPreCommitHook(projectPath: string, dir = '.vite-hooks'): void {
+export function createPreCommitHook(projectPath: string, dir = '.lined-hooks'): void {
   const huskyDir = path.join(projectPath, dir);
   fs.mkdirSync(huskyDir, { recursive: true });
   const hookPath = path.join(huskyDir, 'pre-commit');

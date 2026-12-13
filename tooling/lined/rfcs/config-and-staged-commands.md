@@ -33,7 +33,7 @@ There are three distinct entry points, each with a different responsibility:
 2. If accepted, calls `installGitHooks()` which:
    - Adds `"prepare": "lined config"` to `package.json`
    - Adds `staged` config to `vite.config.ts`
-   - Creates `.vite-hooks/pre-commit` containing `lined staged`
+   - Creates `.lined-hooks/pre-commit` containing `lined staged`
    - Runs `lined config --hooks-only` to install hook shims and set `core.hooksPath`
 
 Flags: `--hooks` (force), `--no-hooks` (skip)
@@ -48,8 +48,8 @@ Flags: `--hooks` (force), `--no-hooks` (skip)
    - Detects old husky directory from `scripts.prepare`
    - Rewrites `"prepare": "husky"` → `"prepare": "lined config"` via `rewritePrepareScript()`
    - Migrates `lint-staged` config from `package.json` to `staged` in `vite.config.ts`
-   - Copies `.husky/` hooks to `.vite-hooks/` (or preserves custom dir)
-   - Creates `.vite-hooks/pre-commit` containing `lined staged`
+   - Copies `.husky/` hooks to `.lined-hooks/` (or preserves custom dir)
+   - Creates `.lined-hooks/pre-commit` containing `lined staged`
    - Runs `lined config --hooks-only` to install hook shims and set `core.hooksPath`
    - Removes husky and lint-staged from `devDependencies`
 
@@ -82,7 +82,7 @@ For users who want to set up hooks manually, four steps are required:
      staged: { '*': 'lined check --fix' },
    });
    ```
-3. **Create pre-commit hook** at `.vite-hooks/pre-commit`:
+3. **Create pre-commit hook** at `.lined-hooks/pre-commit`:
    ```sh
    lined staged
    ```
@@ -95,13 +95,13 @@ For users who want to set up hooks manually, four steps are required:
 ```bash
 lined config                           # Configure project (hooks + agent integration)
 lined config -h                        # Show help
-lined config --hooks-dir .husky        # Custom hooks directory (default: .vite-hooks)
+lined config --hooks-dir .husky        # Custom hooks directory (default: .lined-hooks)
 ```
 
 Behavior:
 
 1. Built-in husky-compatible install logic (reimplementation of husky v9, not a bundled dependency)
-2. Sets `core.hooksPath` to `<hooks-dir>/_` (default: `.vite-hooks/_`)
+2. Sets `core.hooksPath` to `<hooks-dir>/_` (default: `.lined-hooks/_`)
 3. Creates hook scripts in `<hooks-dir>/_/` that source the user-defined hooks in `<hooks-dir>/`
 4. Agent instructions: silently updates existing files that contain Lined markers (`<!--VITE PLUS START-->`) when content is outdated. Never creates new agent files. Skipped with `--hooks-only`.
 5. Safe to run multiple times (idempotent)
@@ -174,7 +174,7 @@ If the project already has a prepare script, `lined config` is prepended:
 }
 ```
 
-### `.vite-hooks/pre-commit`
+### `.lined-hooks/pre-commit`
 
 ```
 lined staged
@@ -205,7 +205,7 @@ lined migrate --no-hooks       # Skip hooks setup
 - After project creation and migration rewrite, prompts for hooks setup
 - If accepted, calls `rewritePrepareScript()` then `setupGitHooks()` — same as `lined migrate`
 - `rewritePrepareScript()` rewrites any template-provided `"prepare": "husky"` to `"prepare": "lined config"` before `setupGitHooks()` runs
-- Creates `.vite-hooks/pre-commit` with `lined staged`
+- Creates `.lined-hooks/pre-commit` with `lined staged`
 
 ### `lined migrate`
 
@@ -218,8 +218,8 @@ Migration rewrite (`rewritePackageJson`) uses `vite-tools.yml` rules to rewrite 
 
 Hook setup behavior:
 
-- **No hooks configured** — adds full setup (prepare script + staged config in vite.config.ts + .vite-hooks/pre-commit)
-- **Has husky (default dir)** — `rewritePrepareScript()` rewrites `"prepare": "husky"` to `"prepare": "lined config"`, `setupGitHooks()` copies `.husky/` hooks to `.vite-hooks/` and removes husky from devDeps
+- **No hooks configured** — adds full setup (prepare script + staged config in vite.config.ts + .lined-hooks/pre-commit)
+- **Has husky (default dir)** — `rewritePrepareScript()` rewrites `"prepare": "husky"` to `"prepare": "lined config"`, `setupGitHooks()` copies `.husky/` hooks to `.lined-hooks/` and removes husky from devDeps
 - **Has husky (custom dir)** — `rewritePrepareScript()` preserves the custom dir as `"lined config --hooks-dir .config/husky"`, `setupGitHooks()` keeps hooks in the custom dir (no copy)
 - **Has `husky install`** — `rewritePrepareScript()` collapses `"husky install"` → `"husky"` before applying the ast-grep rule, so `"husky install .hooks"` becomes `"lined config --hooks-dir .hooks"` (custom dir preserved)
 - **Has existing prepare script** (e.g. `"npm run build"`) — composes as `"lined config && npm run build"` (prepend so hooks are active before other prepare tasks; idempotent if already contains `lined config`)
@@ -265,7 +265,7 @@ Entry points bundled by rolldown into `dist/global/`:
 - `rules/vite-tools.yml` — rewrites tool commands (vite, oxlint, vitest, lint-staged, tsdown) in **all** scripts
 - `rules/vite-prepare.yml` — rewrites `husky` → `lined config`, applied **only** to `scripts.prepare` via `rewritePrepareScript()`
 
-The separation ensures the husky rule is never applied to non-prepare scripts (e.g. a hypothetical `"postinstall": "husky something"` won't be touched). The `husky install` → `husky` collapsing (needed because ast-grep can't match multi-word commands in bash) is done in TypeScript before applying the rule. After the AST-grep rewrite, post-processing handles the dir arg: custom dirs get `--hooks-dir` flags, while the default `.husky` dir is dropped (hooks are copied to `.vite-hooks/` instead).
+The separation ensures the husky rule is never applied to non-prepare scripts (e.g. a hypothetical `"postinstall": "husky something"` won't be touched). The `husky install` → `husky` collapsing (needed because ast-grep can't match multi-word commands in bash) is done in TypeScript before applying the rule. After the AST-grep rewrite, post-processing handles the dir arg: custom dirs get `--hooks-dir` flags, while the default `.husky` dir is dropped (hooks are copied to `.lined-hooks/` instead).
 
 ### Build
 
@@ -308,13 +308,13 @@ lined config
 │   NO  → Auto-install hooks
 │
 ├─ core.hooksPath already set to a custom path?
-│   (not .vite-hooks/_, not .husky)
+│   (not .lined-hooks/_, not .husky)
 │   └─ YES → Skip hooks, preserve custom config
 │
-├─ Set core.hooksPath → .vite-hooks/_
-├─ Create hook shims in .vite-hooks/_/
+├─ Set core.hooksPath → .lined-hooks/_
+├─ Create hook shims in .lined-hooks/_/
 ├─ Ensure staged config in vite.config.ts
-└─ Ensure .vite-hooks/pre-commit contains "lined staged"
+└─ Ensure .lined-hooks/pre-commit contains "lined staged"
 ```
 
 ### When does the prompt appear?

@@ -10,7 +10,7 @@ struct ConfigCliArgs {
     #[arg(
         long,
         value_name = "path",
-        help = "Custom hooks directory (default: .vite-hooks, or last used in this clone)"
+        help = "Custom hooks directory (default: .lined-hooks, or last used in this clone)"
     )]
     hooks_dir: Option<String>,
 

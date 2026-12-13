@@ -40,7 +40,7 @@ struct HooksActionArgs {
     #[arg(
         long,
         value_name = "path",
-        help = "Custom hooks directory (default: .vite-hooks, or last used)"
+        help = "Custom hooks directory (default: .lined-hooks, or last used)"
     )]
     hooks_dir: Option<String>,
 

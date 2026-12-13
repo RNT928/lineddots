@@ -47,7 +47,7 @@ When transitioning to Lined, projects typically use standalone tools like vite, 
 - ✅ **Git hooks**: husky + lint-staged → `lined config` + `lined staged`
   - Rewrites `prepare: "husky"` → `prepare: "lined config"`
   - Migrates lint-staged config into `staged` in vite.config.ts
-  - Replaces `.husky/pre-commit` with `.vite-hooks/pre-commit` using `lined staged`
+  - Replaces `.husky/pre-commit` with `.lined-hooks/pre-commit` using `lined staged`
   - Removes `husky` and `lint-staged` from devDependencies
 - ✅ **ESLint → oxlint** (via `@oxlint/migrate`): converts ESLint flat config to `.oxlintrc.json`, which is then merged into `vite.config.ts` by the existing flow
 - ✅ **Prettier → oxfmt** (via `lined fmt --migrate=prettier`): converts Prettier config to `.oxfmtrc.json`, which is then merged into `vite.config.ts` by the existing flow

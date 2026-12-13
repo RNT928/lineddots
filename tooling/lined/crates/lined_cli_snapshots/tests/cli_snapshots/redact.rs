@@ -215,10 +215,10 @@ static DEV_ENGINES_VERSION_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
 // `lined migrate` prints the CLI's own version bare in its completion banner
 // (`◇ Migrated . to Lined 0.2.4`). Like the workspace's own lined version
 // above it bumps on every Lined release, so mask it by the `Lined ` context.
-// The mixed-case, `+ `-then-digit anchor leaves the all-caps `LINED - The
+// The mixed-case name-then-digit anchor leaves the all-caps `LINED - The
 // Unified Toolchain` header untouched.
 static LINED_BANNER_VERSION_RE: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"(Vite\+ )\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?").unwrap());
+    LazyLock::new(|| regex::Regex::new(r"(Lined )\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?").unwrap());
 // The upgrade checker includes the running CLI's bare version in its diagnostic
 // (`found lined@<remote> (current: 0.2.4)`) and action lines (`Update
 // available: 0.2.4 → <remote>` and `lined update available: 0.2.4 → <remote>`).

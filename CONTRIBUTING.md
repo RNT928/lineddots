@@ -21,8 +21,9 @@ lined install
 lined run dev
 ```
 
-The dev server and bundler are `lined`, this repo's own toolchain (a Vite+ fork;
-the Vite fork it installs as the `vite` specifier lives in `tooling/vite`). That
+The dev server and bundler are `lined`, this repo's own toolchain (its upstream
+provenance is in `NOTICE`; the Vite fork it installs as the `vite` specifier
+lives in `tooling/vite`). That
 fork ships as source, so if `lined` is not available yet, use the
 [Toolchain](README.md#toolchain) section's Docker path.
 

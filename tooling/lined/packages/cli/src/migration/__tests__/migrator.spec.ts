@@ -3052,7 +3052,7 @@ describe('ensurelinedBootstrap', () => {
     expect(result.changed).toBe(true);
     expect(fs.existsSync(path.join(tmpDir, 'pnpm-workspace.yaml'))).toBe(true);
     expect(fs.existsSync(path.join(tmpDir, 'AGENTS.md'))).toBe(false);
-    expect(fs.existsSync(path.join(tmpDir, '.vite-hooks'))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, '.lined-hooks'))).toBe(false);
     expect(detectlinedBootstrapPending(tmpDir, PackageManager.pnpm)).toBe(false);
   });
 
@@ -10115,7 +10115,7 @@ describe('detectLegacyGitHooksMigrationCandidate', () => {
         devDependencies: { 'lined': 'latest' },
       }),
     );
-    fs.mkdirSync(path.join(tmpDir, '.vite-hooks'));
+    fs.mkdirSync(path.join(tmpDir, '.lined-hooks'));
 
     expect(detectLegacyGitHooksMigrationCandidate(tmpDir)).toBe(false);
   });
@@ -10199,7 +10199,7 @@ describe('Git hook setup policy', () => {
     expect(installGitHooks(tmpDir, true)).toBe(false);
     expect(fs.readFileSync(path.join(tmpDir, 'package.json'), 'utf8')).toBe(packageJson);
     expect(fs.readFileSync(path.join(tmpDir, '.husky', 'pre-commit'), 'utf8')).toBe('npm test\n');
-    expect(fs.existsSync(path.join(tmpDir, '.vite-hooks'))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, '.lined-hooks'))).toBe(false);
   });
 
   it('preserves existing project-owned Lined hooks and staged tooling', () => {
@@ -10210,12 +10210,12 @@ describe('Git hook setup policy', () => {
         'lint-staged': { '*.ts': 'eslint --fix' },
       }),
     );
-    fs.mkdirSync(path.join(tmpDir, '.vite-hooks'));
-    fs.writeFileSync(path.join(tmpDir, '.vite-hooks', 'pre-commit'), 'npm test\n');
+    fs.mkdirSync(path.join(tmpDir, '.lined-hooks'));
+    fs.writeFileSync(path.join(tmpDir, '.lined-hooks', 'pre-commit'), 'npm test\n');
 
     expect(hasExistingViteHooksPolicy(tmpDir)).toBe(true);
     expect(installGitHooks(tmpDir, true)).toBe(true);
-    expect(fs.readFileSync(path.join(tmpDir, '.vite-hooks', 'pre-commit'), 'utf8')).toBe(
+    expect(fs.readFileSync(path.join(tmpDir, '.lined-hooks', 'pre-commit'), 'utf8')).toBe(
       'npm test\n',
     );
     expect(fs.existsSync(path.join(tmpDir, 'vite.config.ts'))).toBe(false);
@@ -10253,7 +10253,7 @@ describe('Git hook setup policy', () => {
         'lint-staged': { '*.ts': 'eslint --fix' },
       }),
     );
-    const hooksDir = path.join(tmpDir, '.vite-hooks');
+    const hooksDir = path.join(tmpDir, '.lined-hooks');
     fs.mkdirSync(hooksDir);
     const entryPath = path.join(hooksDir, entryName);
     if (entryType === 'directory') {
@@ -10281,7 +10281,7 @@ describe('Git hook setup policy', () => {
         'lint-staged': { '*.ts': 'eslint --fix' },
       }),
     );
-    const hookPath = path.join(tmpDir, '.vite-hooks', 'pre-commit');
+    const hookPath = path.join(tmpDir, '.lined-hooks', 'pre-commit');
     fs.mkdirSync(hookPath, { recursive: true });
 
     expect(hasExistingViteHooksPolicy(tmpDir)).toBe(false);
@@ -10378,8 +10378,8 @@ describe('Git hook setup policy', () => {
       path.join(appDir, 'package.json'),
       JSON.stringify({ name: 'app', devDependencies: { vite: '^7.0.0' } }),
     );
-    fs.mkdirSync(path.join(tmpDir, '.vite-hooks'));
-    fs.writeFileSync(path.join(tmpDir, '.vite-hooks', 'pre-commit'), 'npx lint-staged\n');
+    fs.mkdirSync(path.join(tmpDir, '.lined-hooks'));
+    fs.writeFileSync(path.join(tmpDir, '.lined-hooks', 'pre-commit'), 'npx lint-staged\n');
     const workspaceInfo = makeWorkspaceInfo(tmpDir, PackageManager.pnpm);
     workspaceInfo.isMonorepo = true;
     workspaceInfo.workspacePatterns = ['packages/*'];
@@ -10396,7 +10396,7 @@ describe('Git hook setup policy', () => {
     const pkg = readJson(path.join(tmpDir, 'package.json'));
     expect(pkg).toHaveProperty(['devDependencies', 'lint-staged'], '^16.2.7');
     expect(pkg['lint-staged']).toEqual({ '*.ts': 'eslint --fix' });
-    expect(fs.readFileSync(path.join(tmpDir, '.vite-hooks', 'pre-commit'), 'utf8')).toBe(
+    expect(fs.readFileSync(path.join(tmpDir, '.lined-hooks', 'pre-commit'), 'utf8')).toBe(
       'npx lint-staged\n',
     );
     expect(fs.readFileSync(path.join(tmpDir, 'vite.config.ts'), 'utf8')).not.toContain('staged:');
@@ -10456,7 +10456,7 @@ describe('Git hook setup policy', () => {
         workspaceInfo.packages,
       ),
     ).toBe(false);
-    expect(fs.existsSync(path.join(tmpDir, '.vite-hooks'))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, '.lined-hooks'))).toBe(false);
   });
 
   it('disables migration-time hook setup when a workspace package owns hooks', async () => {
@@ -10504,7 +10504,7 @@ describe('Git hook setup policy', () => {
     fs.writeFileSync(path.join(tmpDir, 'package.json'), '{}');
 
     expect(installGitHooks(tmpDir, true)).toBe(true);
-    expect(fs.readFileSync(path.join(tmpDir, '.vite-hooks', 'pre-commit'), 'utf8')).toBe(
+    expect(fs.readFileSync(path.join(tmpDir, '.lined-hooks', 'pre-commit'), 'utf8')).toBe(
       'lined staged\n',
     );
     expect(fs.readFileSync(path.join(tmpDir, 'vite.config.ts'), 'utf8')).toContain(

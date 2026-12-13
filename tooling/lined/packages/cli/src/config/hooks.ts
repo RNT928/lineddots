@@ -32,7 +32,7 @@ export const SUPPORTED_GIT_HOOK_NAMES = [
   'pre-auto-gc',
 ];
 
-export const DEFAULT_HOOKS_DIR = '.vite-hooks';
+export const DEFAULT_HOOKS_DIR = '.lined-hooks';
 
 /** Local git config: user chose `lined hooks disable` (survives prepare / lined config). */
 const PREFERENCE_DISABLED_KEY = 'lined.hooks.disabled';
@@ -61,7 +61,7 @@ function nestedDirname(depth: number): string {
 // hook (#3567). The brace group makes the shell parse the whole script before the
 // hook runs.
 export function hookScript(dir: string): string {
-  // Count segments: ".vite-hooks" → 1, ".config/husky" → 2
+  // Count segments: ".lined-hooks" → 1, ".config/husky" → 2
   // Git accepts forward slashes on every platform; Windows also accepts its
   // native backslash. On POSIX, a backslash is a literal filename character.
   const separators = process.platform === 'win32' ? /[\\/]/ : /\//;

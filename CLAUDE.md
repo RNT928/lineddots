@@ -8,8 +8,8 @@ Roadmap: `docs/ROADMAP.md`.
 - `lined run dev` — `lined` dev server + game server (`linedx --watch server/index.ts`).
   `lined run <task>` (or `linedr <task>`) runs the `package.json` scripts; `lined install`
   installs (`--frozen-lockfile` in CI/Docker).
-- Dev and build run on `lined`, this repo's toolchain (a Vite+ fork, vendored in
-  `tooling/lined`). The binary the `dev` / `build` tasks call comes from the Vite fork in
+- Dev and build run on `lined`, this repo's toolchain (vendored in
+  `tooling/lined`; its upstream provenance is in `NOTICE`). The binary the `dev` / `build` tasks call comes from the Vite fork in
   `tooling/vite`, which ships as source: its `dist/` is build output and is not committed,
   so on a clean checkout build it through the Dockerfile / toolchain image (README
   “Toolchain”) instead of expecting `lined run build` to work.
