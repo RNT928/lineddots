@@ -26,3 +26,23 @@ console.log(new Map([['a', 1]]), new Set([1, 'two']));
 console.log(Object.create(null), [], {});
 console.log(function named() {}, class K { static v = 1; });
 console.log([1, [2, [3]]], "it's", 'say "hi"');
+
+// Node's array layout: columns for short entries, one per line when long.
+console.log(Array.from({ length: 12 }, (_, index) => index));
+console.log(Array.from({ length: 110 }, (_, index) => index));
+console.log(['a', 1, 'bb', 2, 'ccc', 3, 'dddd', 4, 'eeeee', 5]);
+console.log({ rows: Array.from({ length: 12 }, (_, index) => index) });
+console.log(Array.from({ length: 20 }, (_, index) => index * 100));
+
+// Errors print the way Node.js prints them.
+const plain = new Error('plain boom');
+console.log(plain);
+function thrower() {
+  throw new TypeError('bad value');
+}
+try {
+  thrower();
+} catch (error) {
+  console.log(error);
+}
+console.log({ wrapped: new RangeError('out of range') });

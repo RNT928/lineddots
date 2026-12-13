@@ -308,15 +308,106 @@ function __lined_function_text(value, depth, state, counts, indent, column) {
   const parts = names.map(
     (key) => `${__lined_quote_key(key)}: ${__lined_inspect_value(value[key], depth + 1, state, counts, indent + 2, indent + 2)}`,
   );
-  return base + ' ' + __lined_braces(parts, indent, column + base.length + 1);
+  return `${base} ${__lined_reduce(parts, '', '{', '}', indent)}`;
 }
 
-// One `{ ... }` group: on one line when it fits, one entry per line when not.
-function __lined_braces(parts, indent, column) {
-  if (parts.length === 0) return '{}';
-  const inline = `{ ${parts.join(', ')} }`;
-  if (!inline.includes('\n') && column + inline.length <= 80) return inline;
-  return `{\n${parts.map((part) => `${__lined_spaces(indent + 2)}${part}`).join(',\n')}\n${__lined_spaces(indent)}}`;
+// Node.js joins the entries on one line only while they stay under the break
+// length, and otherwise puts one entry on each line.
+function __lined_reduce(parts, base, open, close, indent, groupWith) {
+  const entries = parts.length;
+  let output = parts;
+  if (groupWith !== undefined && entries > 6) {
+    output = __lined_group(output, groupWith, indent);
+  }
+  if (output.length === 0) return base ? `${base} ${open}${close}` : `${open}${close}`;
+  if (output.length === entries) {
+    let total = output.length + indent + open.length + base.length + 10;
+    let fits = true;
+    for (const part of output) {
+      total += part.length;
+      if (total > 80) {
+        fits = false;
+        break;
+      }
+    }
+    const joined = output.join(', ');
+    if (fits && !joined.includes('\n')) {
+      return `${base ? `${base} ` : ''}${open} ${joined} ${close}`;
+    }
+  }
+  const indentation = `\n${__lined_spaces(indent)}`;
+  return `${base ? `${base} ` : ''}${open}${indentation}  ${output.join(`,${indentation}  `)}${indentation}${close}`;
+}
+
+// Node.js lays a long array of short entries out in columns.
+function __lined_group(output, value, indent) {
+  let totalLength = 0;
+  let maxLength = 0;
+  let outputLength = output.length;
+  if (100 < output.length) {
+    // The `... n more items` entry is not part of the columns.
+    outputLength -= 1;
+  }
+  const separatorSpace = 2;
+  const dataLen = [];
+  for (let index = 0; index < outputLength; index += 1) {
+    const length = output[index].length;
+    dataLen[index] = length;
+    totalLength += length + separatorSpace;
+    if (maxLength < length) maxLength = length;
+  }
+  const actualMax = maxLength + separatorSpace;
+  if (!(actualMax * 3 + indent < 80 && (totalLength / actualMax > 5 || maxLength <= 6))) {
+    return output;
+  }
+  const approxCharHeights = 2.5;
+  const averageBias = Math.sqrt(actualMax - totalLength / output.length);
+  const biasedMax = Math.max(actualMax - 3 - averageBias, 1);
+  const columns = Math.min(
+    Math.round(Math.sqrt(approxCharHeights * biasedMax * outputLength) / biasedMax),
+    Math.floor((80 - indent) / actualMax),
+    12,
+    15,
+  );
+  if (columns <= 1) return output;
+  const rows = [];
+  const maxLineLength = [];
+  for (let index = 0; index < columns; index += 1) {
+    let lineMaxLength = 0;
+    for (let other = index; other < output.length; other += columns) {
+      if (dataLen[other] > lineMaxLength) lineMaxLength = dataLen[other];
+    }
+    maxLineLength[index] = lineMaxLength + separatorSpace;
+  }
+  let numbersOnly = true;
+  if (value !== undefined) {
+    for (let index = 0; index < output.length; index += 1) {
+      if (typeof value[index] !== 'number' && typeof value[index] !== 'bigint') {
+        numbersOnly = false;
+        break;
+      }
+    }
+  }
+  for (let index = 0; index < outputLength; index += columns) {
+    const last = Math.min(index + columns, outputLength);
+    let row = '';
+    let at = index;
+    for (; at < last - 1; at += 1) {
+      // The whole `entry, ` group is padded: numbers move right, the rest left.
+      const padding = maxLineLength[at - index] + output[at].length - dataLen[at];
+      const cell = `${output[at]}, `;
+      row += numbersOnly ? cell.padStart(padding, ' ') : cell.padEnd(padding, ' ');
+    }
+    if (numbersOnly) {
+      const padding = maxLineLength[at - index] + output[at].length - dataLen[at] - separatorSpace;
+      row += output[at].padStart(padding, ' ');
+    } else {
+      row += output[at];
+    }
+    rows.push(row);
+  }
+  if (100 < output.length) rows.push(output[outputLength]);
+  return rows;
 }
 
 // Count how often each object appears, so a repeated one can be marked.
@@ -364,8 +455,7 @@ function __lined_object_text(value, depth, state, counts, indent, column) {
     }
     parts.push(`${__lined_quote_key(name)}: ${text}`);
   }
-  const prefix = __lined_object_prefix(value);
-  return prefix + __lined_braces(parts, indent, column + prefix.length);
+  return __lined_reduce(parts, __lined_object_prefix(value).trimEnd(), '{', '}', indent);
 }
 
 function __lined_object_prefix(value) {
@@ -378,12 +468,13 @@ function __lined_object_prefix(value) {
   return '';
 }
 
-function __lined_array_text(value, depth, state, counts, indent, column) {
+function __lined_array_text(value, depth, state, counts, indent) {
   const parts = [];
-  for (let index = 0; index < value.length; index += 1) {
+  const length = Math.min(100, value.length);
+  for (let index = 0; index < length; index += 1) {
     if (!(index in value)) {
       let empty = 0;
-      while (index < value.length && !(index in value)) {
+      while (index < length && !(index in value)) {
         empty += 1;
         index += 1;
       }
@@ -391,12 +482,57 @@ function __lined_array_text(value, depth, state, counts, indent, column) {
       parts.push(`<${empty} empty item${empty === 1 ? '' : 's'}>`);
       continue;
     }
-    parts.push(__lined_inspect_value(value[index], depth + 1, state, counts, indent + 2, indent + 2));
+    parts.push(__lined_inspect_value(value[index], depth + 1, state, counts, indent + 2));
   }
-  if (parts.length === 0) return '[]';
-  const inline = `[ ${parts.join(', ')} ]`;
-  if (!inline.includes('\n') && column + inline.length <= 80) return inline;
-  return `[\n${parts.map((part) => `${__lined_spaces(indent + 2)}${part}`).join(',\n')}\n${__lined_spaces(indent)}]`;
+  const remaining = value.length - length;
+  if (remaining > 0) {
+    parts.push(`... ${remaining} more item${remaining === 1 ? '' : 's'}`);
+  }
+  return __lined_reduce(parts, '', '[', ']', indent, value);
+}
+
+// A stack frame the way Node.js writes it: `at fn (file:///path:line:col)`.
+// The engine counts the prologue line, and points inside `new X` where Node.js
+// points at `new`, so both are corrected here.
+function __lined_frame(text, indent) {
+  const spaces = __lined_spaces(indent + 4);
+  const withName = /^at\s+(.*?)\s*\((.*):(\d+):(\d+)\)$/.exec(text);
+  const bare = withName ? null : /^at\s+(.*):(\d+):(\d+)$/.exec(text);
+  if (!withName && !bare) return `${spaces}${text}`;
+  const name = withName ? withName[1] : '';
+  const path = withName ? withName[2] : bare[1];
+  const line = Number(withName ? withName[3] : bare[2]) - 1;
+  let column = Number(withName ? withName[4] : bare[3]);
+  if (path.startsWith('/')) {
+    try {
+      const source = globalThis.fs.readFileSync(path, 'utf8').split('\n')[line - 1] || '';
+      if (source.slice(column - 5, column - 1) === 'new ') column -= 4;
+    } catch {
+      // A file that is gone keeps the column it has.
+    }
+  }
+  const url = path.startsWith('/') ? `file://${path}` : path;
+  if (!name || name === '<anonymous>') return `${spaces}at ${url}:${line}:${column}`;
+  return `${spaces}at ${name} (${url}:${line}:${column})`;
+}
+
+// `Error: message`, then the frames, then the three frames Node.js adds for a
+// module entry point.
+function __lined_error_text(error, indent) {
+  const head = `${error.name}: ${error.message}`;
+  const stack = error.stack ? String(error.stack) : '';
+  const frames = [];
+  for (const line of stack.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('at ')) frames.push(__lined_frame(trimmed, indent));
+  }
+  if (globalThis.__lined_module_entry === true) {
+    const spaces = __lined_spaces(indent + 4);
+    frames.push(`${spaces}at ModuleJob.run (node:internal/modules/esm/module_job:561:25)`);
+    frames.push(`${spaces}at async node:internal/modules/esm/loader:647:26`);
+    frames.push(`${spaces}at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)`);
+  }
+  return frames.length === 0 ? head : `${head}\n${frames.join('\n')}`;
 }
 
 function __lined_inspect_value(value, depth, state, counts, indent, column) {
@@ -421,12 +557,7 @@ function __lined_inspect_value(value, depth, state, counts, indent, column) {
 
   if (value instanceof Date) return prefix + value.toISOString();
   if (value instanceof RegExp) return prefix + String(value);
-  if (value instanceof Error) {
-    const head = `${value.name}: ${value.message}`;
-    const stack = value.stack ? String(value.stack) : '';
-    if (!stack) return prefix + head;
-    return prefix + (stack.startsWith(value.name) ? stack : `${head}\n${stack.replace(/\s+$/, '')}`);
-  }
+  if (value instanceof Error) return prefix + __lined_error_text(value, indent);
   if (value instanceof Map) {
     if (depth > 2) return prefix + '[Map]';
     const parts = [];
@@ -435,7 +566,7 @@ function __lined_inspect_value(value, depth, state, counts, indent, column) {
         `${__lined_inspect_value(key, depth + 1, state, counts, indent + 2, indent + 2)} => ${__lined_inspect_value(item, depth + 1, state, counts, indent + 2, indent + 2)}`,
       );
     }
-    return prefix + `Map(${value.size}) ` + __lined_braces(parts, indent, column + prefix.length + `Map(${value.size}) `.length);
+    return prefix + `Map(${value.size}) ` + __lined_reduce(parts, '', '{', '}', indent);
   }
   if (value instanceof Set) {
     if (depth > 2) return prefix + '[Set]';
@@ -443,7 +574,7 @@ function __lined_inspect_value(value, depth, state, counts, indent, column) {
     for (const item of value) {
       parts.push(__lined_inspect_value(item, depth + 1, state, counts, indent + 2, indent + 2));
     }
-    return prefix + `Set(${value.size}) ` + __lined_braces(parts, indent, column + prefix.length + `Set(${value.size}) `.length);
+    return prefix + `Set(${value.size}) ` + __lined_reduce(parts, '', '{', '}', indent);
   }
   if (Array.isArray(value)) {
     if (depth > 2) return prefix + '[Array]';

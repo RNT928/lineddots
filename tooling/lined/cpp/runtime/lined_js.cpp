@@ -30,6 +30,7 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -60,6 +61,12 @@ std::string read_text(const fs::path& path) {
   std::ostringstream text;
   text << input.rdbuf();
   return text.str();
+}
+
+void set_global_flag(JSContext* ctx, const char* name, bool value) {
+  JSValue global = JS_GetGlobalObject(ctx);
+  JS_SetPropertyStr(ctx, global, name, JS_NewBool(ctx, value));
+  JS_FreeValue(ctx, global);
 }
 
 std::string to_text(JSContext* ctx, JSValueConst value) {
@@ -1321,8 +1328,12 @@ int run_module_entry(JSContext* ctx, JSRuntime* rt, const fs::path& entry) {
     print_exception(ctx);
     return 1;
   }
+  // Node.js adds its module-entry frames to a stack while the synchronous part
+  // of the module runs, and drops them once an `await` resumes it.
+  set_global_flag(ctx, "__lined_module_entry", true);
   // `JS_EvalFunction` takes ownership of the compiled module.
   JSValue promise = JS_EvalFunction(ctx, compiled);
+  set_global_flag(ctx, "__lined_module_entry", false);
   if (JS_IsException(promise)) {
     print_exception(ctx);
     return 1;
@@ -1708,7 +1719,14 @@ int main(int argc, char** argv) {
     JS_FreeValue(ctx, global_now);
   }
   if (status == 0) {
-    if (entry.extension() == ".mjs") {
+    // A `.js` file with module syntax runs as a module, as Node.js decides it.
+    bool as_module = entry.extension() == ".mjs";
+    if (!as_module && entry.extension() == ".js") {
+      const std::string source = read_text(entry);
+      static const std::regex module_syntax(R"((^|\n)\s*(import|export)\s)");
+      as_module = std::regex_search(source, module_syntax);
+    }
+    if (as_module) {
       status = run_module_entry(ctx, runtime, entry);
     } else {
       JSValue result = load_module(ctx, entry);

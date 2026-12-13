@@ -147,6 +147,8 @@ issued=$repo/tooling/lined/rolldown/crates/rolldown/tests/rolldown/issues/3529
 compare issue-3529 "$issued" "$issued/main.mjs"
 exports_ns=$repo/tooling/lined/rolldown/crates/rolldown/tests/rolldown/function/output_paths_namespace_star_external
 compare output-namespace "$exports_ns" "$exports_ns/_test.mjs"
+runtime=$repo/tooling/lined/rolldown/crates/rolldown/src/runtime
+compare runtime-head "$runtime" "$runtime/runtime-head-node.js"
 
 # 7. node:url, node:module and node:fs/promises, with deliberate errors and a
 #    stat whose size and mtime both runtimes must report the same way.
@@ -173,6 +175,12 @@ skip "rolldown cjs_compat/require/create_require/main.js" \
   "node:module — it runs, but Node.js adds a MODULE_TYPELESS_PACKAGE_JSON warning that contains the process id"
 skip "oxc-node importer host.mjs" \
   "node:vm, and its own output quotes a Node-internal stack"
+skip "rolldown output_paths_namespace_star_external/barrel.js, and every .js file with module syntax" \
+  "node:url — it runs, but Node.js adds a MODULE_TYPELESS_PACKAGE_JSON warning that contains the process id"
+skip "rolldown scripts/misc/split-debuginfo.mjs" \
+  "node:child_process execFileSync — spawn is a later item"
+skip "rolldown tree_shaking/require_module_determined_in_runtime/main.mjs" \
+  "prints a function but imports no node: module, and Node.js adds the typeless-package warning"
 
 if [ "$status" != 0 ]; then
   echo "parity: at least one case differs" >&2
