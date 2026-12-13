@@ -555,6 +555,17 @@ function __lined_inspect_value(value, depth, state, counts, indent, column) {
     prefix = `<ref *${id}> `;
   }
 
+  // Node.js shows a Buffer's bytes in hex, and stops at 50 bytes.
+  if (typeof Buffer !== 'undefined' && Buffer.isBuffer(value)) {
+    const limit = 50;
+    let text = '<Buffer';
+    for (let index = 0; index < value.length && index < limit; index += 1) {
+      const byte = value[index];
+      text += ' ' + __lined_hex_digits[byte >> 4] + __lined_hex_digits[byte & 0xf];
+    }
+    if (value.length > limit) text += ` ... ${value.length - limit} more bytes`;
+    return prefix + text + '>';
+  }
   if (value instanceof Date) return prefix + value.toISOString();
   if (value instanceof RegExp) return prefix + String(value);
   if (value instanceof Error) return prefix + __lined_error_text(value, indent);
@@ -771,6 +782,246 @@ globalThis.__lined_module = {
   isBuiltin: (name) => ['fs', 'path', 'os', 'child_process', 'util', 'url', 'module', 'fs/promises'].includes(name.replace(/^node:/, '')),
 };
 // ---------------------------------------------------------------------------
+// `Buffer`: bytes, with Node.js's encodings
+// ---------------------------------------------------------------------------
+// A Buffer is a `Uint8Array` with Node.js's text encodings. `slice` is a view,
+// as in Node.js, and `from` copies.
+const __lined_hex_digits = '0123456789abcdef';
+const __lined_base64_alphabet =
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function __lined_utf8_bytes(text) {
+  const out = [];
+  for (let index = 0; index < text.length; index += 1) {
+    let code = text.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        code = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00);
+        index += 1;
+      }
+    }
+    if (code >= 0xd800 && code <= 0xdfff) code = 0xfffd;
+    if (code < 0x80) {
+      out.push(code);
+    } else if (code < 0x800) {
+      out.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else if (code < 0x10000) {
+      out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    } else {
+      out.push(
+        0xf0 | (code >> 18),
+        0x80 | ((code >> 12) & 0x3f),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f),
+      );
+    }
+  }
+  return out;
+}
+
+function __lined_utf8_text(bytes) {
+  let out = '';
+  let index = 0;
+  while (index < bytes.length) {
+    const first = bytes[index];
+    let code = 0xfffd;
+    let size = 1;
+    if (first < 0x80) {
+      code = first;
+    } else if (first >= 0xc2 && first <= 0xdf && index + 1 < bytes.length) {
+      code = ((first & 0x1f) << 6) | (bytes[index + 1] & 0x3f);
+      size = 2;
+    } else if (first >= 0xe0 && first <= 0xef && index + 2 < bytes.length) {
+      code = ((first & 0x0f) << 12) | ((bytes[index + 1] & 0x3f) << 6) | (bytes[index + 2] & 0x3f);
+      size = 3;
+    } else if (first >= 0xf0 && first <= 0xf4 && index + 3 < bytes.length) {
+      code =
+        ((first & 0x07) << 18) |
+        ((bytes[index + 1] & 0x3f) << 12) |
+        ((bytes[index + 2] & 0x3f) << 6) |
+        (bytes[index + 3] & 0x3f);
+      size = 4;
+    }
+    if (code > 0x10ffff) code = 0xfffd;
+    out += String.fromCodePoint(code);
+    index += size;
+  }
+  return out;
+}
+
+function __lined_hex_bytes(text) {
+  const clean = text.length % 2 === 0 ? text : text.slice(0, text.length - 1);
+  const out = [];
+  for (let index = 0; index < clean.length; index += 2) {
+    out.push(parseInt(clean.slice(index, index + 2), 16) || 0);
+  }
+  return out;
+}
+
+function __lined_base64_bytes(text) {
+  const clean = text.replace(/[^A-Za-z0-9+/]/g, '');
+  const out = [];
+  for (let index = 0; index < clean.length; index += 4) {
+    const a = __lined_base64_alphabet.indexOf(clean[index]);
+    const b = __lined_base64_alphabet.indexOf(clean[index + 1]);
+    const c = __lined_base64_alphabet.indexOf(clean[index + 2]);
+    const d = __lined_base64_alphabet.indexOf(clean[index + 3]);
+    out.push((a << 2) | (b >> 4));
+    if (c >= 0) out.push(((b & 0xf) << 4) | (c >> 2));
+    if (d >= 0) out.push(((c & 0x3) << 6) | d);
+  }
+  return out;
+}
+
+function __lined_bytes_text(bytes, encoding) {
+  const name = encoding === undefined ? 'utf8' : String(encoding).toLowerCase();
+  if (name === 'utf8' || name === 'utf-8') return __lined_utf8_text(bytes);
+  if (name === 'latin1' || name === 'binary') {
+    let out = '';
+    for (const byte of bytes) out += String.fromCharCode(byte);
+    return out;
+  }
+  if (name === 'ascii') {
+    let out = '';
+    for (const byte of bytes) out += String.fromCharCode(byte & 0x7f);
+    return out;
+  }
+  if (name === 'utf16le' || name === 'ucs2' || name === 'ucs-2') {
+    let out = '';
+    for (let index = 0; index + 1 < bytes.length; index += 2) {
+      out += String.fromCharCode(bytes[index] | (bytes[index + 1] << 8));
+    }
+    return out;
+  }
+  if (name === 'hex') {
+    let out = '';
+    for (const byte of bytes) out += __lined_hex_digits[byte >> 4] + __lined_hex_digits[byte & 0xf];
+    return out;
+  }
+  if (name === 'base64') {
+    let out = '';
+    let index = 0;
+    while (index + 2 < bytes.length) {
+      const value = (bytes[index] << 16) | (bytes[index + 1] << 8) | bytes[index + 2];
+      out +=
+        __lined_base64_alphabet[(value >> 18) & 0x3f] +
+        __lined_base64_alphabet[(value >> 12) & 0x3f] +
+        __lined_base64_alphabet[(value >> 6) & 0x3f] +
+        __lined_base64_alphabet[value & 0x3f];
+      index += 3;
+    }
+    if (bytes.length - index === 1) {
+      const value = bytes[index] << 16;
+      out += __lined_base64_alphabet[(value >> 18) & 0x3f] + __lined_base64_alphabet[(value >> 12) & 0x3f] + '==';
+    } else if (bytes.length - index === 2) {
+      const value = (bytes[index] << 16) | (bytes[index + 1] << 8);
+      out +=
+        __lined_base64_alphabet[(value >> 18) & 0x3f] +
+        __lined_base64_alphabet[(value >> 12) & 0x3f] +
+        __lined_base64_alphabet[(value >> 6) & 0x3f] +
+        '=';
+    }
+    return out;
+  }
+  throw new TypeError(`Unknown encoding: ${encoding}`);
+}
+
+function __lined_encode_bytes(value, encoding) {
+  const name = encoding === undefined ? 'utf8' : String(encoding).toLowerCase();
+  const text = String(value);
+  if (name === 'utf8' || name === 'utf-8') return __lined_utf8_bytes(text);
+  if (name === 'latin1' || name === 'binary' || name === 'ascii') {
+    const out = [];
+    for (let index = 0; index < text.length; index += 1) out.push(text.charCodeAt(index) & 0xff);
+    return out;
+  }
+  if (name === 'utf16le' || name === 'ucs2' || name === 'ucs-2') {
+    const out = [];
+    for (let index = 0; index < text.length; index += 1) {
+      const code = text.charCodeAt(index);
+      out.push(code & 0xff, code >> 8);
+    }
+    return out;
+  }
+  if (name === 'hex') return __lined_hex_bytes(text);
+  if (name === 'base64') return __lined_base64_bytes(text);
+  throw new TypeError(`Unknown encoding: ${encoding}`);
+}
+
+class Buffer extends Uint8Array {
+  static from(value, encoding) {
+    if (typeof value === 'string') {
+      return new Buffer(__lined_encode_bytes(value, encoding));
+    }
+    if (value instanceof Uint8Array) {
+      return new Buffer(Array.from(value));
+    }
+    if (value instanceof ArrayBuffer) {
+      return new Buffer(new Uint8Array(value));
+    }
+    if (Array.isArray(value)) {
+      return new Buffer(value);
+    }
+    if (value !== null && typeof value === 'object' && ArrayBuffer.isView(value)) {
+      return new Buffer(Array.from(new Uint8Array(value.buffer)));
+    }
+    throw new TypeError('The first argument must be a string, a Buffer, an Array or an ArrayBuffer');
+  }
+  static alloc(size, fill) {
+    const buffer = new Buffer(size);
+    if (fill !== undefined) buffer.fill(fill);
+    return buffer;
+  }
+  static allocUnsafe(size) {
+    return new Buffer(size);
+  }
+  static concat(list, totalLength) {
+    let length = 0;
+    for (const item of list) length += item.length;
+    const wanted = totalLength === undefined ? length : totalLength;
+    const out = new Buffer(wanted);
+    let offset = 0;
+    for (const item of list) {
+      for (let index = 0; index < item.length && offset < wanted; index += 1) {
+        out[offset] = item[index];
+        offset += 1;
+      }
+    }
+    return out;
+  }
+  static isBuffer(value) {
+    return value instanceof Buffer;
+  }
+  static byteLength(value, encoding) {
+    if (typeof value === 'string') return __lined_encode_bytes(value, encoding).length;
+    return value.length;
+  }
+  toString(encoding, start, end) {
+    const from = start === undefined ? 0 : start;
+    const to = end === undefined ? this.length : end;
+    return __lined_bytes_text(this.subarray(from, to), encoding);
+  }
+  slice(start, end) {
+    return this.subarray(start, end);
+  }
+  subarray(start, end) {
+    return super.subarray(start, end);
+  }
+  equals(other) {
+    if (this.length !== other.length) return false;
+    for (let index = 0; index < this.length; index += 1) {
+      if (this[index] !== other[index]) return false;
+    }
+    return true;
+  }
+  toJSON() {
+    return { type: 'Buffer', data: Array.from(this) };
+  }
+}
+globalThis.Buffer = Buffer;
+
+// ---------------------------------------------------------------------------
 // `node:crypto`
 // ---------------------------------------------------------------------------
 // A hash keeps the text it is given and hashes it once, at `digest`. The
@@ -808,6 +1059,19 @@ globalThis.__lined_crypto = {
   },
   randomUUID() {
     return __lined_random_uuid();
+  },
+  randomBytes(size) {
+    return Buffer.from(__lined_random_bytes(size), 'hex');
+  },
+  timingSafeEqual(left, right) {
+    if (left.length !== right.length) {
+      const error = new RangeError('Input buffers must have the same byte length');
+      error.code = 'ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH';
+      throw error;
+    }
+    let difference = 0;
+    for (let index = 0; index < left.length; index += 1) difference |= left[index] ^ right[index];
+    return difference === 0;
   },
 };
 

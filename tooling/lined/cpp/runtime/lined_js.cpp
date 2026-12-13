@@ -603,6 +603,24 @@ JSValue js_crypto_hmac(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
   return out;
 }
 
+/// `__lined_random_bytes(count)` gives random bytes as hex text.
+JSValue js_random_bytes(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  int32_t count = 0;
+  if (argc > 0) {
+    JS_ToInt32(ctx, &count, argv[0]);
+  }
+  if (count < 0) {
+    return JS_ThrowRangeError(ctx, "The size must be a positive number");
+  }
+  std::random_device device;
+  std::string bytes;
+  bytes.reserve(static_cast<size_t>(count));
+  for (int32_t index = 0; index < count; ++index) {
+    bytes.push_back(static_cast<char>(static_cast<unsigned char>(device())));
+  }
+  return JS_NewString(ctx, lined::hex_text(bytes).c_str());
+}
+
 JSValue js_random_uuid(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   std::random_device device;
   unsigned char bytes[16];
@@ -1504,7 +1522,7 @@ std::optional<std::string> builtin_exports(const std::string& name) {
     return "readFile writeFile readdir mkdir stat rm access";
   }
   if (name == "crypto") {
-    return "createHash createHmac randomUUID";
+    return "createHash createHmac randomUUID randomBytes timingSafeEqual";
   }
   return std::nullopt;
 }
@@ -2079,6 +2097,8 @@ int main(int argc, char** argv) {
                     JS_NewCFunction(ctx, js_crypto_digest, "__lined_hash", 2));
   JS_SetPropertyStr(ctx, global, "__lined_hmac",
                     JS_NewCFunction(ctx, js_crypto_hmac, "__lined_hmac", 3));
+  JS_SetPropertyStr(ctx, global, "__lined_random_bytes",
+                    JS_NewCFunction(ctx, js_random_bytes, "__lined_random_bytes", 1));
   JS_SetPropertyStr(ctx, global, "__lined_random_uuid",
                     JS_NewCFunction(ctx, js_random_uuid, "__lined_random_uuid", 0));
   JS_SetPropertyStr(ctx, global, "__lined_require",

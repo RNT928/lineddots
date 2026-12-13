@@ -156,6 +156,7 @@ compare crypto-field "$field" "$field/build-match.mjs"
 #    stat whose size and mtime both runtimes must report the same way.
 compare stdlib "$here/parity" "$here/parity/stdlib.mjs"
 compare child-process "$here/parity" "$here/parity/child.mjs"
+compare buffer "$here/parity" "$here/parity/buffer.mjs"
 compare replay-model "$repo/tooling/lined/rolldown/packages/perf-kit/lib/replay" \
   "$repo/tooling/lined/rolldown/packages/perf-kit/lib/replay/model.mjs"
 compare replay-anchor "$repo/tooling/lined/rolldown/packages/perf-kit/lib/parity" \

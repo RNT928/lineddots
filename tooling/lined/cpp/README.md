@@ -118,7 +118,8 @@ It reads a `.js` file and runs it. It gives the file:
 | `node:url` | `URL`, `URLSearchParams`, `fileURLToPath`, `pathToFileURL` |
 | `node:module` | `createRequire`, `builtinModules`, `isBuiltin`; `require.resolve` |
 | `node:fs/promises` | `readFile`, `writeFile`, `readdir`, `mkdir`, `stat`, `rm`, `access`, with Node's error codes |
-| `node:crypto` | `createHash` and `createHmac` for `sha1`, `sha256`, `sha512`, with `hex` and `base64` digests, and `randomUUID` |
+| `node:crypto` | `createHash` and `createHmac` for `sha1`, `sha256`, `sha512`, with `hex` and `base64` digests, `randomUUID`, `randomBytes` and `timingSafeEqual` |
+| `Buffer` | `from`, `alloc`, `allocUnsafe`, `concat`, `isBuffer`, `byteLength`, `toString` and `slice`, with the `utf8`, `hex`, `base64`, `latin1`, `ascii` and `utf16le` encodings |
 | `node:assert` | `ok`, `equal`, `strictEqual`, `deepEqual`, `deepStrictEqual`, the `not` forms, `throws`, `doesNotThrow`, `fail`, `ifError`, `strict` |
 | `node:util` | `format`, `inspect`, `isDeepStrictEqual` |
 | `process.env` | The environment the process started with |
@@ -153,6 +154,7 @@ stdout, stderr and the exit code, byte for byte:
 | `crates/rolldown/src/runtime/runtime-head-node.js` | `node:module` in a `.js` module; exits 0 |
 | `packages/perf-kit/lib/field/build-match.mjs` | `node:crypto` `createHash("sha256")` over a whole tree, `node:fs`, `node:path`; exits 0 |
 | `tests/js/parity/child.mjs` | `spawn` and `execFileSync`: output, exit codes, signals, `ENOENT`, a working directory, an environment, stdin-free pipes |
+| `tests/js/parity/buffer.mjs` | `Buffer` encodings, `alloc`, `concat`, a view from `slice`, `equals`, JSON, random bytes, `timingSafeEqual`, and how a Buffer prints |
 | `packages/perf-kit/lib/replay/model.mjs` | `node:child_process` `spawn`, `node:crypto`, `node:fs`; exits 0 |
 | `packages/perf-kit/lib/parity/anchor.mjs` | `node:child_process` `execFileSync`, `node:crypto`, `node:fs`; exits 0 |
 | `packages/perf-kit/lib/cdp.mjs` | `node:child_process` `spawn` for a browser launch; exits 0 |
@@ -194,10 +196,15 @@ indentation of its place.
 A `.js` file whose source has `import` or `export` at the start of a line runs as
 a module, which is how Node.js repares such a file.
 
+`Buffer` is a `Uint8Array` with Node.js's encodings: `utf8`, `hex`, `base64`,
+`latin1`, `ascii` and `utf16le`. `from` copies, `slice` is a view, `concat`,
+`alloc`, `isBuffer` and `byteLength` work, and printing a Buffer shows its bytes
+in hex and stops at 50 bytes, as Node.js does.
+
 `node:crypto` hashes the same bytes as Node.js: `sha1`, `sha256` and `sha512`,
-with `hex` and `base64` digests, `update` calls that join, and HMAC. It hashes
-text, because a `Buffer` does not exist yet. `randomUUID` gives a version 4
-identifier.
+with `hex` and `base64` digests, `update` calls that join, and HMAC.
+`randomUUID` gives a version 4 identifier, `randomBytes` gives a `Buffer` of
+random bytes, and `timingSafeEqual` compares two Buffers of equal length.
 
 `node:child_process` starts a real program. `spawn` gives the child a pid, pipes,
 `on('data')`, `once('exit')`, `once('close')`, `kill()` and a text `stdin`; the
@@ -234,11 +241,11 @@ TypeScript.
 
 Not there yet: TypeScript or JSX syntax, `node:http`, `node:net`, `node:https`,
 `node:stream`, `node:zlib`, `node:vm`, `node:events`, `node:worker_threads`,
-`node:crypto` `randomBytes` and `timingSafeEqual`, binary reads (`Buffer`),
-`fs.watch` and real asynchronous I/O, and the missing parts of `node:crypto` that
-need bytes. `node:child_process` has no `exec` or `execFile` (the asynchronous
-forms), no `shell: true`, no `maxBuffer` and no Windows support; a child's output
-arrives as text, not as bytes. A script that needs one of them stops at that
+`fs.watch` and real asynchronous I/O. `Buffer` has no `write`, `copy` or
+`readUInt32BE`, and no byte-level `fs` calls: `fs.readFileSync` still returns
+text, and a child's output still arrives as text, not as bytes. `node:child_process`
+has no `exec` or `execFile` (the asynchronous forms), no `shell: true`, no
+`maxBuffer` and no Windows support. A script that needs one of them stops at that
 import:
 
 ```text
