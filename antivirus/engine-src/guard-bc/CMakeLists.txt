@@ -18,7 +18,7 @@ target_sources( guard-bc
 if(WIN32)
     target_sources( guard-bc PRIVATE 
     ${CMAKE_SOURCE_DIR}/win32/res/guard-bc.rc
-    ${CMAKE_SOURCE_DIR}/win32/res/clam.manifest )
+    ${CMAKE_SOURCE_DIR}/win32/res/guard.manifest )
 endif()
 target_include_directories( guard-bc
     PRIVATE ${CMAKE_BINARY_DIR} # For clamav-config.h

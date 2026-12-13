@@ -1388,7 +1388,7 @@ static void sigint(int a)
 static void help(void)
 {
     printf("\n");
-    printf("                       Clam AntiVirus: Monitoring Tool %s\n", get_version());
+    printf("                       Lined Guard: Status Tool %s\n", get_version());
     printf("           By The Lined Guard Team: https://lined.win/about.html#credits\n");
     printf("           (C) 2025 Cisco Systems, Inc.\n");
     printf("\n");
@@ -1426,7 +1426,7 @@ static void setup_connections(int argc, char *argv[])
     }
 
     if (optget(opts, "version")->enabled) {
-        printf("Clam AntiVirus Monitoring Tool %s\n", get_version());
+        printf("Lined Guard Status Tool %s\n", get_version());
         optfree(opts);
         normal_exit = 1;
         exit(0);

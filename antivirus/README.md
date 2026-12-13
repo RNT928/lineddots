@@ -11,6 +11,30 @@ An antivirus for Windows: our app, our engine source, our name.
   the docs, tests, fuzzing and examples are gone, the programs are renamed, and
   the name on them is ours.
 
+## Names
+
+Everything you see carries our name:
+
+- Programs: `Lined Guard.exe`, `guardd.exe`, `guard-cli.exe`, `guard-scan.exe`,
+  `guard-sigtool.exe`, `guard-bc.exe`, `guard-top.exe`, `guard-conf.exe`.
+- Engine files: `guardcore.dll` (the engine library), `guardunrar.dll` and
+  `guardunrar-core.dll` (the RAR reader), `guardmspack.dll` (the CAB and CHM
+  reader).
+- Every program prints `Lined Guard` as its name, and the Windows file
+  properties show `Lined Guard` as the company.
+- No message in the package points at the old project's web site.
+
+Two things keep the old names on purpose:
+
+- The C functions inside the engine are still called `cl_...` and `cli_...`.
+  They are internal, no user sees them, and a rename would touch every file of
+  the engine with no gain for you.
+- The source folders are still called `libclamav`, `libclamunrar` and so on.
+  Nothing in the package uses those names.
+
+The license stays: the engine started as ClamAV 1.5.5 under the GNU GPL v2, so
+`LICENSE` and the copyright lines in the source stay, as the license requires.
+
 ## Build
 
 GitHub Actions builds it. There is no build step on your PC.

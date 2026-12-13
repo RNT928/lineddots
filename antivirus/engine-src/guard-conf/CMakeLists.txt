@@ -10,35 +10,35 @@ if(WIN32)
     include_directories(${CMAKE_SOURCE_DIR}/win32/compat)
 endif()
 
-# The clamconf executable.
-add_executable( clamconf )
-target_sources( clamconf
+# The guard-conf executable: it prints the settings the engine would use.
+add_executable( guard-conf )
+target_sources( guard-conf
     PRIVATE
-        clamconf.c )
+        guard-conf.c )
 if(WIN32)
-    target_sources( clamconf PRIVATE 
-    ${CMAKE_SOURCE_DIR}/win32/res/clamconf.rc
-    ${CMAKE_SOURCE_DIR}/win32/res/clam.manifest )
+    target_sources( guard-conf PRIVATE
+    ${CMAKE_SOURCE_DIR}/win32/res/guard-conf.rc
+    ${CMAKE_SOURCE_DIR}/win32/res/guard.manifest )
 endif()
-target_include_directories( clamconf
+target_include_directories( guard-conf
     PRIVATE ${CMAKE_BINARY_DIR} # For clamav-config.h
 )
-set_target_properties( clamconf PROPERTIES COMPILE_FLAGS "${WARNCFLAGS}" )
+set_target_properties( guard-conf PROPERTIES COMPILE_FLAGS "${WARNCFLAGS}" )
 
 if (APPLE AND CLAMAV_SIGN_FILE)
-    set_target_properties( clamconf PROPERTIES
+    set_target_properties( guard-conf PROPERTIES
         XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY ${CODE_SIGN_IDENTITY}
         XCODE_ATTRIBUTE_DEVELOPMENT_TEAM ${DEVELOPMENT_TEAM_ID}
     )
 endif()
 
-target_link_libraries( clamconf
+target_link_libraries( guard-conf
     PRIVATE
         LinedGuard::libclamav
         LinedGuard::common )
 if(WIN32)
-    install(TARGETS clamconf DESTINATION . COMPONENT programs)
-    install(FILES $<TARGET_PDB_FILE:clamconf> DESTINATION . OPTIONAL COMPONENT programs)
+    install(TARGETS guard-conf DESTINATION . COMPONENT programs)
+    install(FILES $<TARGET_PDB_FILE:guard-conf> DESTINATION . OPTIONAL COMPONENT programs)
 else()
-    install(TARGETS clamconf DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT programs)
+    install(TARGETS guard-conf DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT programs)
 endif()

@@ -30,14 +30,14 @@ BEGIN
 
     BLOCK "StringFileInfo" {
         BLOCK "040904B0" {
-            VALUE "CompanyName", "Cisco Systems, Inc."
+            VALUE "CompanyName", "Lined Guard"
             VALUE "FileDescription", RES_FDESC
             VALUE "FileVersion", REPO_VERSION
             VALUE "InternalName", RES_NAME
             VALUE "OriginalFilename", RES_FNAME
             VALUE "ProductName", "Lined Guard"
             VALUE "ProductVersion", RES_VER_S " ("  REPO_VERSION ")"
-            VALUE "LegalCopyright", "(C) 2025 Cisco Systems, Inc."
+            VALUE "LegalCopyright", "Lined Guard. Engine code (C) Cisco Systems, Inc. and others; GNU GPL v2."
             VALUE "LegalTrademarks", "License: GNU GPL, Version 2"
             VALUE "Comments", REPO_VERSION
         }

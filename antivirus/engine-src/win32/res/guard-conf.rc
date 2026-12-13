@@ -1,0 +1,6 @@
+#define RES_FNAME "guard-conf.exe"
+#define RES_NAME "guard-conf"
+#define RES_FDESC "Lined Guard - settings tool"
+#include "common.rc"
+
+1337 ICON "guard.ico"

@@ -57,6 +57,7 @@ if(ENABLE_SHARED_LIB)
     # The mspack shared library.
     add_library( clammspack SHARED )
     set_target_properties(clammspack PROPERTIES
+        OUTPUT_NAME guardmspack
         VERSION "0.8.0" SOVERSION 0)
     if(WIN32)
         set_target_properties(clammspack PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
@@ -92,6 +93,7 @@ endif()
 if(ENABLE_STATIC_LIB)
     # The clamav static library.
     add_library( clammspack_static STATIC)
+    set_target_properties( clammspack_static PROPERTIES OUTPUT_NAME guardmspack_static )
     target_sources( clammspack_static
         PRIVATE
             ${MSPACK_SOURCES}

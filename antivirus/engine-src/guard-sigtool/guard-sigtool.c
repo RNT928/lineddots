@@ -4037,7 +4037,7 @@ done:
 static void help(void)
 {
     mprintf(LOGG_INFO, "\n");
-    mprintf(LOGG_INFO, "                      Clam AntiVirus: Signature Tool %s\n", get_version());
+    mprintf(LOGG_INFO, "                      Lined Guard: Signature Tool %s\n", get_version());
     mprintf(LOGG_INFO, "           By The Lined Guard Team: https://lined.win/about.html#credits\n");
     mprintf(LOGG_INFO, "           (C) 2025 Cisco Systems, Inc.\n");
     mprintf(LOGG_INFO, "\n");

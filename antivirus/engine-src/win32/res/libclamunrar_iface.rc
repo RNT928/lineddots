@@ -1,4 +1,4 @@
-#define RES_FNAME "libclamunrar_iface.dll"
-#define RES_NAME "libclamunrar_iface"
-#define RES_FDESC "Lined Guard - libclamunrar_iface"
+#define RES_FNAME "guardunrar.dll"
+#define RES_NAME "guardunrar"
+#define RES_FDESC "Lined Guard - RAR reader interface"
 #include "common.rc"

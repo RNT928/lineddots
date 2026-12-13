@@ -846,7 +846,7 @@ char *cli_mpool_virname(mpool_t *mp, const char *virname, unsigned int official)
 
 #ifdef EXPAND_PUA
     if (!strncmp(virname, "PUA.", 4)) {
-        snprintf(buf, sizeof(buf), "Possibly-Unwanted-Application(www.clamav.net/support/pua).%s", virname + 4);
+        snprintf(buf, sizeof(buf), "Possibly-Unwanted-Application.%s", virname + 4);
         buf[sizeof(buf) - 1] = '\0';
         virname              = buf;
     }

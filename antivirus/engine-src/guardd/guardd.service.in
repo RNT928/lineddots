@@ -1,0 +1,16 @@
+[Unit]
+Description=Lined Guard engine daemon
+Documentation=man:guardd(8) man:guardd.conf(5)
+Requires=guardd.socket
+# Check for database existence
+ConditionPathExistsGlob=@DATADIR@/*.ndb
+
+[Service]
+ExecStart=@prefix@/sbin/guardd --foreground=true
+# Reload the database
+ExecReload=/bin/kill -USR2 $MAINPID
+TimeoutStartSec=420
+
+[Install]
+WantedBy=multi-user.target
+Also=guardd.socket

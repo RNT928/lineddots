@@ -68,6 +68,7 @@ if(ENABLE_SHARED_LIB)
     # The unrar shared library.
     add_library( clamunrar SHARED )
     set_target_properties( clamunrar PROPERTIES
+        OUTPUT_NAME guardunrar-core
         VERSION ${LIBCLAMAV_VERSION}
         SOVERSION ${LIBCLAMAV_SOVERSION}
         CXX_STANDARD 11
@@ -119,6 +120,7 @@ if(ENABLE_STATIC_LIB)
     # The clamunrar static library.
     add_library( clamunrar_static STATIC)
     set_target_properties( clamunrar_static PROPERTIES
+        OUTPUT_NAME guardunrar-core_static
         CXX_STANDARD 11
     )
     target_sources( clamunrar_static

@@ -77,7 +77,7 @@ option(ENABLE_JSON_SHARED
     ON)
 
 option(ENABLE_APP
-    "Build applications (guard-cli, guardd, guard-scan, guard-sigtool, guard-bc, guard-top, clamconf)."
+    "Build applications (guard-cli, guardd, guard-scan, guard-sigtool, guard-bc, guard-top, guard-conf)."
     ${ENABLE_APP_DEFAULT})
 
 option(ENABLE_MILTER

@@ -225,7 +225,7 @@ void help(void)
     mprintf_stdout = 1;
 
     mprintf(LOGG_INFO, "\n");
-    mprintf(LOGG_INFO, "                      Clam AntiVirus: Daemon Client %s\n", get_version());
+    mprintf(LOGG_INFO, "                      Lined Guard: Engine Client %s\n", get_version());
     mprintf(LOGG_INFO, "           By The Lined Guard Team: https://lined.win/about.html#credits\n");
     mprintf(LOGG_INFO, "           (C) 2025 Cisco Systems, Inc.\n");
     mprintf(LOGG_INFO, "\n");

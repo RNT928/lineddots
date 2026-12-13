@@ -1,6 +1,6 @@
 [Unit]
 Description=Update Lined Guard virus database once
-Documentation=man:guard-update(1) man:guard-update.conf(5) https://docs.clamav.net/
+Documentation=man:guard-update(1) man:guard-update.conf(5)
 Wants=network-online.target
 After=network-online.target
 

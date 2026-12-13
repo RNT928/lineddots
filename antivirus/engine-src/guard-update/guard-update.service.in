@@ -1,8 +1,8 @@
 [Unit]
 Description=Lined Guard virus database updater
-Documentation=man:guard-update(1) man:guard-update.conf(5) https://docs.clamav.net/
+Documentation=man:guard-update(1) man:guard-update.conf(5)
 # If user wants it run from cron, don't start the daemon.
-ConditionPathExists=!/etc/cron.d/clamav-guard-update
+ConditionPathExists=!/etc/cron.d/guard-update
 Wants=network-online.target
 After=network-online.target
 

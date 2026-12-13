@@ -51,7 +51,7 @@
 static void help(void)
 {
     printf("\n");
-    printf("                       Clam AntiVirus: Bytecode Testing Tool %s\n", get_version());
+    printf("                       Lined Guard: Bytecode Tool %s\n", get_version());
     printf("           By The Lined Guard Team: https://lined.win/about.html#credits\n");
     printf("           (C) 2025 Cisco Systems, Inc.\n");
     printf("\n");
@@ -275,7 +275,7 @@ int main(int argc, char *argv[])
         exit(1);
     }
     if (optget(opts, "version")->enabled) {
-        printf("Clam AntiVirus Bytecode Testing Tool %s\n", get_version());
+        printf("Lined Guard Bytecode Tool %s\n", get_version());
         cl_init(CL_INIT_DEFAULT);
         cli_bytecode_printversion();
         optfree(opts);

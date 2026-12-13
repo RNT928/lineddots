@@ -1,4 +1,4 @@
-#define RES_FNAME "libclamav.dll"
-#define RES_NAME "libclamav"
-#define RES_FDESC "Lined Guard - libclamav"
+#define RES_FNAME "guardcore.dll"
+#define RES_NAME "guardcore"
+#define RES_FDESC "Lined Guard - engine library"
 #include "common.rc"

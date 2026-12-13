@@ -23,7 +23,7 @@ if(WIN32)
     target_sources( guard-update-bin
         PRIVATE
             ${CMAKE_SOURCE_DIR}/win32/res/guard-update.rc
-            ${CMAKE_SOURCE_DIR}/win32/res/clam.manifest )
+            ${CMAKE_SOURCE_DIR}/win32/res/guard.manifest )
 endif()
 set_target_properties( guard-update-bin PROPERTIES COMPILE_FLAGS "${WARNCFLAGS}" )
 
@@ -52,24 +52,24 @@ set_target_properties( guard-update-bin
 
 if(SYSTEMD_FOUND)
     configure_file(
-        ${CMAKE_CURRENT_SOURCE_DIR}/clamav-guard-update.service.in
-        ${CMAKE_CURRENT_BINARY_DIR}/clamav-guard-update.service @ONLY)
+        ${CMAKE_CURRENT_SOURCE_DIR}/guard-update.service.in
+        ${CMAKE_CURRENT_BINARY_DIR}/guard-update.service @ONLY)
     install(
-        FILES ${CMAKE_CURRENT_BINARY_DIR}/clamav-guard-update.service
+        FILES ${CMAKE_CURRENT_BINARY_DIR}/guard-update.service
         DESTINATION ${SYSTEMD_UNIT_DIR}
         COMPONENT programs)
     configure_file(
-        ${CMAKE_CURRENT_SOURCE_DIR}/clamav-guard-update-once.service.in
-        ${CMAKE_CURRENT_BINARY_DIR}/clamav-guard-update-once.service @ONLY)
+        ${CMAKE_CURRENT_SOURCE_DIR}/guard-update-once.service.in
+        ${CMAKE_CURRENT_BINARY_DIR}/guard-update-once.service @ONLY)
     install(
-        FILES ${CMAKE_CURRENT_BINARY_DIR}/clamav-guard-update-once.service
+        FILES ${CMAKE_CURRENT_BINARY_DIR}/guard-update-once.service
         DESTINATION ${SYSTEMD_UNIT_DIR}
         COMPONENT programs)
     configure_file(
-        ${CMAKE_CURRENT_SOURCE_DIR}/clamav-guard-update-once.timer.in
-        ${CMAKE_CURRENT_BINARY_DIR}/clamav-guard-update-once.timer @ONLY)
+        ${CMAKE_CURRENT_SOURCE_DIR}/guard-update-once.timer.in
+        ${CMAKE_CURRENT_BINARY_DIR}/guard-update-once.timer @ONLY)
     install(
-        FILES ${CMAKE_CURRENT_BINARY_DIR}/clamav-guard-update-once.timer
+        FILES ${CMAKE_CURRENT_BINARY_DIR}/guard-update-once.timer
         DESTINATION ${SYSTEMD_UNIT_DIR}
         COMPONENT programs)
 endif()

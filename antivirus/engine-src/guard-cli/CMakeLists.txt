@@ -22,7 +22,7 @@ if(WIN32)
     target_sources( guard-cli
     PRIVATE
         ${CMAKE_SOURCE_DIR}/win32/res/guard-cli.rc
-        ${CMAKE_SOURCE_DIR}/win32/res/clam.manifest )
+        ${CMAKE_SOURCE_DIR}/win32/res/guard.manifest )
 endif()
 target_include_directories( guard-cli
     PRIVATE ${CMAKE_BINARY_DIR} # For clamav-config.h

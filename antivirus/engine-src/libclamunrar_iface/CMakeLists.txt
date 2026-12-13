@@ -35,6 +35,7 @@ if(ENABLE_UNRAR)
         # The clamunrar_iface SHARED library.
         add_library( clamunrar_iface SHARED )
         set_target_properties( clamunrar_iface PROPERTIES
+            OUTPUT_NAME guardunrar
             VERSION ${LIBCLAMAV_VERSION}
             SOVERSION ${LIBCLAMAV_SOVERSION}
             CXX_STANDARD 11

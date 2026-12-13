@@ -343,7 +343,7 @@ if (WIN32)
     SET(CPACK_WIX_PRODUCT_GUID           "D9F136C1-3691-47E3-9079-4FE9C9${HEX_MAJOR}${HEX_MINOR}${HEX_PATCH}")
     SET(CPACK_WIX_UPGRADE_GUID           "D9F136C1-3691-47E3-9079-4FE9C9${HEX_MAJOR}0000")
 
-    SET(CPACK_WIX_PRODUCT_ICON           ${CMAKE_CURRENT_SOURCE_DIR}/win32/res/clam.ico)
+    SET(CPACK_WIX_PRODUCT_ICON           ${CMAKE_CURRENT_SOURCE_DIR}/win32/res/guard.ico)
     SET(CPACK_WIX_UI_BANNER              ${CMAKE_CURRENT_SOURCE_DIR}/win32/wix_ui_banner.bmp)
     SET(CPACK_WIX_UI_DIALOG              ${CMAKE_CURRENT_SOURCE_DIR}/win32/wix_ui_dialog.bmp)
     SET(CPACK_WIX_CMAKE_PACKAGE_REGISTRY "Lined Guard")
@@ -358,7 +358,7 @@ elseif(APPLE)
     set(CPACK_PACKAGE_NAME      "Lined Guard")
     set(CPACK_GENERATOR         productbuild)
     set(CPACK_PACKAGE_FILE_NAME ${CPACK_PACKAGE_FILE_NAME}.macos.universal)
-    set(CPACK_PACKAGE_VENDOR    "cisco")  # For Apple, creates short name com.cisco.clamav.xxx in pkgutil
+    set(CPACK_PACKAGE_VENDOR    "Lined Guard")  # For Apple, creates short name com.cisco.clamav.xxx in pkgutil
 
     # productbuild requires components or it won't add anything to the PKG
     set(CPACK_COMPONENT_LIBRARIES_DISPLAY_NAME "Libraries")
@@ -1048,7 +1048,7 @@ if(NOT ENABLE_LIBCLAMAV_ONLY)
 
     if(ENABLE_APP)
         # Build targets for primary applications.
-        add_subdirectory( clamconf )
+        add_subdirectory( guard-conf )
 
         add_subdirectory( guardd )
 

@@ -20,7 +20,7 @@ target_sources( guard-sigtool
 if(WIN32)
     target_sources( guard-sigtool PRIVATE 
     ${CMAKE_SOURCE_DIR}/win32/res/guard-sigtool.rc
-    ${CMAKE_SOURCE_DIR}/win32/res/clam.manifest )
+    ${CMAKE_SOURCE_DIR}/win32/res/guard.manifest )
 endif()
 target_include_directories( guard-sigtool
     PRIVATE

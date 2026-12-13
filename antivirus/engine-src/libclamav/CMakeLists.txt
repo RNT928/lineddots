@@ -403,7 +403,9 @@ set(LIBCLAMAV_SOURCES
 if(ENABLE_SHARED_LIB)
     # The clamav shared library.
     add_library( clamav SHARED )
+    # The file itself carries our name, not the old library name.
     set_target_properties( clamav PROPERTIES
+        OUTPUT_NAME guardcore
         VERSION ${LIBCLAMAV_VERSION}
         SOVERSION ${LIBCLAMAV_SOVERSION}
         LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/libclamav.map)
@@ -587,7 +589,7 @@ if(ENABLE_STATIC_LIB)
     endif()
 
     set_target_properties( clamav_static PROPERTIES
-        ARCHIVE_OUTPUT_NAME clamav_static
+        ARCHIVE_OUTPUT_NAME guardcore_static
         COMPILE_FLAGS       "${WARNCFLAGS}"
         VERSION ${LIBCLAMAV_VERSION} SOVERSION ${LIBCLAMAV_SOVERSION} )
     target_compile_definitions( clamav_static PUBLIC clamav_staticLIB )

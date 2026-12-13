@@ -34,7 +34,7 @@ if(WIN32)
     target_sources( guardd
     PRIVATE
         ${CMAKE_SOURCE_DIR}/win32/res/guardd.rc
-        ${CMAKE_SOURCE_DIR}/win32/res/clam.manifest )
+        ${CMAKE_SOURCE_DIR}/win32/res/guard.manifest )
 endif()
 target_include_directories( guardd
     PRIVATE ${CMAKE_BINARY_DIR} # For clamav-config.h
@@ -61,15 +61,15 @@ endif()
 
 if(SYSTEMD_FOUND)
     configure_file(
-        ${CMAKE_CURRENT_SOURCE_DIR}/clamav-daemon.service.in
-        ${CMAKE_CURRENT_BINARY_DIR}/clamav-daemon.service @ONLY)
+        ${CMAKE_CURRENT_SOURCE_DIR}/guardd.service.in
+        ${CMAKE_CURRENT_BINARY_DIR}/guardd.service @ONLY)
     configure_file(
-        ${CMAKE_CURRENT_SOURCE_DIR}/clamav-daemon.socket.in
-        ${CMAKE_CURRENT_BINARY_DIR}/clamav-daemon.socket @ONLY)
+        ${CMAKE_CURRENT_SOURCE_DIR}/guardd.socket.in
+        ${CMAKE_CURRENT_BINARY_DIR}/guardd.socket @ONLY)
     install(
-        FILES ${CMAKE_CURRENT_BINARY_DIR}/clamav-daemon.service
+        FILES ${CMAKE_CURRENT_BINARY_DIR}/guardd.service
         DESTINATION ${SYSTEMD_UNIT_DIR} COMPONENT programs)
     install(
-        FILES ${CMAKE_CURRENT_BINARY_DIR}/clamav-daemon.socket
+        FILES ${CMAKE_CURRENT_BINARY_DIR}/guardd.socket
         DESTINATION ${SYSTEMD_UNIT_DIR} COMPONENT programs)
 endif()

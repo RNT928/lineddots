@@ -1,0 +1,15 @@
+[Unit]
+Description=Socket for the Lined Guard engine
+Documentation=man:guardd(8) man:guardd.conf(5)
+# Check for database existence
+ConditionPathExistsGlob=@DATADIR@/*.ndb
+
+[Socket]
+ListenStream=/run/linedguard/guardd.ctl
+#ListenStream=1024
+SocketUser=linedguard
+SocketGroup=linedguard
+RemoveOnStop=True
+
+[Install]
+WantedBy=sockets.target

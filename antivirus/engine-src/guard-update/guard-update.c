@@ -160,7 +160,7 @@ static int writepid(const char *pidfile)
 static void help(void)
 {
     printf("\n");
-    printf("                      Clam AntiVirus: Database Updater %s\n", get_version());
+    printf("                      Lined Guard: Database Updater %s\n", get_version());
     printf("           By The Lined Guard Team: https://lined.win/about.html#credits\n");
     printf("           (C) 2025 Cisco Systems, Inc.\n");
     printf("\n");
