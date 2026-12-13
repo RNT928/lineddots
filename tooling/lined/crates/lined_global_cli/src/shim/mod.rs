@@ -306,13 +306,13 @@ mod tests {
 
     #[test]
     #[serial]
-    fn test_detect_shim_tool_vpx() {
+    fn test_detect_shim_tool_linedx() {
         assert_detect_shim_tool_from_argv0("linedx");
     }
 
     #[test]
     #[serial]
-    fn test_detect_shim_tool_vpr() {
+    fn test_detect_shim_tool_linedr() {
         assert_detect_shim_tool_from_argv0("linedr");
     }
 

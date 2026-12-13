@@ -346,7 +346,7 @@ fn is_script(token: &str, cwd: &AbsolutePath) -> Result<bool, ScriptError> {
     }
     // `#!/usr/bin/env linedx` in an extensionless file. Without this, the `PATH`
     // lookup would exec the file, which re-enters `linedx` forever.
-    Ok(path.as_path().is_file() && has_vpx_shebang(&path))
+    Ok(path.as_path().is_file() && has_linedx_shebang(&path))
 }
 
 fn is_explicit_path(token: &str) -> bool {
@@ -366,7 +366,7 @@ fn is_explicit_path(token: &str) -> bool {
     false
 }
 
-fn has_vpx_shebang(path: &AbsolutePath) -> bool {
+fn has_linedx_shebang(path: &AbsolutePath) -> bool {
     let mut head = [0_u8; 256];
     let Ok(read) = std::fs::File::open(path.as_path()).and_then(|mut file| file.read(&mut head))
     else {
@@ -514,10 +514,10 @@ async fn run_node(args: Vec<String>, cwd: &AbsolutePath) -> i32 {
     Box::pin(crate::shim::dispatch("node", &args, env)).await
 }
 
-/// The cases both CLIs run, from `vpx_script_cases.json`.
+/// The cases both CLIs run, from `linedx_script_cases.json`.
 #[cfg(test)]
 pub(crate) fn shared_table() -> serde_json::Value {
-    serde_json::from_str(include_str!("vpx_script_cases.json")).unwrap()
+    serde_json::from_str(include_str!("linedx_script_cases.json")).unwrap()
 }
 
 #[cfg(test)]
@@ -626,7 +626,7 @@ mod tests {
         assert_eq!(choose_loader_dir(None, || None, SCRIPT_ENTRIES), None);
     }
 
-    /// `explicitPrograms` in `vpx_script_cases.json`, which the project-local bin's
+    /// `explicitPrograms` in `linedx_script_cases.json`, which the project-local bin's
     /// `checkExplicitProgram` runs too.
     #[test]
     fn shared_explicit_programs() {
@@ -656,7 +656,7 @@ mod tests {
         }
     }
 
-    /// `vpx_script_cases.json` also lists what `packages/cli/src/linedx-script.ts` must
+    /// `linedx_script_cases.json` also lists what `packages/cli/src/linedx-script.ts` must
     /// declare, so the TypeScript port checks the same lists without parsing Rust.
     #[test]
     fn lists_match_the_shared_table() {
@@ -670,7 +670,7 @@ mod tests {
         assert_eq!(WATCH_OPTIONS_WITH_VALUE, list("watchOptionsWithValue"));
     }
 
-    /// The cases in `vpx_script_cases.json`, which
+    /// The cases in `linedx_script_cases.json`, which
     /// `packages/cli/src/__tests__/linedx-script.spec.ts` runs against the project-local
     /// bin's detection, so the two implementations cannot drift apart.
     #[test]

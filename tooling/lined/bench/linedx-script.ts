@@ -170,7 +170,7 @@ function commands(scenario: string, entry: string, nodeVersion: string): Array<C
   ];
   const tsxLoader = pathToFileURL(path.join(tsxDir, 'dist/loader.mjs')).href;
   const tsxCli = path.join(tsxDir, 'dist/cli.mjs');
-  const vpxBin = path.join(repo, 'packages/cli/bin/linedx');
+  const linedxBin = path.join(repo, 'packages/cli/bin/linedx');
   return [
     // The global `linedx`: the Rust shim resolves Node.js and the loader, then execs it.
     ...(values.linedx
@@ -188,7 +188,7 @@ function commands(scenario: string, entry: string, nodeVersion: string): Array<C
     { label: '`node --import tsx` (1 process)', args: ['--import', tsxLoader, entry], env },
     { label: '`node --import tsx`, no cache', args: ['--import', tsxLoader, entry], env: noCache },
     // Both start the script in a child Node.js process.
-    { label: '`linedx` local bin (exec on Unix)', args: [vpxBin, entry], env },
+    { label: '`linedx` local bin (exec on Unix)', args: [linedxBin, entry], env },
     { label: '`tsx` CLI (2 processes)', args: [tsxCli, entry], env },
     { label: '`tsx` CLI, no cache', args: [tsxCli, entry], env: noCache },
     ...(scenario === 'hello' ? [{ label: '`node` type stripping', args: [entry], env }] : []),

@@ -16,7 +16,7 @@ import { parseSource } from '../ast-utils.ts';
 import type { ScriptRunnerCommandRewrite, ScriptRunnerMigration } from '../migrator.ts';
 import {
   detectScriptRunnerProject,
-  migrateScriptRunnerToVpx,
+  migrateScriptRunnerToLinedx,
   prepareTsNodeRun,
   rewriteScriptRunnerCommand,
   typescriptScriptKeepReason,
@@ -203,12 +203,12 @@ export function detectTsNodeProject(
   return detectScriptRunnerProject(TS_NODE_RUNNER, rootDir, packages);
 }
 
-export function migrateTsNodeToVpx(
+export function migrateTsNodeToLinedx(
   rootDir: string,
   packages?: ReadonlyArray<WorkspacePackage>,
   report?: MigrationReport,
 ) {
-  const result = migrateScriptRunnerToVpx(TS_NODE_RUNNER, rootDir, packages, report);
+  const result = migrateScriptRunnerToLinedx(TS_NODE_RUNNER, rootDir, packages, report);
   if (report && result.scriptsChanged) {
     report.tsNodeMigrated = true;
   }

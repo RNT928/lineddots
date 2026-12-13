@@ -216,7 +216,7 @@ pub mod shell;
 // Standalone binary commands
 pub mod linedr;
 pub mod linedx;
-pub mod vpx_script;
+pub mod linedx_script;
 
 // Self-Management
 pub mod implode;

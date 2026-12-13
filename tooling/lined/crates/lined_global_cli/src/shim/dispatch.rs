@@ -947,7 +947,7 @@ pub async fn dispatch(tool: &str, args: &[String], env: ToolPathEnv) -> i32 {
                 return 1;
             }
         };
-        return crate::commands::linedx::execute_vpx(args, &cwd).await;
+        return crate::commands::linedx::execute_linedx(args, &cwd).await;
     }
 
     // Handle linedr — standalone shorthand for `lined run`
@@ -959,7 +959,7 @@ pub async fn dispatch(tool: &str, args: &[String], env: ToolPathEnv) -> i32 {
                 return 1;
             }
         };
-        return crate::commands::linedr::execute_vpr(args, &cwd).await;
+        return crate::commands::linedr::execute_linedr(args, &cwd).await;
     }
 
     // Under LINED_ENV_FORBIDDEN=1, a core shim neither searches PATH nor forwards,

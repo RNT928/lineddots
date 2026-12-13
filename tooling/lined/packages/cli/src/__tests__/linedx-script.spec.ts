@@ -24,7 +24,7 @@ import {
   NODE_OPTIONS_WITH_VALUE,
   NODE_OPTIONS_WITHOUT_ENTRY,
   packageInvocation,
-  parseVpxArgs,
+  parseLinedxArgs,
   SCRIPT_EXTENSIONS,
   ScriptError,
   WATCH_OPTIONS_WITH_VALUE,
@@ -78,14 +78,14 @@ const detectionTable: {
   readFileSync(
     path.join(
       import.meta.dirname,
-      '../../../../crates/lined_global_cli/src/commands/vpx_script_cases.json',
+      '../../../../crates/lined_global_cli/src/commands/linedx_script_cases.json',
     ),
     'utf8',
   ),
 );
 
 describe('detectScript', () => {
-  // The global CLI runs the same cases (`vpx_script.rs`), so both decide the same way.
+  // The global CLI runs the same cases (`linedx_script.rs`), so both decide the same way.
   it.each(detectionTable.cases)('$name', ({ files = {}, args, expect: expected }) => {
     const cwd = project(files);
     const fill = (values: Array<string>) => values.map((value) => value.replaceAll('{cwd}', cwd));
@@ -120,7 +120,7 @@ describe('detectScript', () => {
   });
 
   it('declares the lists the global CLI declares', () => {
-    // vpx_script_cases.json holds the lists; vpx_script.rs checks its own against it too.
+    // linedx_script_cases.json holds the lists; linedx_script.rs checks its own against it too.
     expect(SCRIPT_EXTENSIONS).toEqual(detectionTable.scriptExtensions);
     expect([...NODE_OPTIONS_WITH_VALUE]).toEqual(detectionTable.nodeOptionsWithValue);
     expect([...NODE_OPTIONS_WITHOUT_ENTRY]).toEqual(detectionTable.nodeOptionsWithoutEntry);
@@ -128,9 +128,9 @@ describe('detectScript', () => {
   });
 });
 
-describe('parseVpxArgs', () => {
+describe('parseLinedxArgs', () => {
   it('stops at the first positional or unknown option', () => {
-    expect(parseVpxArgs(['--tsconfig=t.json', '-s', '--watch', './a.ts'])).toEqual({
+    expect(parseLinedxArgs(['--tsconfig=t.json', '-s', '--watch', './a.ts'])).toEqual({
       flags: {
         packages: [],
         shellMode: false,
@@ -141,14 +141,14 @@ describe('parseVpxArgs', () => {
       },
       positional: ['--watch', './a.ts'],
     });
-    expect(parseVpxArgs(['-p', 'cowsay', '-c', 'echo hi | cowsay']).flags).toMatchObject({
+    expect(parseLinedxArgs(['-p', 'cowsay', '-c', 'echo hi | cowsay']).flags).toMatchObject({
       packages: ['cowsay'],
       shellMode: true,
     });
-    expect(parseVpxArgs(['-v']).flags.version).toBe(true);
-    expect(parseVpxArgs(['--tsconfig'])).toMatchObject({ positional: ['--tsconfig'] });
-    expect(parseVpxArgs(['--tsconfig']).flags.tsconfig).toBeUndefined();
-    expect(parseVpxArgs(['./a.ts', '--version'])).toMatchObject({
+    expect(parseLinedxArgs(['-v']).flags.version).toBe(true);
+    expect(parseLinedxArgs(['--tsconfig'])).toMatchObject({ positional: ['--tsconfig'] });
+    expect(parseLinedxArgs(['--tsconfig']).flags.tsconfig).toBeUndefined();
+    expect(parseLinedxArgs(['./a.ts', '--version'])).toMatchObject({
       flags: { version: false },
       positional: ['./a.ts', '--version'],
     });
@@ -156,7 +156,7 @@ describe('parseVpxArgs', () => {
 });
 
 function runPackage(args: Array<string>, cwd: string) {
-  const { flags, positional } = parseVpxArgs(args);
+  const { flags, positional } = parseLinedxArgs(args);
   const [first, ...rest] = positional;
   if (first === undefined) {
     throw new Error('Expected a package argument');
@@ -165,7 +165,7 @@ function runPackage(args: Array<string>, cwd: string) {
 }
 
 describe('checkExplicitProgram', () => {
-  // The global CLI runs the same cases (`vpx_script.rs`).
+  // The global CLI runs the same cases (`linedx_script.rs`).
   it.each(detectionTable.explicitPrograms)(
     '$name',
     ({ files = {}, executable = [], token, unixOnly, expect: expected }) => {

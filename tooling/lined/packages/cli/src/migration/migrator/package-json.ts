@@ -372,7 +372,7 @@ export function rewritePackageJson(
   //    vitest-browser-svelte), OR
   //  - the package runs vitest browser mode (`@vitest/browser` needs
   //    `vitest` resolvable from the package root — see usesVitestBrowserMode).
-  // Vite-plus already bundles upstream vitest as a direct dep, but a strict
+  // Lined already bundles upstream vitest as a direct dep, but a strict
   // pnpm / yarn Plug'n'Play layout will not expose that transitive `vitest`
   // to the package. Pinning it here points the dep at the same upstream
   // version lined ships with.

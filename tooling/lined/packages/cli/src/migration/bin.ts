@@ -92,9 +92,9 @@ import {
   migratePrettierToOxfmt,
   migrateSetupVpVersion,
   migrateTsupToTsdown,
-  migrateTsxToVpx,
-  migrateOxnodeToVpx,
-  migrateTsNodeToVpx,
+  migrateTsxToLinedx,
+  migrateOxnodeToLinedx,
+  migrateTsNodeToLinedx,
   configureYarnNodeModulesMode,
   rewriteAllImports,
   rewriteMonorepo,
@@ -929,15 +929,15 @@ async function executeMigrationPlan(
   // 6c. tsx → linedx (before main rewrite so rewritten lint-staged tasks get merged)
   if (plan.migrateTsx) {
     updateMigrationProgress('Migrating tsx scripts');
-    migrateTsxToVpx(workspaceInfo.rootDir, workspaceInfo.packages, report);
+    migrateTsxToLinedx(workspaceInfo.rootDir, workspaceInfo.packages, report);
   }
   if (plan.migrateOxnode) {
     updateMigrationProgress('Migrating oxnode scripts');
-    migrateOxnodeToVpx(workspaceInfo.rootDir, workspaceInfo.packages, report);
+    migrateOxnodeToLinedx(workspaceInfo.rootDir, workspaceInfo.packages, report);
   }
   if (plan.migrateTsNode) {
     updateMigrationProgress('Migrating ts-node scripts');
-    migrateTsNodeToVpx(workspaceInfo.rootDir, workspaceInfo.packages, report);
+    migrateTsNodeToLinedx(workspaceInfo.rootDir, workspaceInfo.packages, report);
   }
 
   // Earlier setup and tool migrations can abort or change the preflight inputs.
@@ -1516,7 +1516,7 @@ async function main() {
       }
       if (await confirmTsxMigration(options.interactive)) {
         updateMigrationProgress('Migrating tsx scripts');
-        const tsxResult = migrateTsxToVpx(
+        const tsxResult = migrateTsxToLinedx(
           workspaceInfoOptional.rootDir,
           workspaceInfoOptional.packages,
           report,
@@ -1535,7 +1535,7 @@ async function main() {
       }
       if (await confirmOxnodeMigration(options.interactive)) {
         updateMigrationProgress('Migrating oxnode scripts');
-        const oxnodeResult = migrateOxnodeToVpx(
+        const oxnodeResult = migrateOxnodeToLinedx(
           workspaceInfoOptional.rootDir,
           workspaceInfoOptional.packages,
           report,
@@ -1554,7 +1554,7 @@ async function main() {
       }
       if (await confirmTsNodeMigration(options.interactive)) {
         updateMigrationProgress('Migrating ts-node scripts');
-        const tsNodeResult = migrateTsNodeToVpx(
+        const tsNodeResult = migrateTsNodeToLinedx(
           workspaceInfoOptional.rootDir,
           workspaceInfoOptional.packages,
           report,

@@ -1318,7 +1318,7 @@ function jsonUsesRunner(runner: ScriptRunnerMigration, value: unknown, commands:
 }
 
 /** Rewrite known command surfaces, then remove dependencies with no remaining uses. */
-export function migrateScriptRunnerToVpx(
+export function migrateScriptRunnerToLinedx(
   runner: ScriptRunnerMigration,
   rootDir: string,
   packages?: ReadonlyArray<WorkspacePackage>,

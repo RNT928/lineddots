@@ -44,16 +44,16 @@ Type checking (`lined check`); a TypeScript REPL or TypeScript in `-e`/`-p` or `
 ## Command Syntax
 
 ```bash
-linedx [VPX_OPTIONS] [NODE_OPTIONS] <script> [args...]
+linedx [LINEDX_OPTIONS] [NODE_OPTIONS] <script> [args...]
 ```
 
-- `VPX_OPTIONS`: the existing `linedx` options plus `--tsconfig <path>` and `-v/--version`. `-p/--package` and `-c/--shell-mode` select package mode, so combining them with a script is an error. `-s/--silent` is accepted; script mode prints no Lined output either way.
+- `LINEDX_OPTIONS`: the existing `linedx` options plus `--tsconfig <path>` and `-v/--version`. `-p/--package` and `-c/--shell-mode` select package mode, so combining them with a script is an error. `-s/--silent` is accepted; script mode prints no Lined output either way.
 - `NODE_OPTIONS`: tokens starting with `-` between the `linedx` options and the script, forwarded to Node.js verbatim, except two that `linedx` takes out: `--tsconfig` (`linedx --inspect --tsconfig x.json ./a.ts`) and `--watch` (see [Watch Mode](#watch-mode)).
 - `<script>` and `[args...]`: passed to Node.js unchanged. Tokens after the script, including `--`, belong to the script.
 
 `linedx` options are parsed first, so `-p`, `-c`, `-h`, and `-v` keep their `linedx` meaning; Node.js has the long forms, and `lined node --version` prints the Node.js version. `linedx --version` prints the same report as `lined --version`.
 
-When the first positional token starts with `-` and no script follows, `linedx` forwards the arguments to Node.js with the loader: `--eval`, `--print`, `--check ./a.ts`, `-` (stdin), `--inspect` (REPL). The loader does not transform eval or REPL input, and Node.js reads a `--check` file without it, as with tsx. The help text lives in `VPX_HELP` in `crates/lined_global_cli/src/commands/linedx.rs` and the `command_vpx_pnpm*` snapshots.
+When the first positional token starts with `-` and no script follows, `linedx` forwards the arguments to Node.js with the loader: `--eval`, `--print`, `--check ./a.ts`, `-` (stdin), `--inspect` (REPL). The loader does not transform eval or REPL input, and Node.js reads a `--check` file without it, as with tsx. The help text lives in `LINEDX_HELP` in `crates/lined_global_cli/src/commands/linedx.rs` and the `command_linedx_pnpm*` snapshots.
 
 `--watch` among the Node.js options runs oxc-node's watcher instead of Node.js' own watch mode (see [Watch Mode](#watch-mode)). Its options are oxc-node's (`--include`, `--exclude`, `--clear-screen`, `--kill-signal`, `--kill-timeout`, `--rerun-on-enter`, `--poll`), which also accept `tsx watch`'s `--ignore` and `--no-cache` and the Node.js watch mode options `--watch-preserve-output` and `--watch-kill-signal`, and `linedx --watch --help` prints them. They go among the Node.js options, and detection knows which of them take a value (`watchOptionsWithValue` in the shared table), so `linedx --watch --exclude ./gen.ts ./main.ts` runs `main.ts`. `linedx watch` stays package mode, so it still runs the npm package `watch`.
 
@@ -95,7 +95,7 @@ is_script(token):
 an error is "Script is a directory" when cwd/token is a directory, else "Script not found"
 ```
 
-After Node.js options, only a missing explicit path is an error: a bare name may be the value of an option the skip list lacks, and that position never falls back to a package, so a wrong guess only moves the check to Node.js. Both CLIs declare the same lists and run the shared cases in `crates/lined_global_cli/src/commands/vpx_script_cases.json`.
+After Node.js options, only a missing explicit path is an error: a bare name may be the value of an option the skip list lacks, and that position never falls back to a package, so a wrong guess only moves the check to Node.js. Both CLIs declare the same lists and run the shared cases in `crates/lined_global_cli/src/commands/linedx_script_cases.json`.
 
 | Invocation                                 | Mode    | Reason                                                     |
 | ------------------------------------------ | ------- | ---------------------------------------------------------- |
@@ -144,7 +144,7 @@ The in-thread hooks start about twice as fast as a hooks thread, and Node.js 25.
 
 ### CLI/Loader Contract
 
-The contract is the two flags plus the `LINED_SCRIPT_TSCONFIG` environment variable, and `node <dist/script-watch.js> <watcher args>` for `--watch`. The global `lined` may be newer or older than the project's `lined`, so it stays stable: new behavior goes into the loader entries, not into new argv. A contract change gets new entry file names, so a `lined` that does not know them falls back to the global loader, as it does for a project too old to ship them. `vpx_script.rs` points readers here for this.
+The contract is the two flags plus the `LINED_SCRIPT_TSCONFIG` environment variable, and `node <dist/script-watch.js> <watcher args>` for `--watch`. The global `lined` may be newer or older than the project's `lined`, so it stays stable: new behavior goes into the loader entries, not into new argv. A contract change gets new entry file names, so a `lined` that does not know them falls back to the global loader, as it does for a project too old to ship them. `linedx_script.rs` points readers here for this.
 
 The loader is resolved from the project's `lined` first (`JsExecutor::resolve_local_lined_package_dir`), when its `dist/` has both entries (all three for `--watch`), and from the global install second (`JsExecutor::get_scripts_dir()`), following the global CLI's JS-entry delegation. Teams and CI then run the loader and binding pinned in their lockfile. A project `lined` from before the watcher keeps running `linedx <script>` itself and takes the watcher and its loader from the global install.
 
@@ -177,7 +177,7 @@ The loader is resolved from the project's `lined` first (`JsExecutor::resolve_lo
 - Global packages and `PATH` are never searched. A binary that is not installed is an error with a hint (add it to `devDependencies`, or run `lined dlx`), never a download. An installed binary without an executable bit is an error with a hint to reinstall.
 - In both CLIs, an explicit path to a non-executable file, or to a directory without a `package.json`, is an error (`check_explicit_program`, `checkExplicitProgram`) instead of a `lined dlx` failure.
 - `--help` prints the local bin's own help; `--version` prints `lined v<version>`.
-- Both CLIs run the shared case table `vpx_script_cases.json`: detection `cases`, `packageSpecs`, and `explicitPrograms`. A unit test checks that their extension, value-taking-option, and no-entry-option lists are identical.
+- Both CLIs run the shared case table `linedx_script_cases.json`: detection `cases`, `packageSpecs`, and `explicitPrograms`. A unit test checks that their extension, value-taking-option, and no-entry-option lists are identical.
 
 For a script, the local bin and the global shim resolve the same loader and Node.js; the difference is the local bin's own Node.js startup before it execs the script, about 23–30 ms against the global shim's 5–10 ms ([Performance](#performance)).
 
@@ -311,8 +311,8 @@ Other errors, including transform errors, come from Node.js and oxc-node unchang
 
 ## Testing
 
-- Unit tests in `vpx_script.rs`, `linedx.rs`, and `packages/cli/src/__tests__/linedx-script.spec.ts` run the shared case table, check that the Rust and TypeScript lists match, and cover the local bin's package-mode decision and which binaries it execs without `/bin/sh` (`canExecDirectly`), the loader fallback to the global install and its real path, the Node.js range (equal to `engines.node`), the sync-hooks cutoff, and the helper mapping. `patch-oxc-node.spec.ts`, `sync-remote-deps.spec.ts`, and `toolchain.spec.ts` cover the vendoring.
-- Snapshot fixtures under `crates/lined_cli_snapshots/tests/cli_snapshots/fixtures/` run in both flavors, except one local-only case for a binary that is not installed, and the global shim and the local bin record identical snapshots. `command_vpx_script` pins Node.js 22.18.0 (the `module.register()` path) and covers syntax, resolution and `--tsconfig`, arguments and Node.js options, errors, module formats with `fork()`, `Worker`, and `--test`, TypeScript dependencies, tsconfig-driven transforms and JSX, shebangs, `--watch` (an import edit, a tsconfig edit, a created file, both `--tsconfig` positions with an env file naming another config, the tsconfig edit on 24.12.0 for the `registerHooks()` path, its help and errors, and Ctrl+C to the process group, acked once), a bare `--experimental-config-file` on 26.12.0 and a separate `.json` config path on 22.18.0 (a script argument named `--watch`, then `--tsconfig` and the watcher after the flag or its path), IPC, and signals sent to the PID of `linedx` (Unix), file names with `#` and `%`, and package mode. `command_vpx_script_node22` (22.23.2), `_node24` (24.12.0), and `_node26` (26.5.0) cover the `registerHooks()` path, including CommonJS output that requires runtime helpers the project cannot resolve; `_old_node` (20.18.0) covers the version error. `shim_system_first_fallback` checks that script mode follows `lined node` in system-first mode. Windows runs every case except watch mode, shebangs, IPC, and signals, which a `.cmd` shim cannot carry, and runs its own installed-binary case with a `.cmd` binary.
+- Unit tests in `linedx_script.rs`, `linedx.rs`, and `packages/cli/src/__tests__/linedx-script.spec.ts` run the shared case table, check that the Rust and TypeScript lists match, and cover the local bin's package-mode decision and which binaries it execs without `/bin/sh` (`canExecDirectly`), the loader fallback to the global install and its real path, the Node.js range (equal to `engines.node`), the sync-hooks cutoff, and the helper mapping. `patch-oxc-node.spec.ts`, `sync-remote-deps.spec.ts`, and `toolchain.spec.ts` cover the vendoring.
+- Snapshot fixtures under `crates/lined_cli_snapshots/tests/cli_snapshots/fixtures/` run in both flavors, except one local-only case for a binary that is not installed, and the global shim and the local bin record identical snapshots. `command_linedx_script` pins Node.js 22.18.0 (the `module.register()` path) and covers syntax, resolution and `--tsconfig`, arguments and Node.js options, errors, module formats with `fork()`, `Worker`, and `--test`, TypeScript dependencies, tsconfig-driven transforms and JSX, shebangs, `--watch` (an import edit, a tsconfig edit, a created file, both `--tsconfig` positions with an env file naming another config, the tsconfig edit on 24.12.0 for the `registerHooks()` path, its help and errors, and Ctrl+C to the process group, acked once), a bare `--experimental-config-file` on 26.12.0 and a separate `.json` config path on 22.18.0 (a script argument named `--watch`, then `--tsconfig` and the watcher after the flag or its path), IPC, and signals sent to the PID of `linedx` (Unix), file names with `#` and `%`, and package mode. `command_linedx_script_node22` (22.23.2), `_node24` (24.12.0), and `_node26` (26.5.0) cover the `registerHooks()` path, including CommonJS output that requires runtime helpers the project cannot resolve; `_old_node` (20.18.0) covers the version error. `shim_system_first_fallback` checks that script mode follows `lined node` in system-first mode. Windows runs every case except watch mode, shebangs, IPC, and signals, which a `.cmd` shim cannot carry, and runs its own installed-binary case with a `.cmd` binary.
 
 ## Performance
 
@@ -366,7 +366,7 @@ Package mode through the global `linedx` is unchanged. What changes:
 
 ## Open Items
 
-- Windows Ctrl+C through the `lined.exe` spawn-and-wait path: `lined.exe` handles Ctrl+C and Ctrl+Break while it waits for the child (`lined_command::ConsoleCtrlGuard` in `spawn_tool`, `run_command`, and `execute_with_terminal_guard`, as the `linedx.exe` trampoline and `TerminalStateGuard` on Unix do), so the global `linedx` and `lined run` exit after the script's own cleanup. `lined_run_vpx_script_ctrl_c_cleanup` checks that the global linedx and `lined run` exit after a 300 ms `SIGINT` cleanup, with the script's code. It runs the script as a `lined run` task because the snapshot runner starts steps with Ctrl+C ignored, which only vite-task clears.
+- Windows Ctrl+C through the `lined.exe` spawn-and-wait path: `lined.exe` handles Ctrl+C and Ctrl+Break while it waits for the child (`lined_command::ConsoleCtrlGuard` in `spawn_tool`, `run_command`, and `execute_with_terminal_guard`, as the `linedx.exe` trampoline and `TerminalStateGuard` on Unix do), so the global `linedx` and `lined run` exit after the script's own cleanup. `lined_run_linedx_script_ctrl_c_cleanup` checks that the global linedx and `lined run` exit after a 300 ms `SIGINT` cleanup, with the script's code. It runs the script as a `lined run` task because the snapshot runner starts steps with Ctrl+C ignored, which only vite-task clears.
 
 ## Future Enhancements
 

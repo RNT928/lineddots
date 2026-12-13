@@ -164,8 +164,8 @@ const napiArgs = process.argv.slice(2).filter((arg) => !customFlags.has(arg));
 if (!skipTs) {
   buildWithTsdown();
   generateLicenseFile({
-    title: 'Vite-Plus CLI license',
-    packageName: 'Vite-Plus',
+    title: 'Lined CLI license',
+    packageName: 'Lined',
     outputPath: join(projectDir, 'LICENSE'),
     coreLicensePath: join(projectDir, '..', '..', 'LICENSE'),
     bundledPaths: [join(projectDir, 'dist')],

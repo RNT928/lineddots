@@ -9,7 +9,7 @@ use vt_path::AbsolutePath;
 /// Main entry point for linedr execution.
 ///
 /// Called from shim dispatch when `argv[0]` is `linedr`.
-pub async fn execute_vpr(args: &[String], cwd: &AbsolutePath) -> i32 {
+pub async fn execute_linedr(args: &[String], cwd: &AbsolutePath) -> i32 {
     // `linedr -C <dir> <task>` mirrors `lined -C <dir> run <task>`: consume the
     // global flag before treating the rest as run arguments. There is no
     // clap parse on this path, so a missing value is reported here.

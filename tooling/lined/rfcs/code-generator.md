@@ -1007,7 +1007,7 @@ Lined acts as an intelligent wrapper that:
    └─ Migrate to oxfmt (generates .oxfmtrc.json, rewrites scripts,
       rewrites lint-staged)
 
-   AUTO-MIGRATE TO VITE-PLUS:
+   AUTO-MIGRATE TO LINED:
    ├─ Detect standalone vite/vitest/oxlint/oxfmt
    ├─ Prompt to upgrade to lined unified toolchain
    └─ If yes, apply migration with ast-grep:

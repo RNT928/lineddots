@@ -15,7 +15,7 @@ import { WATCH_OPTIONS_WITH_VALUE } from '../../linedx-script.ts';
 import type { ScriptRunnerCommandRewrite, ScriptRunnerMigration } from '../migrator.ts';
 import {
   detectScriptRunnerProject,
-  migrateScriptRunnerToVpx,
+  migrateScriptRunnerToLinedx,
   rewriteScriptRunnerCommand,
 } from '../migrator.ts';
 import type { MigrationReport } from '../report.ts';
@@ -186,12 +186,12 @@ export function detectOxnodeProject(
   return detectScriptRunnerProject(OXNODE_RUNNER, rootDir, packages);
 }
 
-export function migrateOxnodeToVpx(
+export function migrateOxnodeToLinedx(
   rootDir: string,
   packages?: ReadonlyArray<WorkspacePackage>,
   report?: MigrationReport,
 ) {
-  const result = migrateScriptRunnerToVpx(OXNODE_RUNNER, rootDir, packages, report);
+  const result = migrateScriptRunnerToLinedx(OXNODE_RUNNER, rootDir, packages, report);
   if (report && result.scriptsChanged) {
     report.oxnodeMigrated = true;
   }

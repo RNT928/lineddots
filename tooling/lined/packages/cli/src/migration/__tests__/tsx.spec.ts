@@ -17,7 +17,7 @@ vi.mock('@lined/prompts', () => ({
   },
 }));
 
-import { detectTsxProject, migrateTsxToVpx, rewriteTsxCommand } from '../migrator/tsx.ts';
+import { detectTsxProject, migrateTsxToLinedx, rewriteTsxCommand } from '../migrator/tsx.ts';
 import { createMigrationReport } from '../report.ts';
 
 describe('rewriteTsxCommand', () => {
@@ -502,7 +502,7 @@ describe('rewriteTsxCommand', () => {
   });
 });
 
-describe('migrateTsxToVpx', () => {
+describe('migrateTsxToLinedx', () => {
   let root: string;
 
   const write = (file: string, content: string | JsonObject) => {
@@ -558,7 +558,7 @@ describe('migrateTsxToVpx', () => {
     const report = createMigrationReport();
 
     expect(detectTsxProject(root)).toBe(true);
-    expect(migrateTsxToVpx(root, undefined, report)).toEqual({
+    expect(migrateTsxToLinedx(root, undefined, report)).toEqual({
       changed: true,
       dependencyRemoved: true,
     });
@@ -577,7 +577,7 @@ describe('migrateTsxToVpx', () => {
 
     // A second run has nothing left to do.
     expect(detectTsxProject(root)).toBe(false);
-    expect(migrateTsxToVpx(root, undefined, createMigrationReport())).toEqual({
+    expect(migrateTsxToLinedx(root, undefined, createMigrationReport())).toEqual({
       changed: false,
       dependencyRemoved: false,
     });
@@ -597,7 +597,7 @@ describe('migrateTsxToVpx', () => {
     const report = createMigrationReport();
 
     expect(detectTsxProject(root)).toBe(true);
-    expect(migrateTsxToVpx(root, undefined, report)).toEqual({
+    expect(migrateTsxToLinedx(root, undefined, report)).toEqual({
       changed: true,
       dependencyRemoved: true,
     });
@@ -612,7 +612,7 @@ describe('migrateTsxToVpx', () => {
     expect(readJson('package.json').devDependencies).toEqual({});
     expect(report.warnings).toEqual([]);
     expect(detectTsxProject(root)).toBe(false);
-    expect(migrateTsxToVpx(root)).toEqual({ changed: false, dependencyRemoved: false });
+    expect(migrateTsxToLinedx(root)).toEqual({ changed: false, dependencyRemoved: false });
   });
 
   it('retains tsx for tool configuration that still needs a manual preload edit', () => {
@@ -623,7 +623,7 @@ describe('migrateTsxToVpx', () => {
     });
     const report = createMigrationReport();
 
-    expect(migrateTsxToVpx(root, undefined, report)).toEqual({
+    expect(migrateTsxToLinedx(root, undefined, report)).toEqual({
       changed: true,
       dependencyRemoved: false,
     });
@@ -658,7 +658,7 @@ describe('migrateTsxToVpx', () => {
     });
     const report = createMigrationReport();
 
-    expect(migrateTsxToVpx(root, undefined, report)).toEqual({
+    expect(migrateTsxToLinedx(root, undefined, report)).toEqual({
       changed: false,
       dependencyRemoved: false,
     });
@@ -679,7 +679,7 @@ describe('migrateTsxToVpx', () => {
         devDependencies: { tsx: '^4.23.15' },
       });
 
-      expect(migrateTsxToVpx(root).dependencyRemoved).toBe(false);
+      expect(migrateTsxToLinedx(root).dependencyRemoved).toBe(false);
       expect(readJson('package.json')).toHaveProperty(['scripts', 'build'], build);
     },
   );
@@ -698,7 +698,7 @@ describe('migrateTsxToVpx', () => {
       });
       const report = createMigrationReport();
 
-      expect(migrateTsxToVpx(root, undefined, report).dependencyRemoved).toBe(true);
+      expect(migrateTsxToLinedx(root, undefined, report).dependencyRemoved).toBe(true);
       expect(readJson('package.json').scripts).toEqual({
         build: `NODE_OPTIONS=--import=lined/register ${launcher}`,
         generate: 'npm run nested && node scripts/seed.ts',
@@ -719,7 +719,7 @@ describe('migrateTsxToVpx', () => {
         devDependencies: { tsx: '^4.23.15' },
       });
 
-      expect(migrateTsxToVpx(root).dependencyRemoved).toBe(false);
+      expect(migrateTsxToLinedx(root).dependencyRemoved).toBe(false);
       expect(readJson('package.json')).toHaveProperty(['scripts', 'build'], build);
     },
   );
@@ -741,7 +741,7 @@ describe('migrateTsxToVpx', () => {
     });
     const report = createMigrationReport();
 
-    expect(migrateTsxToVpx(root, undefined, report).dependencyRemoved).toBe(false);
+    expect(migrateTsxToLinedx(root, undefined, report).dependencyRemoved).toBe(false);
     expect(readJson('package.json')).toHaveProperty(['scripts', 'build'], build);
     expect(report.warnings).toContainEqual(
       expect.stringContaining('child command that lined migrate cannot check'),
@@ -760,7 +760,7 @@ describe('migrateTsxToVpx', () => {
         devDependencies: { tsx: '^4.23.15' },
       });
 
-      expect(migrateTsxToVpx(root).dependencyRemoved).toBe(false);
+      expect(migrateTsxToLinedx(root).dependencyRemoved).toBe(false);
       expect(readJson('package.json').scripts).toEqual({ build, generate });
     },
   );
@@ -786,7 +786,7 @@ describe('migrateTsxToVpx', () => {
     });
     const report = createMigrationReport();
 
-    expect(migrateTsxToVpx(root, undefined, report)).toEqual({
+    expect(migrateTsxToLinedx(root, undefined, report)).toEqual({
       changed: false,
       dependencyRemoved: false,
     });
@@ -801,7 +801,7 @@ describe('migrateTsxToVpx', () => {
       devDependencies: { tsx: '^4.23.15' },
     });
 
-    expect(migrateTsxToVpx(root).dependencyRemoved).toBe(true);
+    expect(migrateTsxToLinedx(root).dependencyRemoved).toBe(true);
     expect(readJson('package.json')).toHaveProperty(
       ['scripts', 'build'],
       'NODE_OPTIONS=--import=lined/register env MODE=test node scripts/seed.ts',
@@ -823,7 +823,7 @@ describe('migrateTsxToVpx', () => {
     });
     write('packages/a/bad.cts', "import fs from 'node:fs'; console.log(typeof fs.readFileSync);\n");
 
-    expect(migrateTsxToVpx(root, [{ name: 'a', path: 'packages/a' }]).dependencyRemoved).toBe(
+    expect(migrateTsxToLinedx(root, [{ name: 'a', path: 'packages/a' }]).dependencyRemoved).toBe(
       false,
     );
     expect(readJson('package.json')).toHaveProperty(
@@ -1064,7 +1064,7 @@ describe('migrateTsxToVpx', () => {
     }
     const report = createMigrationReport();
 
-    expect(migrateTsxToVpx(root, undefined, report).dependencyRemoved).toBe(false);
+    expect(migrateTsxToLinedx(root, undefined, report).dependencyRemoved).toBe(false);
     expect(readJson('package.json')).toHaveProperty(
       ['scripts', 'dev'],
       'linedx --watch src/server.ts',
@@ -1120,7 +1120,7 @@ describe('migrateTsxToVpx', () => {
     );
     const report = createMigrationReport();
 
-    expect(migrateTsxToVpx(root, undefined, report).dependencyRemoved).toBe(false);
+    expect(migrateTsxToLinedx(root, undefined, report).dependencyRemoved).toBe(false);
     expect(readJson('package.json')).toHaveProperty(['scripts', 'start'], 'linedx src/server.ts');
     expect(readJson('package.json').devDependencies).toEqual({ tsx: '^4.20.0' });
     expect(report.warnings).toEqual([
@@ -1138,7 +1138,7 @@ describe('migrateTsxToVpx', () => {
       const report = createMigrationReport();
 
       expect(detectTsxProject(root)).toBe(false);
-      expect(migrateTsxToVpx(root, undefined, report).changed).toBe(false);
+      expect(migrateTsxToLinedx(root, undefined, report).changed).toBe(false);
       expect(readJson('package.json')).toHaveProperty(['scripts', 'start'], 'tsx src/server.ts');
       expect(report.warnings).toEqual([expect.stringContaining('Kept tsx in package.json')]);
     },
@@ -1154,7 +1154,7 @@ describe('migrateTsxToVpx', () => {
     write('packages/a/examples/demo/package.json', { private: true });
     const report = createMigrationReport();
 
-    migrateTsxToVpx(root, [{ name: 'a', path: 'packages/a' }], report);
+    migrateTsxToLinedx(root, [{ name: 'a', path: 'packages/a' }], report);
 
     expect(readJson('packages/a/package.json')).toEqual({
       scripts: { gen: 'linedx gen.ts' },
@@ -1177,7 +1177,7 @@ describe('migrateTsxToVpx', () => {
     });
     const report = createMigrationReport();
 
-    expect(migrateTsxToVpx(root, undefined, report).dependencyRemoved).toBe(false);
+    expect(migrateTsxToLinedx(root, undefined, report).dependencyRemoved).toBe(false);
     expect(readJson('package.json')).toHaveProperty(
       ['scripts', 'dev'],
       'linedx --watch src/server.ts',
@@ -1196,7 +1196,7 @@ describe('migrateTsxToVpx', () => {
     write('scripts/release.ts', '#!/usr/bin/env tsx\nexport {};\n');
 
     expect(detectTsxProject(root)).toBe(true);
-    expect(migrateTsxToVpx(root)).toEqual({ changed: true, dependencyRemoved: true });
+    expect(migrateTsxToLinedx(root)).toEqual({ changed: true, dependencyRemoved: true });
     expect(read('scripts/release.ts')).toBe('#!/usr/bin/env linedx\nexport {};\n');
     expect(detectTsxProject(root)).toBe(false);
   });
@@ -1206,7 +1206,7 @@ describe('migrateTsxToVpx', () => {
     write('.lintstagedrc.json', { '*.ts': 'tsx scripts/check.ts' });
 
     expect(detectTsxProject(root)).toBe(true);
-    migrateTsxToVpx(root);
+    migrateTsxToLinedx(root);
     expect(readJson('.lintstagedrc.json')).toEqual({ '*.ts': 'linedx scripts/check.ts' });
     expect(detectTsxProject(root)).toBe(false);
   });
@@ -1216,7 +1216,7 @@ describe('migrateTsxToVpx', () => {
     write('.lintstagedrc.json', 'null');
 
     expect(detectTsxProject(root)).toBe(true);
-    migrateTsxToVpx(root);
+    migrateTsxToLinedx(root);
     expect(readJson('package.json')).toHaveProperty('scripts.build', 'linedx scripts/check.ts');
     expect(read('.lintstagedrc.json')).toBe('null');
   });
@@ -1227,7 +1227,7 @@ describe('migrateTsxToVpx', () => {
     write('scripts/b.ts', '#!/usr/bin/env -S tsx -e x\nexport {};\n');
     const report = createMigrationReport();
 
-    migrateTsxToVpx(root, undefined, report);
+    migrateTsxToLinedx(root, undefined, report);
 
     expect(read('scripts/a.ts')).toBe('#!/usr/bin/env -S linedx --tsconfig cli.json\nexport {};\n');
     expect(read('scripts/b.ts')).toBe('#!/usr/bin/env -S tsx -e x\nexport {};\n');
@@ -1245,7 +1245,7 @@ describe('migrateTsxToVpx', () => {
       write('scripts/release.ts', source);
       const report = createMigrationReport();
 
-      expect(migrateTsxToVpx(root, undefined, report)).toEqual({
+      expect(migrateTsxToLinedx(root, undefined, report)).toEqual({
         changed: false,
         dependencyRemoved: false,
       });
@@ -1269,7 +1269,7 @@ describe('migrateTsxToVpx', () => {
     const report = createMigrationReport();
 
     expect(detectTsxProject(root)).toBe(false);
-    migrateTsxToVpx(root, undefined, report);
+    migrateTsxToLinedx(root, undefined, report);
 
     expect(readJson('package.json')).toHaveProperty(['scripts', 'build'], 'tsx scripts/build.ts');
     expect(read('scripts/release.ts')).toMatch(/^#!\/usr\/bin\/env tsx\n/);
@@ -1293,7 +1293,7 @@ describe('migrateTsxToVpx', () => {
     ];
     const report = createMigrationReport();
 
-    migrateTsxToVpx(root, packages, report);
+    migrateTsxToLinedx(root, packages, report);
 
     expect(readJson('packages/a/package.json')).toHaveProperty(['scripts', 'gen'], 'linedx gen.ts');
     expect(readJson('packages/b/package.json')).toHaveProperty(
@@ -1399,7 +1399,7 @@ describe('migrateTsxToVpx', () => {
     write(file, content);
     const report = createMigrationReport();
 
-    expect(migrateTsxToVpx(root, undefined, report).dependencyRemoved).toBe(true);
+    expect(migrateTsxToLinedx(root, undefined, report).dependencyRemoved).toBe(true);
     expect(readJson('package.json').devDependencies).toEqual({});
     expect(report.warnings).toEqual([]);
   });
@@ -1426,7 +1426,7 @@ describe('migrateTsxToVpx', () => {
     const report = createMigrationReport();
 
     expect(detectTsxProject(root)).toBe(true);
-    expect(migrateTsxToVpx(root, undefined, report)).toEqual({
+    expect(migrateTsxToLinedx(root, undefined, report)).toEqual({
       changed: true,
       dependencyRemoved: true,
     });

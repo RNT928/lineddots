@@ -1,6 +1,6 @@
 /**
  * Script detection for the project-local `linedx` bin. Mirrors the global CLI in
- * `crates/lined_global_cli/src/commands/vpx_script.rs`; keep the two in sync.
+ * `crates/lined_global_cli/src/commands/linedx_script.rs`; keep the two in sync.
  */
 
 import type { Stats } from 'node:fs';
@@ -146,7 +146,7 @@ function takesNextArg(name: string, next: string): boolean {
   return NODE_OPTIONS_WITH_VALUE.has(name) || WATCH_OPTIONS_WITH_VALUE.has(name);
 }
 
-export interface VpxFlags {
+export interface LinedxFlags {
   packages: Array<string>;
   shellMode: boolean;
   silent: boolean;
@@ -156,8 +156,8 @@ export interface VpxFlags {
 }
 
 /** npx-style: flags come before the first positional or unknown flag. */
-export function parseVpxArgs(args: Array<string>) {
-  const flags: VpxFlags = {
+export function parseLinedxArgs(args: Array<string>) {
+  const flags: LinedxFlags = {
     packages: [],
     shellMode: false,
     silent: false,
@@ -310,7 +310,7 @@ function isScript(token: string, cwd: string): boolean {
   if (!stats) {
     throw new ScriptError(`Script not found: ${token}`);
   }
-  return stats.isFile() && hasVpxShebang(file);
+  return stats.isFile() && hasLinedxShebang(file);
 }
 
 function isExplicitPath(token: string): boolean {
@@ -342,7 +342,7 @@ function readHead(file: string, length: number): Buffer {
   }
 }
 
-function hasVpxShebang(file: string): boolean {
+function hasLinedxShebang(file: string): boolean {
   const text = readHead(file, 256).toString('utf8');
   if (!text.startsWith('#!')) {
     return false;
@@ -484,7 +484,7 @@ export type PackageInvocation =
  * not searched, so a binary that is not installed is an error rather than a download.
  */
 export function packageInvocation(
-  flags: VpxFlags,
+  flags: LinedxFlags,
   [spec, ...rest]: [string, ...Array<string>],
   cwd: string,
 ): PackageInvocation {

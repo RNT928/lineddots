@@ -58,14 +58,14 @@ impl CommandHandler for linedCommandHandler {
         }
 
         // "linedr <args>" is shorthand for "lined run <args>", so prepend "run" for parsing.
-        let is_vpr = program == "linedr";
+        let is_linedr = program == "linedr";
 
         // A leading global `-C <dir>` keeps running in a child lined, which applies the
         // directory, runtime, and toolchain like a direct invocation. A built-in subcommand
         // only adds its cache config, so its tracked envs and inputs apply (#3503).
         if command.args.first().is_some_and(|arg| arg.starts_with("-C")) {
             // `linedr` always means `lined run`, which has no built-in cache config to attach.
-            if is_vpr {
+            if is_linedr {
                 return Ok(HandledCommand::Verbatim);
             }
             let parsed = split_leading_chdir(&command.args).and_then(|(dir, rest)| {
@@ -88,7 +88,7 @@ impl CommandHandler for linedCommandHandler {
         }
         let cli_args = match CLIArgs::try_parse_from(
             iter::once("lined")
-                .chain(is_vpr.then_some("run"))
+                .chain(is_linedr.then_some("run"))
                 .chain(command.args.iter().map(Str::as_str)),
         ) {
             Ok(args) => args,

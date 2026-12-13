@@ -8,17 +8,17 @@
 //! 4. Remote download via `lined dlx`
 //!
 //! A script file (`linedx ./seed.ts`) or leading Node.js options run Node.js with
-//! the script loader instead; see [`super::vpx_script`].
+//! the script loader instead; see [`super::linedx_script`].
 
 use lined_shared::{PrependOptions, ToolPathEnv, exit_code_from_status, output};
 use vt_path::{AbsolutePath, AbsolutePathBuf};
 
-use super::vpx_script;
+use super::linedx_script;
 use crate::{commands::env::config, shim::dispatch};
 
 /// Parsed linedx flags.
 #[derive(Debug, Default)]
-pub struct VpxFlags {
+pub struct LinedxFlags {
     /// Packages to install (from --package/-p)
     pub packages: Vec<String>,
     /// Execute within a shell environment (-c/--shell-mode)
@@ -34,7 +34,7 @@ pub struct VpxFlags {
 }
 
 /// Help text for linedx.
-const VPX_HELP: &str = "\
+const LINEDX_HELP: &str = "\
 Execute a command from a local or remote npm package, or run a script file
 
 Usage: linedx [OPTIONS] <pkg[@version]> [args...]
@@ -74,12 +74,12 @@ struct GlobalBinary {
 /// Main entry point for linedx execution.
 ///
 /// Called from shim dispatch when `argv[0]` is `linedx`.
-pub async fn execute_vpx(args: &[String], cwd: &AbsolutePath) -> i32 {
-    let (flags, positional) = parse_vpx_args(args);
+pub async fn execute_linedx(args: &[String], cwd: &AbsolutePath) -> i32 {
+    let (flags, positional) = parse_linedx_args(args);
 
     // Show help
     if flags.help {
-        lined_shared::output::print_stdout_line(format_args!("{VPX_HELP}"));
+        lined_shared::output::print_stdout_line(format_args!("{LINEDX_HELP}"));
         return 0;
     }
 
@@ -113,14 +113,14 @@ pub async fn execute_vpx(args: &[String], cwd: &AbsolutePath) -> i32 {
     // Script mode is decided before package-spec parsing: script paths can contain `@`.
     let package_flags = !flags.packages.is_empty() || flags.shell_mode;
     if !package_flags || !cmd_spec.starts_with('-') {
-        match vpx_script::detect(&positional, cwd) {
+        match linedx_script::detect(&positional, cwd) {
             Ok(Some(_)) if package_flags => {
                 let flag = if flags.shell_mode { "--shell-mode" } else { "--package" };
                 output::error(&format!("linedx: {flag} cannot be used when running a script"));
                 return 1;
             }
             Ok(Some(invocation)) => {
-                return vpx_script::execute(invocation, flags.tsconfig, cwd).await;
+                return linedx_script::execute(invocation, flags.tsconfig, cwd).await;
             }
             // A missing script never falls through to `dlx`, `--package` or not. With
             // `--shell-mode` the token is a shell command, not a path.
@@ -142,7 +142,7 @@ pub async fn execute_vpx(args: &[String], cwd: &AbsolutePath) -> i32 {
     // If no version spec and no --package flag, try local → global → PATH lookup
     if !has_version_spec(cmd_spec) && !package_flags {
         // An explicit path runs as a program; fail clearly here rather than in `dlx`.
-        if let Err(error) = vpx_script::check_explicit_program(cmd_spec, cwd) {
+        if let Err(error) = linedx_script::check_explicit_program(cmd_spec, cwd) {
             output::error(&format!("linedx: {}", error.error));
             if let Some(note) = &error.note {
                 output::note(note);
@@ -440,8 +440,8 @@ fn extract_command_name(spec: &str) -> String {
 ///
 /// All flags must come before the first positional argument (npx-style).
 /// Returns the parsed flags and remaining positional arguments.
-pub fn parse_vpx_args(args: &[String]) -> (VpxFlags, Vec<String>) {
-    let mut flags = VpxFlags::default();
+pub fn parse_linedx_args(args: &[String]) -> (LinedxFlags, Vec<String>) {
+    let mut flags = LinedxFlags::default();
     let mut positional = Vec::new();
     let mut i = 0;
 
@@ -511,12 +511,12 @@ mod tests {
 
     use super::*;
 
-    /// `packageSpecs` in `vpx_script_cases.json`, which
+    /// `packageSpecs` in `linedx_script_cases.json`, which
     /// `packages/cli/src/__tests__/linedx-script.spec.ts` checks against the project-local
     /// bin's port of these two functions.
     #[test]
     fn shared_package_specs() {
-        let table = super::vpx_script::shared_table();
+        let table = super::linedx_script::shared_table();
         let specs = table["packageSpecs"].as_array().unwrap();
         assert!(!specs.is_empty());
         for case in specs {
@@ -595,13 +595,13 @@ mod tests {
     }
 
     // =========================================================================
-    // parse_vpx_args tests
+    // parse_linedx_args tests
     // =========================================================================
 
     #[test]
-    fn test_parse_vpx_args_simple_command() {
+    fn test_parse_linedx_args_simple_command() {
         let args: Vec<String> = vec!["eslint".into(), ".".into()];
-        let (flags, positional) = parse_vpx_args(&args);
+        let (flags, positional) = parse_linedx_args(&args);
         assert!(flags.packages.is_empty());
         assert!(!flags.shell_mode);
         assert!(!flags.silent);
@@ -610,33 +610,33 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_vpx_args_with_package_flag() {
+    fn test_parse_linedx_args_with_package_flag() {
         let args: Vec<String> =
             vec!["-p".into(), "cowsay".into(), "-c".into(), "echo hi | cowsay".into()];
-        let (flags, positional) = parse_vpx_args(&args);
+        let (flags, positional) = parse_linedx_args(&args);
         assert_eq!(flags.packages, vec!["cowsay"]);
         assert!(flags.shell_mode);
         assert_eq!(positional, vec!["echo hi | cowsay"]);
     }
 
     #[test]
-    fn test_parse_vpx_args_with_long_package_flag() {
+    fn test_parse_linedx_args_with_long_package_flag() {
         let args: Vec<String> = vec!["--package".into(), "yo".into(), "yo".into(), "webapp".into()];
-        let (flags, positional) = parse_vpx_args(&args);
+        let (flags, positional) = parse_linedx_args(&args);
         assert_eq!(flags.packages, vec!["yo"]);
         assert_eq!(positional, vec!["yo", "webapp"]);
     }
 
     #[test]
-    fn test_parse_vpx_args_with_package_equals() {
+    fn test_parse_linedx_args_with_package_equals() {
         let args: Vec<String> = vec!["--package=cowsay".into(), "cowsay".into(), "hello".into()];
-        let (flags, positional) = parse_vpx_args(&args);
+        let (flags, positional) = parse_linedx_args(&args);
         assert_eq!(flags.packages, vec!["cowsay"]);
         assert_eq!(positional, vec!["cowsay", "hello"]);
     }
 
     #[test]
-    fn test_parse_vpx_args_multiple_packages() {
+    fn test_parse_linedx_args_multiple_packages() {
         let args: Vec<String> = vec![
             "-p".into(),
             "cowsay".into(),
@@ -645,60 +645,60 @@ mod tests {
             "-c".into(),
             "echo hi | cowsay | lolcatjs".into(),
         ];
-        let (flags, positional) = parse_vpx_args(&args);
+        let (flags, positional) = parse_linedx_args(&args);
         assert_eq!(flags.packages, vec!["cowsay", "lolcatjs"]);
         assert!(flags.shell_mode);
         assert_eq!(positional, vec!["echo hi | cowsay | lolcatjs"]);
     }
 
     #[test]
-    fn test_parse_vpx_args_silent() {
+    fn test_parse_linedx_args_silent() {
         let args: Vec<String> = vec!["-s".into(), "create-vue".into(), "my-app".into()];
-        let (flags, positional) = parse_vpx_args(&args);
+        let (flags, positional) = parse_linedx_args(&args);
         assert!(flags.silent);
         assert_eq!(positional, vec!["create-vue", "my-app"]);
     }
 
     #[test]
-    fn test_parse_vpx_args_help() {
+    fn test_parse_linedx_args_help() {
         let args: Vec<String> = vec!["--help".into()];
-        let (flags, positional) = parse_vpx_args(&args);
+        let (flags, positional) = parse_linedx_args(&args);
         assert!(flags.help);
         assert!(positional.is_empty());
     }
 
     #[test]
-    fn test_parse_vpx_args_version() {
+    fn test_parse_linedx_args_version() {
         for flag in ["-v", "--version"] {
             let args: Vec<String> = vec![flag.into()];
-            let (flags, positional) = parse_vpx_args(&args);
+            let (flags, positional) = parse_linedx_args(&args);
             assert!(flags.version, "{flag}");
             assert!(positional.is_empty());
         }
         // After the script, `--version` belongs to the script.
         let args: Vec<String> = vec!["./a.ts".into(), "--version".into()];
-        let (flags, positional) = parse_vpx_args(&args);
+        let (flags, positional) = parse_linedx_args(&args);
         assert!(!flags.version);
         assert_eq!(positional, args);
     }
 
     #[test]
-    fn test_parse_vpx_args_tsconfig() {
+    fn test_parse_linedx_args_tsconfig() {
         let args: Vec<String> =
             vec!["--tsconfig".into(), "a.json".into(), "--tsconfig=b.json".into(), "./a.ts".into()];
-        let (flags, positional) = parse_vpx_args(&args);
+        let (flags, positional) = parse_linedx_args(&args);
         assert_eq!(flags.tsconfig.as_deref(), Some("b.json"));
         assert_eq!(positional, vec!["./a.ts".to_string()]);
 
-        let (flags, positional) = parse_vpx_args(&["--tsconfig".to_string()]);
+        let (flags, positional) = parse_linedx_args(&["--tsconfig".to_string()]);
         assert_eq!(flags.tsconfig, None);
         assert_eq!(positional, vec!["--tsconfig".to_string()]);
     }
 
     #[test]
-    fn test_parse_vpx_args_no_args() {
+    fn test_parse_linedx_args_no_args() {
         let args: Vec<String> = vec![];
-        let (flags, positional) = parse_vpx_args(&args);
+        let (flags, positional) = parse_linedx_args(&args);
         assert!(flags.packages.is_empty());
         assert!(!flags.shell_mode);
         assert!(!flags.silent);
@@ -707,9 +707,9 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_vpx_args_unknown_flag_becomes_positional() {
+    fn test_parse_linedx_args_unknown_flag_becomes_positional() {
         let args: Vec<String> = vec!["--inspect".into()];
-        let (flags, positional) = parse_vpx_args(&args);
+        let (flags, positional) = parse_linedx_args(&args);
         assert!(!flags.help);
         assert_eq!(positional, vec!["--inspect"]);
     }

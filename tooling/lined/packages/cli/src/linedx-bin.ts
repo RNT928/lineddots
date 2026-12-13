@@ -30,7 +30,7 @@ import {
   isFile,
   nodeModulesBinPaths,
   packageInvocation,
-  parseVpxArgs,
+  parseLinedxArgs,
   ScriptError,
 } from './linedx-script.ts';
 
@@ -232,7 +232,7 @@ function fail(message: string, note?: string): never {
 
 const args = process.argv.slice(2);
 const cwd = process.cwd();
-const { flags, positional } = parseVpxArgs(args);
+const { flags, positional } = parseLinedxArgs(args);
 
 if (flags.help) {
   process.stdout.write(LOCAL_HELP);

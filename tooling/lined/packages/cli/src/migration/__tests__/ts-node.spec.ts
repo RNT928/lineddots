@@ -18,7 +18,7 @@ vi.mock('@lined/prompts', () => ({
 
 import {
   detectTsNodeProject,
-  migrateTsNodeToVpx,
+  migrateTsNodeToLinedx,
   rewriteTsNodeCommand,
 } from '../migrator/ts-node.ts';
 import { createMigrationReport } from '../report.ts';
@@ -46,7 +46,7 @@ describe('ts-node migration', () => {
         kept: [expect.stringContaining('CommonJS interop')],
       });
     }
-    expect(migrateTsNodeToVpx(root, undefined, report).dependencyRemoved).toBe(false);
+    expect(migrateTsNodeToLinedx(root, undefined, report).dependencyRemoved).toBe(false);
     expect(readJson('package.json')).toHaveProperty(['scripts', 'run'], command);
     expect(readJson('package.json')).toHaveProperty(['devDependencies', 'ts-node'], '10.9.2');
     expect(report.warnings).toContainEqual(expect.stringContaining('CommonJS interop'));
@@ -462,13 +462,13 @@ describe('ts-node migration', () => {
       },
       devDependencies: { 'ts-node': '^10.9.2' },
     });
-    expect(migrateTsNodeToVpx(root)).toEqual({ changed: true, dependencyRemoved: true });
+    expect(migrateTsNodeToLinedx(root)).toEqual({ changed: true, dependencyRemoved: true });
     expect(readJson('package.json').scripts).toEqual({
       seed: 'node --import lined/register a.ts',
       test: 'NODE_OPTIONS="--import=lined/register" node --test b.ts',
     });
     expect(readJson('package.json').devDependencies).toEqual({});
-    expect(migrateTsNodeToVpx(root)).toEqual({ changed: false, dependencyRemoved: false });
+    expect(migrateTsNodeToLinedx(root)).toEqual({ changed: false, dependencyRemoved: false });
   });
 
   it('translates explicit project paths with spaces using portable quotes', () => {
@@ -529,7 +529,7 @@ describe('ts-node migration', () => {
     write('scripts/direct.ts', '#!/usr/bin/env ts-node-transpile-only\nexport {};\n');
     const report = createMigrationReport();
     expect(detectTsNodeProject(root)).toBe(true);
-    expect(migrateTsNodeToVpx(root, undefined, report)).toEqual({
+    expect(migrateTsNodeToLinedx(root, undefined, report)).toEqual({
       changed: true,
       dependencyRemoved: true,
     });
@@ -544,7 +544,7 @@ describe('ts-node migration', () => {
     expect(report.tsNodeMigrated).toBe(true);
     expect(report.warnings).toEqual([]);
     expect(detectTsNodeProject(root)).toBe(false);
-    expect(migrateTsNodeToVpx(root)).toEqual({ changed: false, dependencyRemoved: false });
+    expect(migrateTsNodeToLinedx(root)).toEqual({ changed: false, dependencyRemoved: false });
   });
 
   it('keeps shebangs whose selected config cannot be pinned independently of caller cwd', () => {
@@ -556,7 +556,7 @@ describe('ts-node migration', () => {
     const source = '#!/usr/bin/env -S ts-node -T\nexport {};\n';
     write('scripts/release.ts', source);
     const report = createMigrationReport();
-    expect(migrateTsNodeToVpx(root, undefined, report)).toEqual({
+    expect(migrateTsNodeToLinedx(root, undefined, report)).toEqual({
       changed: false,
       dependencyRemoved: false,
     });
@@ -582,7 +582,7 @@ describe('ts-node migration', () => {
     });
     write(file, content);
     const report = createMigrationReport();
-    expect(migrateTsNodeToVpx(root, undefined, report).dependencyRemoved).toBe(false);
+    expect(migrateTsNodeToLinedx(root, undefined, report).dependencyRemoved).toBe(false);
     expect(readJson('package.json')).toHaveProperty(['scripts', 'seed'], 'linedx a.ts');
     expect(readJson('package.json')).toHaveProperty(['devDependencies', 'ts-node'], '^10.9.2');
     expect(report.warnings).toContainEqual(expect.stringContaining(`${file} still uses ts-node`));
@@ -596,7 +596,7 @@ describe('ts-node migration', () => {
         [field]: { 'ts-node': '^10.9.2' },
       });
       expect(detectTsNodeProject(root)).toBe(true);
-      expect(migrateTsNodeToVpx(root).changed).toBe(false);
+      expect(migrateTsNodeToLinedx(root).changed).toBe(false);
       expect(readJson('package.json')).toHaveProperty(['scripts', 'seed'], 'ts-node -T a.ts');
     },
   );
@@ -608,7 +608,7 @@ describe('ts-node migration', () => {
     });
     const report = createMigrationReport();
     expect(detectTsNodeProject(root)).toBe(true);
-    expect(migrateTsNodeToVpx(root, undefined, report).changed).toBe(false);
+    expect(migrateTsNodeToLinedx(root, undefined, report).changed).toBe(false);
     expect(report.tsNodeMigrated).toBe(false);
     expect(report.warnings).toContainEqual(expect.stringContaining('type-checks'));
   });
@@ -627,7 +627,7 @@ describe('ts-node migration', () => {
       { name: 'a', path: 'packages/a' },
       { name: 'b', path: 'packages/b' },
     ];
-    expect(migrateTsNodeToVpx(root, packages).dependencyRemoved).toBe(false);
+    expect(migrateTsNodeToLinedx(root, packages).dependencyRemoved).toBe(false);
     expect(readJson('packages/a/package.json')).toHaveProperty(['scripts', 'seed'], 'linedx a.ts');
     expect(readJson('packages/b/package.json')).toHaveProperty(['scripts', 'seed'], 'ts-node a.ts');
     expect(readJson('packages/a/package.json')).toHaveProperty(

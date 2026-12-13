@@ -18,7 +18,7 @@ vi.mock('@lined/prompts', () => ({
 
 import {
   detectOxnodeProject,
-  migrateOxnodeToVpx,
+  migrateOxnodeToLinedx,
   rewriteOxnodeCommand,
 } from '../migrator/oxnode.ts';
 import { createMigrationReport } from '../report.ts';
@@ -300,7 +300,7 @@ describe('oxnode migration', () => {
       write('entry.ts', "import value from 'jsx-dep'; console.log(value);\n");
       const report = createMigrationReport();
 
-      expect(migrateOxnodeToVpx(root, undefined, report)).toEqual({
+      expect(migrateOxnodeToLinedx(root, undefined, report)).toEqual({
         changed: true,
         dependencyRemoved: false,
       });
@@ -329,7 +329,7 @@ describe('oxnode migration', () => {
     const report = createMigrationReport();
 
     expect(detectOxnodeProject(root)).toBe(true);
-    expect(migrateOxnodeToVpx(root, undefined, report)).toEqual({
+    expect(migrateOxnodeToLinedx(root, undefined, report)).toEqual({
       changed: true,
       dependencyRemoved: true,
     });
@@ -344,7 +344,7 @@ describe('oxnode migration', () => {
     expect(report.oxnodeMigrated).toBe(true);
     expect(report.warnings).toEqual([]);
     expect(detectOxnodeProject(root)).toBe(false);
-    expect(migrateOxnodeToVpx(root)).toEqual({ changed: false, dependencyRemoved: false });
+    expect(migrateOxnodeToLinedx(root)).toEqual({ changed: false, dependencyRemoved: false });
   });
 
   it.each([
@@ -375,7 +375,7 @@ describe('oxnode migration', () => {
     write(file, content);
     const report = createMigrationReport();
 
-    expect(migrateOxnodeToVpx(root, undefined, report).dependencyRemoved).toBe(false);
+    expect(migrateOxnodeToLinedx(root, undefined, report).dependencyRemoved).toBe(false);
     expect(readJson('package.json')).toHaveProperty(['scripts', 'build'], 'linedx ./build.ts');
     expect(readJson('package.json').devDependencies).toEqual({
       '@oxc-node/cli': '^1.0.0',
@@ -402,7 +402,7 @@ describe('oxnode migration', () => {
     const report = createMigrationReport();
 
     expect(detectOxnodeProject(root)).toBe(true);
-    expect(migrateOxnodeToVpx(root, undefined, report)).toEqual({
+    expect(migrateOxnodeToLinedx(root, undefined, report)).toEqual({
       changed: true,
       dependencyRemoved: true,
     });
@@ -413,7 +413,7 @@ describe('oxnode migration', () => {
     expect(report.oxnodeMigrated).toBe(true);
     expect(report.warnings).toEqual([]);
     expect(detectOxnodeProject(root)).toBe(false);
-    expect(migrateOxnodeToVpx(root)).toEqual({ changed: false, dependencyRemoved: false });
+    expect(migrateOxnodeToLinedx(root)).toEqual({ changed: false, dependencyRemoved: false });
   });
 
   it('preserves shebang whitespace, CRLF, and the executable file mode', () => {
@@ -425,7 +425,7 @@ describe('oxnode migration', () => {
     fs.chmodSync(file, 0o755);
     const mode = fs.statSync(file).mode;
 
-    expect(migrateOxnodeToVpx(root)).toEqual({ changed: true, dependencyRemoved: true });
+    expect(migrateOxnodeToLinedx(root)).toEqual({ changed: true, dependencyRemoved: true });
     expect(read('bin/release')).toBe(
       source.replace('@oxc-node/core/register', 'lined/register'),
     );
@@ -439,7 +439,7 @@ describe('oxnode migration', () => {
     const report = createMigrationReport();
 
     expect(detectOxnodeProject(root)).toBe(false);
-    expect(migrateOxnodeToVpx(root, undefined, report)).toEqual({
+    expect(migrateOxnodeToLinedx(root, undefined, report)).toEqual({
       changed: false,
       dependencyRemoved: false,
     });
@@ -457,7 +457,7 @@ describe('oxnode migration', () => {
       '#!/usr/bin/env -S node --import @oxc-node/core/register\nexport {};\n',
     );
 
-    expect(migrateOxnodeToVpx(root)).toEqual({ changed: true, dependencyRemoved: true });
+    expect(migrateOxnodeToLinedx(root)).toEqual({ changed: true, dependencyRemoved: true });
     expect(readJson('package.json')).toHaveProperty(
       ['scripts', 'release'],
       'node --import lined/register scripts/release.ts',
@@ -475,7 +475,7 @@ describe('oxnode migration', () => {
     write('bin/release', source);
     const report = createMigrationReport();
 
-    expect(migrateOxnodeToVpx(root, undefined, report)).toEqual({
+    expect(migrateOxnodeToLinedx(root, undefined, report)).toEqual({
       changed: false,
       dependencyRemoved: false,
     });
@@ -490,7 +490,7 @@ describe('oxnode migration', () => {
       const source = `#!/usr/bin/env -S node --import @oxc-node/core/register ${option}\nexport {};\n`;
       write('entry.ts', source);
 
-      expect(migrateOxnodeToVpx(root)).toEqual({ changed: false, dependencyRemoved: false });
+      expect(migrateOxnodeToLinedx(root)).toEqual({ changed: false, dependencyRemoved: false });
       expect(read('entry.ts')).toBe(source);
     },
   );
@@ -506,7 +506,7 @@ describe('oxnode migration', () => {
     write('entry.ts', source);
     const report = createMigrationReport();
 
-    expect(migrateOxnodeToVpx(root, undefined, report)).toEqual({
+    expect(migrateOxnodeToLinedx(root, undefined, report)).toEqual({
       changed: false,
       dependencyRemoved: false,
     });
@@ -525,7 +525,7 @@ describe('oxnode migration', () => {
     write('scripts/entry.ts', source);
     const report = createMigrationReport();
 
-    expect(migrateOxnodeToVpx(root, undefined, report)).toEqual({
+    expect(migrateOxnodeToLinedx(root, undefined, report)).toEqual({
       changed: false,
       dependencyRemoved: false,
     });
@@ -542,7 +542,7 @@ describe('oxnode migration', () => {
       '#!/usr/bin/env -S node --import @oxc-node/core/register --loader ./setup.js\nexport {};\n';
     write('scripts/entry.ts', source);
 
-    expect(migrateOxnodeToVpx(root)).toEqual({ changed: true, dependencyRemoved: true });
+    expect(migrateOxnodeToLinedx(root)).toEqual({ changed: true, dependencyRemoved: true });
     expect(read('scripts/entry.ts')).toBe(
       source.replace('@oxc-node/core/register', 'lined/register'),
     );
@@ -557,7 +557,7 @@ describe('oxnode migration', () => {
     write('scripts/entry.ts', source);
     const report = createMigrationReport();
 
-    expect(migrateOxnodeToVpx(root, undefined, report)).toEqual({
+    expect(migrateOxnodeToLinedx(root, undefined, report)).toEqual({
       changed: true,
       dependencyRemoved: false,
     });
@@ -579,7 +579,7 @@ describe('oxnode migration', () => {
       });
       const report = createMigrationReport();
       expect(detectOxnodeProject(root)).toBe(true);
-      expect(migrateOxnodeToVpx(root, undefined, report).changed).toBe(false);
+      expect(migrateOxnodeToLinedx(root, undefined, report).changed).toBe(false);
       expect(readJson('package.json')).toHaveProperty(['scripts', 'start'], 'oxnode a.ts');
       expect(report.warnings).toContainEqual(expect.stringContaining('listed in dependencies'));
     },
@@ -592,7 +592,7 @@ describe('oxnode migration', () => {
     });
     const report = createMigrationReport();
     expect(detectOxnodeProject(root)).toBe(true);
-    expect(migrateOxnodeToVpx(root, undefined, report).changed).toBe(false);
+    expect(migrateOxnodeToLinedx(root, undefined, report).changed).toBe(false);
     expect(report.warnings).toContainEqual(expect.stringContaining('Node.js watcher'));
     expect(report.oxnodeMigrated).toBe(false);
   });
@@ -603,7 +603,7 @@ describe('oxnode migration', () => {
       devDependencies: { '@oxc-node/core': '^1.0.0' },
     });
     expect(detectOxnodeProject(root)).toBe(true);
-    expect(migrateOxnodeToVpx(root)).toEqual({ changed: true, dependencyRemoved: true });
+    expect(migrateOxnodeToLinedx(root)).toEqual({ changed: true, dependencyRemoved: true });
     expect(readJson('package.json')).toHaveProperty(
       ['scripts', 'build'],
       'node --import lined/register build.ts',
@@ -642,7 +642,7 @@ describe('oxnode migration', () => {
       { name: 'a', path: 'packages/a' },
       { name: 'b', path: 'packages/b' },
     ];
-    expect(migrateOxnodeToVpx(root, packages).dependencyRemoved).toBe(false);
+    expect(migrateOxnodeToLinedx(root, packages).dependencyRemoved).toBe(false);
     expect(readJson('packages/a/package.json')).toHaveProperty(
       ['scripts', 'build'],
       'linedx build.ts',
@@ -663,7 +663,7 @@ describe('oxnode migration', () => {
       devDependencies: { '@oxc-node/cli': '^1.0.0', '@oxc-node/core': '^1.0.0' },
     });
     write('.env.local', 'NODE_OPTIONS=--import=@oxc-node/core/register\n');
-    expect(migrateOxnodeToVpx(root).dependencyRemoved).toBe(false);
+    expect(migrateOxnodeToLinedx(root).dependencyRemoved).toBe(false);
     expect(readJson('package.json').scripts).toEqual({
       build: 'linedx build.ts',
       run: 'node --env-file=.env.local run.ts',
@@ -695,7 +695,7 @@ describe('oxnode migration', () => {
     }
     write('config/safe.conf', 'NODE_ENV=production\n');
 
-    expect(migrateOxnodeToVpx(root)).toEqual({ changed: true, dependencyRemoved: false });
+    expect(migrateOxnodeToLinedx(root)).toEqual({ changed: true, dependencyRemoved: false });
     expect(readJson('package.json').scripts).toEqual({ build: 'linedx build.ts', run: command });
     expect(readJson('package.json').devDependencies).toEqual(devDependencies);
   });
@@ -710,7 +710,7 @@ describe('oxnode migration', () => {
       });
       write('config/runtime.conf', 'NODE_ENV=production\n');
 
-      expect(migrateOxnodeToVpx(root)).toEqual({ changed: true, dependencyRemoved: true });
+      expect(migrateOxnodeToLinedx(root)).toEqual({ changed: true, dependencyRemoved: true });
       expect(readJson('package.json').scripts).toEqual({ build: 'linedx build.ts', run: command });
       expect(readJson('package.json').devDependencies).toEqual({});
     },
@@ -733,7 +733,7 @@ describe('oxnode migration', () => {
     write('config/safe.conf', 'NODE_ENV=production\n');
     write('config/node.env', 'NODE_OPTIONS=--import=@oxc-node/core/register\n');
 
-    expect(migrateOxnodeToVpx(root)).toEqual({ changed: true, dependencyRemoved: false });
+    expect(migrateOxnodeToLinedx(root)).toEqual({ changed: true, dependencyRemoved: false });
     expect(readJson('package.json').scripts).toEqual({ build: 'linedx build.ts', run: command });
     expect(readJson('package.json').devDependencies).toEqual(devDependencies);
   });
@@ -750,7 +750,7 @@ describe('oxnode migration', () => {
     });
     write('packages/app/config/runtime.conf', 'NODE_OPTIONS=--import=@oxc-node/core/register\n');
 
-    expect(migrateOxnodeToVpx(root, [{ name: 'app', path: 'packages/app' }])).toEqual({
+    expect(migrateOxnodeToLinedx(root, [{ name: 'app', path: 'packages/app' }])).toEqual({
       changed: true,
       dependencyRemoved: false,
     });
@@ -768,7 +768,7 @@ describe('oxnode migration', () => {
       ava: { nodeArguments: ['--env-file=config/runtime.conf'] },
       devDependencies,
     });
-    expect(migrateOxnodeToVpx(root)).toEqual({ changed: true, dependencyRemoved: false });
+    expect(migrateOxnodeToLinedx(root)).toEqual({ changed: true, dependencyRemoved: false });
     expect(readJson('package.json').devDependencies).toEqual(devDependencies);
   });
 
@@ -776,7 +776,7 @@ describe('oxnode migration', () => {
     const devDependencies = { '@oxc-node/cli': '^1.0.0', '@oxc-node/core': '^1.0.0' };
     write('package.json', { scripts: { build: 'oxnode build.ts' }, devDependencies });
     write('scripts/run.sh', '#!/bin/sh\nnode --env-file=config/runtime.conf run.ts\n');
-    expect(migrateOxnodeToVpx(root)).toEqual({ changed: true, dependencyRemoved: false });
+    expect(migrateOxnodeToLinedx(root)).toEqual({ changed: true, dependencyRemoved: false });
     expect(readJson('package.json').devDependencies).toEqual(devDependencies);
   });
 
@@ -809,7 +809,7 @@ describe('oxnode migration', () => {
     });
     write('config/runtime.conf', 'NODE_OPTIONS=--import=@oxc-node/core/register\n');
 
-    expect(migrateOxnodeToVpx(root)).toEqual({ changed: true, dependencyRemoved: true });
+    expect(migrateOxnodeToLinedx(root)).toEqual({ changed: true, dependencyRemoved: true });
     expect(readJson('package.json').scripts).toEqual({ build: 'linedx build.ts', run: command });
     expect(readJson('package.json').devDependencies).toEqual({});
   });

@@ -18,7 +18,7 @@ import { SCRIPT_EXTENSIONS, WATCH_OPTIONS_WITH_VALUE } from '../../linedx-script
 import type { ScriptRunnerCommandRewrite, ScriptRunnerMigration } from '../migrator.ts';
 import {
   detectScriptRunnerProject,
-  migrateScriptRunnerToVpx,
+  migrateScriptRunnerToLinedx,
   rewriteScriptRunnerCommand,
 } from '../migrator.ts';
 import type { MigrationReport } from '../report.ts';
@@ -165,12 +165,12 @@ export function detectTsxProject(
   return detectScriptRunnerProject(TSX_RUNNER, rootDir, packages);
 }
 
-export function migrateTsxToVpx(
+export function migrateTsxToLinedx(
   rootDir: string,
   packages?: ReadonlyArray<WorkspacePackage>,
   report?: MigrationReport,
 ) {
-  const result = migrateScriptRunnerToVpx(TSX_RUNNER, rootDir, packages, report);
+  const result = migrateScriptRunnerToLinedx(TSX_RUNNER, rootDir, packages, report);
   if (report && result.scriptsChanged) {
     report.tsxMigrated = true;
   }

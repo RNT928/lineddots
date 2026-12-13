@@ -149,7 +149,7 @@ In `shim/dispatch.rs`, `linedx` is handled early and delegates to `commands/line
 
 ```rust
 if tool == "linedx" {
-    return crate::commands::linedx::execute_vpx(args, &cwd).await;
+    return crate::commands::linedx::execute_linedx(args, &cwd).await;
 }
 ```
 
@@ -295,7 +295,7 @@ Handle `linedx` in the dispatch logic (delegates to `commands/linedx.rs`):
 
 ```rust
 if tool == "linedx" {
-    return crate::commands::linedx::execute_vpx(args, &cwd).await;
+    return crate::commands::linedx::execute_linedx(args, &cwd).await;
 }
 ```
 

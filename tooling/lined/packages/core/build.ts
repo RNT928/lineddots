@@ -75,8 +75,8 @@ await bundleTsdown();
 await brandTsdown();
 await wireBundledTsdownExtensions();
 generateLicenseFile({
-  title: 'Vite-Plus core license',
-  packageName: 'Vite-Plus',
+  title: 'Lined core license',
+  packageName: 'Lined',
   outputPath: join(projectDir, 'LICENSE'),
   coreLicensePath: join(projectDir, '..', '..', 'LICENSE'),
   bundledPaths: [join(projectDir, 'dist')],
