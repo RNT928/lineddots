@@ -34,9 +34,9 @@ the same table, so the three cannot drift apart.
 
 ```sh
 cd tooling/lined/cpp
-make            # build/linedx-decide
-make test       # 53 shared cases, 7 package specs, 5 programs, and the loader,
-                # PATH and argv checks in tests/execute_cases.cpp
+make            # build/linedx-decide and build/linedx-bundle
+make test       # 53 shared cases, 7 package specs, 5 programs, the loader, PATH
+                # and argv checks, and the bundle that Node.js runs
 ```
 
 `CMakeLists.txt` builds the same two targets with CMake 3.20 or newer.
@@ -54,3 +54,35 @@ arg	./main.ts
 tsconfig	cli.json
 watch	true
 ```
+
+## Bundler
+
+`linedx-bundle` is Lined's own bundler, written in C++. It has no Rust original:
+the Rust toolchain gets this from Rolldown, and this file does the small part of
+that job that `lined dev` and `lined build` need for simple projects.
+
+```sh
+build/linedx-bundle src/index.js -o dist/bundle.js
+node dist/bundle.js
+```
+
+It reads the entry, follows its `import` statements, and writes one file. Each
+module runs inside a wrapper function, and `__require` caches it, so the module
+graph keeps its scopes and runs once.
+
+Supported:
+
+| Form | Written as |
+| --- | --- |
+| `import d from "x"` | `.default` of the module |
+| `import { a, b as c } from "x"` | destructured from the module |
+| `import * as ns from "x"` | the module object |
+| `import "x"` | `__require` for its side effects |
+| `export default`, `export const/let/var`, `export function`, `export class` | `__exports` properties |
+| `export { a as b }`, `export * from "x"`, `export { a } from "x"` | `__exports` properties |
+| `*.json` files | a default export |
+| bare names | `node_modules`, with `module` then `main` |
+
+Not supported: TypeScript or JSX syntax, CommonJS `require`, dynamic `import()`,
+and top-level `await`. A module that does not resolve stops the bundle with the
+file and the specifier. Files are copied as text; nothing is minified.

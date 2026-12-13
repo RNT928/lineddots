@@ -250,4 +250,29 @@ std::optional<fs::path> find_in_path(const std::string& command,
                                      const std::string& path_value,
                                      char separator);
 
+// ---------------------------------------------------------------------------
+// Bundling.
+// ---------------------------------------------------------------------------
+
+struct BundleRequest {
+  /// The module that starts the graph.
+  fs::path entry;
+  /// The one file to write.
+  fs::path output;
+};
+
+struct BundleResult {
+  bool ok = false;
+  /// Why the bundle did not happen: an entry or an import that does not resolve,
+  /// or an `export` form this bundler does not read.
+  std::string error;
+  /// The modules in the bundle, the entry included.
+  std::size_t modules = 0;
+};
+
+/// Reads `request.entry`, follows its imports, and writes one file that Node.js
+/// runs. ES module syntax is rewritten to a wrapper function per module; the
+/// supported subset is listed in `cpp/src/bundle.cpp` and `cpp/README.md`.
+BundleResult bundle_project(const BundleRequest& request);
+
 }  // namespace linedx

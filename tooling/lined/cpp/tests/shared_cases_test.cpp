@@ -21,6 +21,9 @@ using linedx::test::parse_json;
 /// `tests/execute_cases.cpp`: loader selection and the child environment.
 bool check_execute();
 
+/// `tests/bundle_cases.cpp`: the bundler, run through Node.js.
+bool check_bundle();
+
 namespace {
 
 int failures = 0;
@@ -350,6 +353,9 @@ int main(int argc, char** argv) {
   check_detection_cases(table);
   check_plans();
   if (!check_execute()) {
+    failures += 1;
+  }
+  if (!check_bundle()) {
     failures += 1;
   }
 
