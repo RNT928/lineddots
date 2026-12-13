@@ -130,7 +130,18 @@ compare freshness "$browsertests" "$browsertests/check-fixture-freshness.mjs"
 compare perf-build "$perfkit" "$perfkit/build.mjs"
 compare perf-support "$perfkit" "$perfkit/rolldown-support.mjs"
 
-# 5. node:url, node:module and node:fs/promises, with deliberate errors and a
+# 5. Real repository files that print, or run and exit 0, through the new
+#    modules: node:assert, node:util isDeepStrictEqual, node:module, node:url.
+behaviors=$repo/tooling/lined/rolldown/packages/rolldown/tests/behaviors/inline-common-chunks
+compare run-root "$behaviors" "$behaviors/run-root.mjs"
+format=$repo/tooling/lined/rolldown/crates/rolldown/tests/rolldown/function/format/export_proto_namespace
+compare export-proto-namespace "$format" "$format/_test.mjs"
+ssr=$repo/tooling/lined/vite/playground/ssr-deps/read-file-content
+compare ssr-read-file "$ssr" "$ssr/index.js"
+computed=$repo/tooling/lined/rolldown/crates/rolldown/tests/rolldown/function/inline_common_chunks/kept_as_file/computed_require
+compare cjs-default "$computed" "$computed/first.mjs"
+
+# 6. node:url, node:module and node:fs/promises, with deliberate errors and a
 #    stat whose size and mtime both runtimes must report the same way.
 compare stdlib "$here/parity" "$here/parity/stdlib.mjs"
 
@@ -144,11 +155,19 @@ skip "packages/perf-kit/lib/replay/run.mjs" \
 skip "packages/rolldown/bin/cli.mjs" \
   "node:module — it loads ../dist/cli.mjs, which this checkout has not built"
 skip "rolldown *_test.mjs fixtures" \
-  "node:assert (and the cjs-module-lexer package) — assert is a later item"
-skip "oxc-node/core/importer.mjs and its host.mjs" \
-  "node:vm, node:util isDeepStrictEqual — later items"
+  "the dist/ next to each fixture is build output, and this checkout has not built it"
+skip "rolldown issues/3529/main.mjs" \
+  "prints an object with accessors: Node.js prints [Getter] and we print JSON"
+skip "oxc-node/core/importer.mjs" \
+  "node:vm — a later item"
 skip "scripts/shot.mjs, scripts/sfx-render.mjs, scripts/supervisor.mjs, server/pg-worker.mjs" \
   "node:net, node:http, node:crypto, node:worker_threads — later items"
+skip "packages/perf-kit/replay.mjs" \
+  "node:crypto, then node:zlib, node:http2 and node:net — later items"
+skip "rolldown cjs_compat/require/create_require/main.js" \
+  "node:module — it runs, but Node.js adds a MODULE_TYPELESS_PACKAGE_JSON warning that contains the process id"
+skip "oxc-node importer host.mjs" \
+  "node:vm, and its own output quotes a Node-internal stack"
 
 if [ "$status" != 0 ]; then
   echo "parity: at least one case differs" >&2

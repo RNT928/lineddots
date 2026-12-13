@@ -118,6 +118,8 @@ It reads a `.js` file and runs it. It gives the file:
 | `node:url` | `URL`, `URLSearchParams`, `fileURLToPath`, `pathToFileURL` |
 | `node:module` | `createRequire`, `builtinModules`, `isBuiltin`; `require.resolve` |
 | `node:fs/promises` | `readFile`, `writeFile`, `readdir`, `mkdir`, `stat`, `rm`, `access`, with Node's error codes |
+| `node:assert` | `ok`, `equal`, `strictEqual`, `deepEqual`, `deepStrictEqual`, the `not` forms, `throws`, `doesNotThrow`, `fail`, `ifError`, `strict` |
+| `node:util` | `format`, `inspect`, `isDeepStrictEqual` |
 | `process.env` | The environment the process started with |
 | `module`, `exports` | The CommonJS module object |
 
@@ -141,6 +143,10 @@ stdout, stderr and the exit code, byte for byte:
 | `packages/browser-tests/scripts/check-fixture-freshness.mjs` | `node:url` `fileURLToPath` and `node:fs` `statSync` |
 | `packages/perf-kit/lib/build.mjs` | `node:url` `fileURLToPath` and `pathToFileURL` |
 | `packages/perf-kit/lib/rolldown-support.mjs` | `node:module` `createRequire` and `node:url` |
+| `packages/rolldown/tests/behaviors/inline-common-chunks/run-root.mjs` | `node:url` `pathToFileURL`; prints a JSON summary |
+| `crates/rolldown/tests/rolldown/function/format/export_proto_namespace/_test.mjs` | `node:module` and `node:assert`; exits 0 |
+| `vite/playground/ssr-deps/read-file-content/index.js` | `node:fs/promises` through `require`; exits 0 |
+| `crates/rolldown/tests/rolldown/function/inline_common_chunks/kept_as_file/computed_require/first.mjs` | prints a value from an imported CommonJS file |
 | `tests/js/parity/stdlib.mjs` | `node:url`, `node:module`, `node:fs/promises`, six error codes, and a `stat` of a fixed file |
 
 The three `packages/...` files are real repository files, not fixtures. They load
@@ -161,14 +167,22 @@ that neither run changes.
 `make parity` needs Node.js installed, because Node.js is the reference it
 compares against.
 
+`import` of a `.cjs` file gives its `module.exports` as the default export, and a
+`#!` line at the top of a file is dropped before the module prologue, so a
+repository command-line script loads. `process.stdout.write` and
+`process.stderr.write` print without a newline.
+
 Candidates that a later item blocks are printed by the harness with the import
 that blocks them, so an exclusion is never silent: `scripts/ensure-native.mjs`
 (`node:module`, but the run ends in an uncaught `MODULE_NOT_FOUND` and Node.js
 prints that stack from its own internals), `packages/perf-kit/lib/node/measure.mjs`
 (`node:net`), `packages/perf-kit/lib/replay/run.mjs` (`node:crypto`),
 `packages/rolldown/bin/cli.mjs` (`node:module`, but `../dist/cli.mjs` is not built),
-the rolldown `_test.mjs` fixtures (`node:assert`, `cjs-module-lexer`), the oxc-node
-importer (`node:vm`, `node:util` `isDeepStrictEqual`), and `scripts/shot.mjs`,
+the rolldown `_test.mjs` fixtures (their `dist/` is build output that this checkout
+does not have), `packages/perf-kit/replay.mjs` (`node:crypto`, then `node:zlib`,
+`node:http2`, `node:net`), `issues/3529/main.mjs` (Node.js prints `[Getter]` for an
+accessor and we print JSON), the oxc-node importer (`node:vm`), an uncaught
+`MODULE_NOT_FOUND` that Node.js prints from its own internals, and `scripts/shot.mjs`,
 `scripts/sfx-render.mjs`, `scripts/supervisor.mjs`, `server/pg-worker.mjs`
 (`node:net`, `node:http`, `node:crypto`, `node:worker_threads`). The app code in
 `server/` and `src/` is TypeScript, so it is out of reach until something reads

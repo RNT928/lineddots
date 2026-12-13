@@ -580,6 +580,24 @@ std::string option_text(JSContext* ctx, JSValueConst options, const char* name) 
   return text;
 }
 
+JSValue js_stream_write(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc > 0) {
+    const std::string text = to_text(ctx, argv[0]);
+    std::cout.write(text.data(), static_cast<std::streamsize>(text.size()));
+    std::cout.flush();
+  }
+  return JS_TRUE;
+}
+
+JSValue js_stream_write_error(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc > 0) {
+    const std::string text = to_text(ctx, argv[0]);
+    std::cerr.write(text.data(), static_cast<std::streamsize>(text.size()));
+    std::cerr.flush();
+  }
+  return JS_TRUE;
+}
+
 JSValue js_fs_read(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (argc < 1) {
     return JS_ThrowTypeError(ctx, "readFileSync needs a path");
@@ -1192,7 +1210,15 @@ std::optional<std::string> builtin_exports(const std::string& name) {
     return "execSync spawnSync";
   }
   if (name == "util") {
-    return "format inspect";
+    return "format inspect isDeepStrictEqual";
+  }
+  if (name == "assert") {
+    return "ok equal notEqual strictEqual notStrictEqual deepEqual notDeepEqual deepStrictEqual "
+           "notDeepStrictEqual throws doesNotThrow fail ifError strict";
+  }
+  if (name == "assert/strict") {
+    return "ok equal notEqual strictEqual notStrictEqual deepEqual notDeepEqual deepStrictEqual "
+           "notDeepStrictEqual throws doesNotThrow fail ifError";
   }
   if (name == "url") {
     return "URL URLSearchParams fileURLToPath pathToFileURL";
@@ -1224,6 +1250,16 @@ std::string file_url(const fs::path& path) {
     }
   }
   return out;
+}
+
+/// A `#!` line is only legal at the very start, and the prologue goes before
+/// the source, so drop it.
+std::string strip_shebang(std::string source) {
+  if (source.rfind("#!", 0) == 0) {
+    const size_t end = source.find('\n');
+    source = end == std::string::npos ? std::string() : source.substr(end + 1);
+  }
+  return source;
 }
 
 /// The engine does not fill `import.meta.url`; the module name does.
@@ -1276,8 +1312,12 @@ JSModuleDef* load_module_source(JSContext* ctx, const char* name, void*) {
     source = read_text(filename);
     if (found->extension() == ".json") {
       source = "export default " + source + ";";
+    } else if (found->extension() == ".cjs") {
+      // An `import` of a CommonJS file gets its `module.exports` as the default.
+      source = "const __exports = __lined_require(\"" + found->string() + "\", \"" +
+               found->parent_path().string() + "\");\nexport default __exports;\n";
     } else {
-      source = module_prologue(file_url(*found)) + source;
+      source = module_prologue(file_url(*found)) + strip_shebang(source);
     }
   }
   JSValue compiled = JS_Eval(ctx, source.c_str(), source.size(), filename.c_str(),
@@ -1317,7 +1357,7 @@ JSValue js_report_rejection(JSContext* ctx, JSValueConst, int argc, JSValueConst
 /// Runs a `.mjs` entry as a module, then drains the job queue so top-level
 /// `await` finishes its work.
 int run_module_entry(JSContext* ctx, JSRuntime* rt, const fs::path& entry) {
-  const std::string source = module_prologue(file_url(entry)) + read_text(entry);
+  const std::string source = module_prologue(file_url(entry)) + strip_shebang(read_text(entry));
   JSValue compiled =
       JS_Eval(ctx, source.c_str(), source.size(), entry.string().c_str(),
               JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
@@ -1556,6 +1596,14 @@ int main(int argc, char** argv) {
       JS_NewCFunction(ctx, [](JSContext* inner, JSValueConst, int, JSValueConst*) -> JSValue {
         return JS_NewString(inner, fs::current_path().string().c_str());
       }, "cwd", 0));
+  JSValue stdout_object = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, stdout_object, "write",
+                    JS_NewCFunction(ctx, js_stream_write, "write", 1));
+  JSValue stderr_object = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, stderr_object, "write",
+                    JS_NewCFunction(ctx, js_stream_write_error, "write", 1));
+  JS_SetPropertyStr(ctx, process, "stdout", stdout_object);
+  JS_SetPropertyStr(ctx, process, "stderr", stderr_object);
   JS_SetPropertyStr(ctx, global, "process", process);
 
   JSValue file_system = JS_NewObject(ctx);
@@ -1690,10 +1738,15 @@ int main(int argc, char** argv) {
     // built-in table now that they exist.
     JSValue global_now = JS_GetGlobalObject(ctx);
     JSValue builtins_now = JS_GetPropertyStr(ctx, global_now, "__lined_builtins");
-    for (const char* name : {"url", "module"}) {
-      const std::string key = std::string("__lined_") + name;
+    const std::pair<const char*, const char*> java_script_modules[] = {
+        {"url", "__lined_url"},
+        {"module", "__lined_module"},
+        {"assert", "__lined_assert"},
+        {"assert/strict", "__lined_assert_strict"},
+    };
+    for (const auto& [name, global_name] : java_script_modules) {
       JS_SetPropertyStr(ctx, builtins_now, name,
-                        JS_GetPropertyStr(ctx, global_now, key.c_str()));
+                        JS_GetPropertyStr(ctx, global_now, global_name));
     }
     JS_FreeValue(ctx, builtins_now);
     JS_FreeValue(ctx, global_now);

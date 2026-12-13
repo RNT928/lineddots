@@ -260,6 +260,159 @@ function __lined_stat(size, kind, mtimeMs, ctimeMs, atimeMs) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// node:assert: the calls this repository's scripts use, and the deep compare
+// behind them.
+// ---------------------------------------------------------------------------
+function __lined_inspect(value) {
+  if (typeof value === 'string') return `'${value}'`;
+  if (typeof value === 'bigint') return `${value}n`;
+  if (value === null || typeof value !== 'object') return String(value);
+  if (Array.isArray(value)) return `[ ${value.map(__lined_inspect).join(', ')} ]`;
+  if (value instanceof Date) return value.toISOString();
+  return `{ ${Object.keys(value).map((key) => `${key}: ${__lined_inspect(value[key])}`).join(', ')} }`;
+}
+function __lined_deep_equal(actual, expected) {
+  if (Object.is(actual, expected)) return true;
+  if (typeof actual !== 'object' || typeof expected !== 'object' || actual === null || expected === null) {
+    return false;
+  }
+  if (Array.isArray(actual) !== Array.isArray(expected)) return false;
+  if (actual instanceof Date || expected instanceof Date) {
+    return actual instanceof Date && expected instanceof Date && actual.getTime() === expected.getTime();
+  }
+  if (actual instanceof RegExp || expected instanceof RegExp) return String(actual) === String(expected);
+  const actualKeys = Object.keys(actual).sort();
+  const expectedKeys = Object.keys(expected).sort();
+  if (actualKeys.length !== expectedKeys.length) return false;
+  for (let index = 0; index < actualKeys.length; index += 1) {
+    if (actualKeys[index] !== expectedKeys[index]) return false;
+  }
+  return actualKeys.every((key) => __lined_deep_equal(actual[key], expected[key]));
+}
+
+function __lined_assertion_error(message, actual, expected, operator) {
+  const error = new Error(message);
+  error.name = 'AssertionError';
+  error.code = 'ERR_ASSERTION';
+  error.actual = actual;
+  error.expected = expected;
+  error.operator = operator;
+  return error;
+}
+
+function __lined_assert(value, message) {
+  if (!value) {
+    throw __lined_assertion_error(
+      message === undefined ? `${__lined_inspect(value)} == true` : String(message),
+      value, true, '==',
+    );
+  }
+}
+
+__lined_assert.ok = __lined_assert;
+__lined_assert.equal = (actual, expected, message) => {
+  if (actual != expected) {
+    throw __lined_assertion_error(
+      message === undefined ? `${__lined_inspect(actual)} == ${__lined_inspect(expected)}` : String(message),
+      actual, expected, '==',
+    );
+  }
+};
+__lined_assert.notEqual = (actual, expected, message) => {
+  if (actual == expected) {
+    throw __lined_assertion_error(
+      message === undefined ? `${__lined_inspect(actual)} != ${__lined_inspect(expected)}` : String(message),
+      actual, expected, '!=',
+    );
+  }
+};
+__lined_assert.strictEqual = (actual, expected, message) => {
+  if (!Object.is(actual, expected)) {
+    throw __lined_assertion_error(
+      message === undefined
+        ? `Expected values to be strictly equal:\n\n${__lined_inspect(actual)} !== ${__lined_inspect(expected)}\n`
+        : String(message),
+      actual, expected, 'strictEqual',
+    );
+  }
+};
+__lined_assert.notStrictEqual = (actual, expected, message) => {
+  if (Object.is(actual, expected)) {
+    throw __lined_assertion_error(
+      message === undefined
+        ? `Expected "actual" to be strictly unequal to:\n\n${__lined_inspect(expected)}\n`
+        : String(message),
+      actual, expected, 'notStrictEqual',
+    );
+  }
+};
+__lined_assert.deepStrictEqual = (actual, expected, message) => {
+  if (!__lined_deep_equal(actual, expected)) {
+    throw __lined_assertion_error(
+      message === undefined
+        ? `Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ ${__lined_inspect(actual)}\n- ${__lined_inspect(expected)}\n`
+        : String(message),
+      actual, expected, 'deepStrictEqual',
+    );
+  }
+};
+__lined_assert.notDeepStrictEqual = (actual, expected, message) => {
+  if (__lined_deep_equal(actual, expected)) {
+    throw __lined_assertion_error(
+      message === undefined ? 'Expected "actual" not to be deep equal to "expected"' : String(message),
+      actual, expected, 'notDeepStrictEqual',
+    );
+  }
+};
+__lined_assert.deepEqual = __lined_assert.deepStrictEqual;
+__lined_assert.notDeepEqual = __lined_assert.notDeepStrictEqual;
+__lined_assert.throws = (fn, expected, message) => {
+  let threw = false;
+  try {
+    fn();
+  } catch {
+    threw = true;
+  }
+  if (!threw) {
+    throw __lined_assertion_error(
+      message === undefined ? 'Missing expected exception.' : String(message), undefined, expected, 'throws',
+    );
+  }
+};
+__lined_assert.doesNotThrow = (fn, message) => {
+  try {
+    fn();
+  } catch (error) {
+    throw __lined_assertion_error(
+      message === undefined ? `Got unwanted exception.\n${String(error && error.message)}` : String(message),
+      error, undefined, 'doesNotThrow',
+    );
+  }
+};
+__lined_assert.fail = (message) => {
+  throw __lined_assertion_error(message === undefined ? 'Failed' : String(message), undefined, undefined, 'fail');
+};
+__lined_assert.ifError = (value) => {
+  if (value !== null && value !== undefined) {
+    throw value;
+  }
+};
+
+// `node:assert/strict`: the same calls, all comparing strictly.
+const __lined_assert_strict = (value, message) => __lined_assert(value, message);
+for (const key of Object.keys(__lined_assert)) {
+  __lined_assert_strict[key] = __lined_assert[key];
+}
+__lined_assert_strict.equal = __lined_assert.strictEqual;
+__lined_assert_strict.notEqual = __lined_assert.notStrictEqual;
+__lined_assert_strict.deepEqual = __lined_assert.deepStrictEqual;
+__lined_assert_strict.notDeepEqual = __lined_assert.notDeepStrictEqual;
+__lined_assert.strict = __lined_assert_strict;
+
+globalThis.__lined_assert = __lined_assert;
+globalThis.__lined_assert_strict = __lined_assert_strict;
+
 globalThis.URL = URL;
 globalThis.URLSearchParams = URLSearchParams;
 globalThis.__lined_url = {
@@ -268,6 +421,8 @@ globalThis.__lined_url = {
   fileURLToPath,
   pathToFileURL,
 };
+globalThis.util.isDeepStrictEqual = (actual, expected) => __lined_deep_equal(actual, expected);
+
 globalThis.__lined_module = {
   createRequire,
   builtinModules: ['fs', 'path', 'os', 'child_process', 'util', 'url', 'module', 'fs/promises'],
