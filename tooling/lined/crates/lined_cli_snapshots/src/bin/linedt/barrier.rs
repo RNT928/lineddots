@@ -23,7 +23,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if positional.len() < 3 {
-        return Err("Usage: vpt barrier <dir> <prefix> <count> [--exit=<code>] [--hang]".into());
+        return Err("Usage: linedt barrier <dir> <prefix> <count> [--exit=<code>] [--hang]".into());
     }
 
     let dir = std::path::Path::new(positional[0]);

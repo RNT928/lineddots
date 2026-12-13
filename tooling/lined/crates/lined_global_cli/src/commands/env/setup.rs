@@ -846,81 +846,81 @@ pub(crate) async fn cleanup_legacy_windows_shim(bin_dir: &vt_path::AbsolutePath,
 // Includes shell completion support
 const ENV_TEMPLATE_POSIX: &str = r#"#!/bin/sh
 # Lined environment setup (https://lineddots.up.railway.app)
-__ENV_EXPORTS____vp_bin="__VP_BIN__"
-__vp_fallback="__VP_FALLBACK_BIN__"
+__ENV_EXPORTS____lined_bin="__LINED_BIN__"
+__lined_fallback="__LINED_FALLBACK_BIN__"
 # Split PATH on ':' once; repeated `${PATH#*pattern}` stripping is super-linear on long PATHs.
 # A function scopes zsh's option changes; other shells restore noglob and IFS explicitly.
-__vp_dedupe_path() {
-    __vp_ifs_set=${IFS+1}
-    __vp_ifs=${IFS-}
+__lined_dedupe_path() {
+    __lined_ifs_set=${IFS+1}
+    __lined_ifs=${IFS-}
     IFS=:
-    __vp_glob=
+    __lined_glob=
     if [ -n "${ZSH_VERSION-}" ]; then
         setopt localoptions shwordsplit noglob
     else
-        case $- in *f*) ;; *) set -f; __vp_glob=1 ;; esac
+        case $- in *f*) ;; *) set -f; __lined_glob=1 ;; esac
     fi
-    __vp_new=
+    __lined_new=
     # A non-empty sentinel last field keeps trailing empty entries consistent across shells.
-    __vp_path="${PATH}:."
-    for __vp_dir in $__vp_path; do
-        case "$__vp_dir" in
-            "$__vp_bin"|"$__vp_fallback") ;;
-            *) __vp_new="${__vp_new}:${__vp_dir}" ;;
+    __lined_path="${PATH}:."
+    for __lined_dir in $__lined_path; do
+        case "$__lined_dir" in
+            "$__lined_bin"|"$__lined_fallback") ;;
+            *) __lined_new="${__lined_new}:${__lined_dir}" ;;
         esac
     done
-    if [ -n "$__vp_ifs_set" ]; then IFS=$__vp_ifs; else unset IFS; fi
-    [ -z "$__vp_glob" ] || set +f
-    __vp_new="${__vp_new%:*}"
-    PATH="${__vp_new#:}"
+    if [ -n "$__lined_ifs_set" ]; then IFS=$__lined_ifs; else unset IFS; fi
+    [ -z "$__lined_glob" ] || set +f
+    __lined_new="${__lined_new%:*}"
+    PATH="${__lined_new#:}"
 }
 # Assigning a read-only IFS aborts dash and zsh, so probe it in a subshell first and fall back
 # to stripping each copy with parameter expansion, which leaves IFS and shell options alone.
 if (IFS=:) 2>/dev/null; then
-    __vp_dedupe_path
+    __lined_dedupe_path
 else
-    for __vp_dir in "$__vp_bin" "$__vp_fallback"; do
-        while case ":${PATH}:" in *":${__vp_dir}:"*) true ;; *) false ;; esac; do
-            __vp_tmp=":${PATH}:"
-            __vp_before="${__vp_tmp%%":${__vp_dir}:"*}"
-            __vp_before="${__vp_before#:}"
-            __vp_after="${__vp_tmp#*":${__vp_dir}:"}"
-            __vp_after="${__vp_after%:}"
-            PATH="${__vp_before}${__vp_before:+${__vp_after:+:}}${__vp_after}"
+    for __lined_dir in "$__lined_bin" "$__lined_fallback"; do
+        while case ":${PATH}:" in *":${__lined_dir}:"*) true ;; *) false ;; esac; do
+            __lined_tmp=":${PATH}:"
+            __lined_before="${__lined_tmp%%":${__lined_dir}:"*}"
+            __lined_before="${__lined_before#:}"
+            __lined_after="${__lined_tmp#*":${__lined_dir}:"}"
+            __lined_after="${__lined_after%:}"
+            PATH="${__lined_before}${__lined_before:+${__lined_after:+:}}${__lined_after}"
         done
     done
 fi
-unset -f __vp_dedupe_path
-export PATH="${__vp_bin}${PATH:+:${PATH}}:${__vp_fallback}"
-unset __vp_bin __vp_fallback __vp_dir __vp_path __vp_new __vp_ifs __vp_ifs_set __vp_glob \
-    __vp_tmp __vp_before __vp_after
+unset -f __lined_dedupe_path
+export PATH="${__lined_bin}${PATH:+:${PATH}}:${__lined_fallback}"
+unset __lined_bin __lined_fallback __lined_dir __lined_path __lined_new __lined_ifs __lined_ifs_set __lined_glob \
+    __lined_tmp __lined_before __lined_after
 hash -r 2>/dev/null || true
 
 # Shell function wrapper: intercepts `lined env use` to eval its stdout,
 # which sets/unsets LINED_NODE_VERSION in the current shell session.
 lined() {
-    __vp_env_use=
+    __lined_env_use=
     if [ "${1-}" = "env" ] && [ "${2-}" = "use" ]; then
-        __vp_env_use=1
+        __lined_env_use=1
     elif [ "${1-}" = "-C" ] && [ "${3-}" = "env" ] && [ "${4-}" = "use" ]; then
-        __vp_env_use=1
+        __lined_env_use=1
     else
         case "${1-}" in
             -C?*)
                 if [ "${2-}" = "env" ] && [ "${3-}" = "use" ]; then
-                    __vp_env_use=1
+                    __lined_env_use=1
                 fi
                 ;;
         esac
     fi
 
-    if [ -n "$__vp_env_use" ]; then
-        unset __vp_env_use
+    if [ -n "$__lined_env_use" ]; then
+        unset __lined_env_use
         case " $* " in *" -h "*|*" --help "*) command lined "$@"; return; esac
-        __vp_out="$(LINED_ENV_USE_EVAL_ENABLE=1 LINED_SHELL=sh command lined "$@")" || return $?
-        eval "$__vp_out"
+        __lined_out="$(LINED_ENV_USE_EVAL_ENABLE=1 LINED_SHELL=sh command lined "$@")" || return $?
+        eval "$__lined_out"
     else
-        unset __vp_env_use
+        unset __lined_env_use
         command lined "$@" || return $?
         # Mode changes move executables between directories; discard cached command paths.
         hash -r 2>/dev/null || true
@@ -972,36 +972,36 @@ fi
 // report success without setting LINED_NODE_VERSION (#3128). The `lined` completion that clap_complete
 // registers calls bare `commandline`, as fish's own completions do, so this file cannot protect it.
 const ENV_TEMPLATE_FISH: &str = r#"# Lined environment setup (https://lineddots.up.railway.app)
-__ENV_EXPORTS__while set -l __vp_idx (builtin contains -i -- "__VP_BIN__" $PATH)
-    set -e PATH[$__vp_idx]
+__ENV_EXPORTS__while set -l __lined_idx (builtin contains -i -- "__LINED_BIN__" $PATH)
+    set -e PATH[$__lined_idx]
 end
-while set -l __vp_idx (builtin contains -i -- "__VP_FALLBACK_BIN__" $PATH)
-    set -e PATH[$__vp_idx]
+while set -l __lined_idx (builtin contains -i -- "__LINED_FALLBACK_BIN__" $PATH)
+    set -e PATH[$__lined_idx]
 end
-set -gx PATH "__VP_BIN__" $PATH "__VP_FALLBACK_BIN__"
+set -gx PATH "__LINED_BIN__" $PATH "__LINED_FALLBACK_BIN__"
 
 # Shell function wrapper: intercepts `lined env use` to eval its stdout,
 # which sets/unsets LINED_NODE_VERSION in the current shell session.
 function lined
-    set -l __vp_command_index 1
+    set -l __lined_command_index 1
     if test (builtin count $argv) -ge 1
         if test "$argv[1]" = "-C"
-            set __vp_command_index 3
+            set __lined_command_index 3
         else if string match -qr '^-C.+' -- "$argv[1]"
-            set __vp_command_index 2
+            set __lined_command_index 2
         end
     end
-    set -l __vp_next_index (builtin math $__vp_command_index + 1)
+    set -l __lined_next_index (builtin math $__lined_command_index + 1)
 
-    if test (builtin count $argv) -ge $__vp_next_index; and test "$argv[$__vp_command_index]" = "env"; and test "$argv[$__vp_next_index]" = "use"
+    if test (builtin count $argv) -ge $__lined_next_index; and test "$argv[$__lined_command_index]" = "env"; and test "$argv[$__lined_next_index]" = "use"
         if builtin contains -- -h $argv; or builtin contains -- --help $argv
             command lined $argv; return
         end
         set -lx LINED_ENV_USE_EVAL_ENABLE 1
         set -lx LINED_SHELL fish
-        set -l __vp_out (command lined $argv); or return $status
-        for __vp_command in $__vp_out
-            eval $__vp_command; or return $status
+        set -l __lined_out (command lined $argv); or return $status
+        for __lined_command in $__lined_out
+            eval $__lined_command; or return $status
         end
         return 0
     else
@@ -1041,7 +1041,7 @@ builtin complete -c linedr --keep-order --exclusive --arguments "(__vpr_complete
 // env.nu is parsed after the user's config, so a user `def update []` would otherwise replace
 // the built-in and stop Nushell at startup. `NuSyntax::Legacy` strips the sigils.
 const ENV_TEMPLATE_NU: &str = r#"# Lined environment setup (https://lineddots.up.railway.app)
-__ENV_EXPORTS__$env.PATH = ($env.PATH | where { $in != "__VP_BIN__" and $in != "__VP_FALLBACK_BIN__" } | %prepend "__VP_BIN__" | %append "__VP_FALLBACK_BIN__")
+__ENV_EXPORTS__$env.PATH = ($env.PATH | where { $in != "__LINED_BIN__" and $in != "__LINED_FALLBACK_BIN__" } | %prepend "__LINED_BIN__" | %append "__LINED_FALLBACK_BIN__")
 
 # Shell function wrapper: intercepts `lined env use` to parse its stdout,
 # which sets/unsets LINED_NODE_VERSION in the current shell session.
@@ -1125,12 +1125,12 @@ export extern "linedr" [...args: string@"nu-complete linedr"]
 "#;
 
 const ENV_TEMPLATE_PS1: &str = r#"# Lined environment setup (https://lineddots.up.railway.app)
-__ENV_EXPORTS__$__vp_bin = '__VP_BIN_WIN__'
-$__vp_fallback = '__VP_FALLBACK_BIN_WIN__'
+__ENV_EXPORTS__$__lined_bin = '__LINED_BIN_WIN__'
+$__lined_fallback = '__LINED_FALLBACK_BIN_WIN__'
 $env:PATH = @(
-    $__vp_bin
-    $env:PATH -split [IO.Path]::PathSeparator | Where-Object { $_ -and $_ -ne $__vp_bin -and $_ -ne $__vp_fallback }
-    $__vp_fallback
+    $__lined_bin
+    $env:PATH -split [IO.Path]::PathSeparator | Where-Object { $_ -and $_ -ne $__lined_bin -and $_ -ne $__lined_fallback }
+    $__lined_fallback
 ) -join [IO.Path]::PathSeparator
 
 # A script can propagate native failure through both $? and $LASTEXITCODE.
@@ -1139,7 +1139,7 @@ Set-Alias lined (Join-Path $PSScriptRoot "lined.ps1")
 
 # Dynamic shell completion for PowerShell
 $env:LINED_COMPLETE = "powershell"
-& (Join-Path $__vp_bin "lined") | Out-String | Invoke-Expression
+& (Join-Path $__lined_bin "lined") | Out-String | Invoke-Expression
 Remove-Item Env:\LINED_COMPLETE -ErrorAction SilentlyContinue
 
 $__vpr_comp = {
@@ -1159,7 +1159,7 @@ $__vpr_comp = {
     }
     if ($wordToComplete -eq "") { $args += " ''" }
     $results = Invoke-Expression @"
-& (Join-Path $__vp_bin 'lined') -- $args
+& (Join-Path $__lined_bin 'lined') -- $args
 "@;
     if ($prev) { $env:LINED_COMPLETE = $prev } else { Remove-Item Env:\LINED_COMPLETE }
     $results | ForEach-Object {
@@ -1178,61 +1178,61 @@ Register-ArgumentCompleter -Native -CommandName linedr -ScriptBlock $__vpr_comp
 // Bare -- recovery is inspired by mise's __mise_restore_double_dash:
 // https://github.com/jdx/mise/blob/34ec0439c868379be87a28591f50d41f84fb8d02/src/shell/pwsh.rs#L45-L103
 const LINED_WRAPPER_PS1: &str = r#"# Lined PowerShell wrapper (https://lineddots.up.railway.app)
-$__vp_bin = '__VP_BIN_WIN__'
+$__lined_bin = '__LINED_BIN_WIN__'
 # PowerShell consumes the first bare -- when calling a script. Recover its
 # position from the caller's AST, without evaluating argument expressions again.
 # The call stack also works on Windows PowerShell 5.1, which has no Statement.
-$__vp_stack = @(Get-PSCallStack)
-$__vp_command = $null
-if ($__vp_stack.Count -gt 1) {
-    $__vp_ast = $__vp_stack[1].InvocationInfo.MyCommand.ScriptBlock.Ast
-    $__vp_line = $MyInvocation.ScriptLineNumber
-    $__vp_column = $MyInvocation.OffsetInLine
-    if ($__vp_ast) {
-        $__vp_command = $__vp_ast.Find({ param($node)
+$__lined_stack = @(Get-PSCallStack)
+$__lined_command = $null
+if ($__lined_stack.Count -gt 1) {
+    $__lined_ast = $__lined_stack[1].InvocationInfo.MyCommand.ScriptBlock.Ast
+    $__lined_line = $MyInvocation.ScriptLineNumber
+    $__lined_column = $MyInvocation.OffsetInLine
+    if ($__lined_ast) {
+        $__lined_command = $__lined_ast.Find({ param($node)
             $node -is [System.Management.Automation.Language.CommandAst] -and
-            $node.Extent.StartLineNumber -eq $__vp_line -and $node.Extent.StartColumnNumber -eq $__vp_column
+            $node.Extent.StartLineNumber -eq $__lined_line -and $node.Extent.StartColumnNumber -eq $__lined_column
         }, $true)
     }
 }
-if ($__vp_command) {
-    $__vp_index = 0
-    $__vp_elements = $__vp_command.CommandElements
-    for ($__vp_i = 1; $__vp_i -lt $__vp_elements.Count; $__vp_i++) {
-        $__vp_element = $__vp_elements[$__vp_i]
+if ($__lined_command) {
+    $__lined_index = 0
+    $__lined_elements = $__lined_command.CommandElements
+    for ($__lined_i = 1; $__lined_i -lt $__lined_elements.Count; $__lined_i++) {
+        $__lined_element = $__lined_elements[$__lined_i]
         # A preceding splat has an unknown length. Leave $args unchanged rather
         # than reading caller variables, which may have changed or belong to another scope.
-        if ($__vp_element -is [System.Management.Automation.Language.VariableExpressionAst] -and $__vp_element.Splatted) {
+        if ($__lined_element -is [System.Management.Automation.Language.VariableExpressionAst] -and $__lined_element.Splatted) {
             break
         }
         # Only a parameter AST can be consumed. After --%, the separator is literal.
-        if ($__vp_element -is [System.Management.Automation.Language.CommandParameterAst] -and $__vp_element.Extent.Text -ceq '--') {
-            if ($__vp_index -le $args.Count) {
-                $__vp_arguments = [System.Collections.Generic.List[object]]::new()
-                $__vp_arguments.AddRange($args)
-                $__vp_arguments.Insert($__vp_index, '--')
-                $args = $__vp_arguments.ToArray()
+        if ($__lined_element -is [System.Management.Automation.Language.CommandParameterAst] -and $__lined_element.Extent.Text -ceq '--') {
+            if ($__lined_index -le $args.Count) {
+                $__lined_arguments = [System.Collections.Generic.List[object]]::new()
+                $__lined_arguments.AddRange($args)
+                $__lined_arguments.Insert($__lined_index, '--')
+                $args = $__lined_arguments.ToArray()
             }
             break
         }
-        $__vp_index++
-        if ($__vp_element -is [System.Management.Automation.Language.CommandParameterAst] -and $__vp_element.Argument) {
-            $__vp_index++
+        $__lined_index++
+        if ($__lined_element -is [System.Management.Automation.Language.CommandParameterAst] -and $__lined_element.Argument) {
+            $__lined_index++
         }
     }
 }
-$__vp_command_index = 0
+$__lined_command_index = 0
 if ($args.Count -ge 1) {
     if ($args[0] -eq "-C") {
-        $__vp_command_index = 2
+        $__lined_command_index = 2
     } elseif ("$($args[0])" -like "-C?*") {
-        $__vp_command_index = 1
+        $__lined_command_index = 1
     }
 }
 # Intercept `lined env use` to set/unset LINED_NODE_VERSION in the current session.
-if ($args.Count -ge ($__vp_command_index + 2) -and $args[$__vp_command_index] -eq "env" -and $args[$__vp_command_index + 1] -eq "use") {
+if ($args.Count -ge ($__lined_command_index + 2) -and $args[$__lined_command_index] -eq "env" -and $args[$__lined_command_index + 1] -eq "use") {
     if ($args -contains "-h" -or $args -contains "--help") {
-        & (Join-Path $__vp_bin "lined") @args
+        & (Join-Path $__lined_bin "lined") @args
         exit $LASTEXITCODE
     }
     $previousEvalEnable = $env:LINED_ENV_USE_EVAL_ENABLE
@@ -1243,7 +1243,7 @@ if ($args.Count -ge ($__vp_command_index + 2) -and $args[$__vp_command_index] -e
         $env:LINED_SHELL = "pwsh"
         # Windows PowerShell 5.1 treats native stderr as an error when redirected.
         $ErrorActionPreference = "Continue"
-        $output = & (Join-Path $__vp_bin "lined") @args 2>&1 | ForEach-Object {
+        $output = & (Join-Path $__lined_bin "lined") @args 2>&1 | ForEach-Object {
             if ($_ -is [System.Management.Automation.ErrorRecord]) {
                 Write-Host $_.Exception.Message
             } else {
@@ -1259,7 +1259,7 @@ if ($args.Count -ge ($__vp_command_index + 2) -and $args[$__vp_command_index] -e
         Invoke-Expression ($output -join "`n")
     }
 } else {
-    & (Join-Path $__vp_bin "lined") @args
+    & (Join-Path $__lined_bin "lined") @args
 }
 # Exits only this script, preserving the caller's session and native exit code.
 exit $LASTEXITCODE
@@ -1280,14 +1280,14 @@ pub(crate) fn lined_use_cmd_content(config: &lined_shared::EnvConfig) -> String 
         setlocal
         set LINED_ENV_USE_EVAL_ENABLE=1
         set LINED_SHELL=cmd
-        {export_lines}set "__VP_USE_OUT=%TEMP%\lined-use-%RANDOM%-%RANDOM%.tmp"
-        "{lined_exe}" env use %* > "%__VP_USE_OUT%"
-        set "__VP_USE_STATUS=%ERRORLEVEL%"
-        endlocal & set "__VP_USE_OUT=%__VP_USE_OUT%" & set "__VP_USE_STATUS=%__VP_USE_STATUS%"
-        {export_lines}if "%__VP_USE_STATUS%"=="0" for /f "usebackq delims=" %%i in ("%__VP_USE_OUT%") do %%i
-        del /q "%__VP_USE_OUT%" >nul 2>&1
-        set "__VP_USE_OUT="
-        set "__VP_USE_STATUS=" & exit /b %__VP_USE_STATUS%
+        {export_lines}set "__LINED_USE_OUT=%TEMP%\lined-use-%RANDOM%-%RANDOM%.tmp"
+        "{lined_exe}" env use %* > "%__LINED_USE_OUT%"
+        set "__LINED_USE_STATUS=%ERRORLEVEL%"
+        endlocal & set "__LINED_USE_OUT=%__LINED_USE_OUT%" & set "__LINED_USE_STATUS=%__LINED_USE_STATUS%"
+        {export_lines}if "%__LINED_USE_STATUS%"=="0" for /f "usebackq delims=" %%i in ("%__LINED_USE_OUT%") do %%i
+        del /q "%__LINED_USE_OUT%" >nul 2>&1
+        set "__LINED_USE_OUT="
+        set "__LINED_USE_STATUS=" & exit /b %__LINED_USE_STATUS%
         "#,
         lined_exe = lined_exe.as_path().display(),
         export_lines = export_lines
@@ -1430,9 +1430,9 @@ fn render_env_content(
                 escape_posix_double_quoted_string,
             );
             ENV_TEMPLATE_POSIX
-                .replace("__VP_FALLBACK_BIN__", &fallback_path_ref)
+                .replace("__LINED_FALLBACK_BIN__", &fallback_path_ref)
                 .replace("__ENV_EXPORTS__", &dir_envs)
-                .replace("__VP_BIN__", &bin_path_ref)
+                .replace("__LINED_BIN__", &bin_path_ref)
         }
         EnvShell::Fish => {
             let bin_path_ref = escape_home_relative_double_quoted_path(
@@ -1444,9 +1444,9 @@ fn render_env_content(
                 escape_fish_double_quoted_string,
             );
             ENV_TEMPLATE_FISH
-                .replace("__VP_FALLBACK_BIN__", &fallback_path_ref)
+                .replace("__LINED_FALLBACK_BIN__", &fallback_path_ref)
                 .replace("__ENV_EXPORTS__", &dir_envs)
-                .replace("__VP_BIN__", &bin_path_ref)
+                .replace("__LINED_BIN__", &bin_path_ref)
         }
         EnvShell::Nu => {
             // Nushell requires `~` instead of `$HOME` in string literals — `$HOME` is not
@@ -1457,11 +1457,11 @@ fn render_env_content(
             ENV_TEMPLATE_NU
                 .replace('%', nu_syntax.builtin_prefix())
                 .replace(
-                    "__VP_FALLBACK_BIN__",
+                    "__LINED_FALLBACK_BIN__",
                     &escape_nu_double_quoted_string(&render_nu_path_ref(&fallback_path_ref)),
                 )
                 .replace("__ENV_EXPORTS__", &dir_envs)
-                .replace("__VP_BIN__", &bin_path_ref_nu)
+                .replace("__LINED_BIN__", &bin_path_ref_nu)
         }
         EnvShell::Powershell => {
             // PowerShell uses the actual absolute path (not $HOME-relative)
@@ -1469,11 +1469,11 @@ fn render_env_content(
                 escape_powershell_single_quoted_string(&dirs.bin.as_path().display().to_string());
             ENV_TEMPLATE_PS1
                 .replace(
-                    "__VP_FALLBACK_BIN_WIN__",
+                    "__LINED_FALLBACK_BIN_WIN__",
                     &escape_powershell_single_quoted_string(&dirs.fallback_bin().to_string()),
                 )
                 .replace("__ENV_EXPORTS__", &dir_envs)
-                .replace("__VP_BIN_WIN__", &bin_path_win)
+                .replace("__LINED_BIN_WIN__", &bin_path_win)
         }
     }
 }
@@ -1489,7 +1489,7 @@ fn render_env_content(
 pub(crate) async fn create_env_files() -> Result<(), Error> {
     let config = lined_shared::EnvConfig::get();
     let ps1_wrapper = LINED_WRAPPER_PS1.replace(
-        "__VP_BIN_WIN__",
+        "__LINED_BIN_WIN__",
         &escape_powershell_single_quoted_string(&config.dirs.bin.to_string()),
     );
     // Like env.ps1, the wrapper needs a BOM for non-ASCII paths on PowerShell 5.1.
@@ -1962,10 +1962,10 @@ mod tests {
                 let nu_content = render_env_content(EnvShell::Nu, &config, NuSyntax::BuiltinSigil);
                 let ps_content =
                     render_env_content(EnvShell::Powershell, &config, NuSyntax::BuiltinSigil);
-                assert!(posix_content.contains(&format!("__vp_bin=\"{posix_bin_ref}\"")));
+                assert!(posix_content.contains(&format!("__lined_bin=\"{posix_bin_ref}\"")));
                 assert!(fish_content.contains(&format!("contains -i -- \"{fish_bin_ref}\"")));
                 assert!(nu_content.contains(&format!("prepend \"{nu_bin_ref}\"")));
-                assert!(ps_content.contains(&format!("$__vp_bin = '{ps_bin_ref}'")));
+                assert!(ps_content.contains(&format!("$__lined_bin = '{ps_bin_ref}'")));
                 for content in [&posix_content, &fish_content, &nu_content, &ps_content] {
                     assert!(!content.contains("LINED_BIN_DIR"));
                     assert!(!content.contains("LINED_DATA_DIR"));
@@ -2082,8 +2082,8 @@ mod tests {
 
         let nu_content = tokio::fs::read_to_string(home.join("env.nu")).await.unwrap();
         assert!(
-            !nu_content.contains("__VP_BIN__"),
-            "env.nu should not contain __VP_BIN__ placeholder"
+            !nu_content.contains("__LINED_BIN__"),
+            "env.nu should not contain __LINED_BIN__ placeholder"
         );
         assert!(
             nu_content.contains("~/bin"),
@@ -2120,12 +2120,12 @@ mod tests {
 
                 // Placeholder should be fully replaced
                 assert!(
-                    !env_content.contains("__VP_BIN__"),
-                    "env file should not contain __VP_BIN__ placeholder"
+                    !env_content.contains("__LINED_BIN__"),
+                    "env file should not contain __LINED_BIN__ placeholder"
                 );
                 assert!(
-                    !fish_content.contains("__VP_BIN__"),
-                    "env.fish file should not contain __VP_BIN__ placeholder"
+                    !fish_content.contains("__LINED_BIN__"),
+                    "env.fish file should not contain __LINED_BIN__ placeholder"
                 );
                 assert!(
                     !env_content.contains("__ENV_EXPORTS__")
@@ -2209,17 +2209,17 @@ mod tests {
 
                 // Verify PATH guard structure: a single split pass drops every duplicate.
                 assert!(
-                    env_content.contains("for __vp_dir in $__vp_path; do"),
+                    env_content.contains("for __lined_dir in $__lined_path; do"),
                     "env file should contain a PATH cleanup loop"
                 );
                 assert!(
-                    env_content.contains("\"$__vp_bin\"|\"$__vp_fallback\") ;;"),
+                    env_content.contains("\"$__lined_bin\"|\"$__lined_fallback\") ;;"),
                     "env file should check for existing bin in PATH"
                 );
                 // Verify it re-prepends exactly once after cleanup.
                 assert!(
                     env_content
-                        .contains("export PATH=\"${__vp_bin}${PATH:+:${PATH}}:${__vp_fallback}\""),
+                        .contains("export PATH=\"${__lined_bin}${PATH:+:${PATH}}:${__lined_fallback}\""),
                     "env file should prepend bin to PATH after removing duplicates"
                 );
             },
@@ -2244,7 +2244,7 @@ mod tests {
                     "env.fish should check for existing bin in PATH"
                 );
                 assert!(
-                    fish_content.contains("set -e PATH[$__vp_idx]"),
+                    fish_content.contains("set -e PATH[$__lined_idx]"),
                     "env.fish should remove existing entry"
                 );
                 assert!(fish_content.contains("set -gx PATH"), "env.fish should set PATH globally");
@@ -2313,7 +2313,7 @@ mod tests {
                     "env file should check for 'use' subcommand"
                 );
                 assert!(
-                    env_content.contains("eval \"$__vp_out\""),
+                    env_content.contains("eval \"$__lined_out\""),
                     "env file should eval the output"
                 );
                 assert!(
@@ -2342,11 +2342,11 @@ mod tests {
                     "env.fish file should contain lined function"
                 );
                 assert!(
-                    fish_content.contains("\"$argv[$__vp_command_index]\" = \"env\""),
+                    fish_content.contains("\"$argv[$__lined_command_index]\" = \"env\""),
                     "env.fish should check for 'env' subcommand"
                 );
                 assert!(
-                    fish_content.contains("\"$argv[$__vp_next_index]\" = \"use\""),
+                    fish_content.contains("\"$argv[$__lined_next_index]\" = \"use\""),
                     "env.fish should check for 'use' subcommand"
                 );
             },
@@ -2379,8 +2379,8 @@ mod tests {
                 assert!(wrapper.contains("exit $LASTEXITCODE"));
                 // Should not contain placeholders
                 assert!(
-                    !ps1_content.contains("__VP_BIN_WIN__") && !wrapper.contains("__VP_BIN_WIN__"),
-                    "PowerShell scripts should not contain __VP_BIN_WIN__ placeholders"
+                    !ps1_content.contains("__LINED_BIN_WIN__") && !wrapper.contains("__LINED_BIN_WIN__"),
+                    "PowerShell scripts should not contain __LINED_BIN_WIN__ placeholders"
                 );
             },
         )
@@ -2416,7 +2416,7 @@ mod tests {
                 assert!(cmd_content.contains("setlocal\r\n"));
                 assert!(cmd_content.contains("set LINED_SHELL=cmd\r\n"));
                 assert!(
-                    cmd_content.contains("exit /b %__VP_USE_STATUS%"),
+                    cmd_content.contains("exit /b %__LINED_USE_STATUS%"),
                     "lined-use.cmd should preserve the lined env use exit status"
                 );
             },

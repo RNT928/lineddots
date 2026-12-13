@@ -79,8 +79,8 @@ s=$(dirname "$(dirname "$0")")/$n
 
 # A checkout path containing ':' cannot be part of a PATH entry.
 case "$PWD" in
-  *:*) __vp_hook_prefix= ;;
-  *) __vp_hook_prefix="$PWD/" ;;
+  *:*) __lined_hook_prefix= ;;
+  *) __lined_hook_prefix="$PWD/" ;;
 esac
 i="\${XDG_CONFIG_HOME:-$HOME/.config}/lined/hooks-init.sh"
 [ ! -f "$i" ] && i="\${XDG_CONFIG_HOME:-$HOME/.config}/husky/init.sh"
@@ -96,13 +96,13 @@ case "$d" in
     d=$(CDPATH= cd "$d" && pwd -P) || exit 1
     ;;
   .|/*|*:*) ;;
-  *) d="$__vp_hook_prefix$d" ;;
+  *) d="$__lined_hook_prefix$d" ;;
 esac
-__vp_shell=/bin/sh
-[ -x "$__vp_shell" ] || __vp_shell=$(command -v sh)
+__lined_shell=/bin/sh
+[ -x "$__lined_shell" ] || __lined_shell=$(command -v sh)
 
 export PATH="$d/node_modules/.bin:$PATH"
-"$__vp_shell" -e "$s" "$@"
+"$__lined_shell" -e "$s" "$@"
 c=$?
 
 [ $c != 0 ] && echo "LINED - $n script failed (code $c)"

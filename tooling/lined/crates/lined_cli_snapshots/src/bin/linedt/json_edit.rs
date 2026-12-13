@@ -5,7 +5,7 @@
 /// created as needed.
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let [file, dot_path, raw_value] = args else {
-        return Err("Usage: vpt json-edit <file> <dot-path> <value>".into());
+        return Err("Usage: linedt json-edit <file> <dot-path> <value>".into());
     };
 
     let path = std::path::Path::new(file);

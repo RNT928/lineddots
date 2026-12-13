@@ -113,7 +113,7 @@ it.each([false, true])(
           timeout: 10_000,
           env: {
             ...process.env,
-            SNAP_LOCAL_VP_PACKAGES_DIR: '',
+            SNAP_LOCAL_LINED_PACKAGES_DIR: '',
             NPM_CONFIG_REGISTRY: 'https://127.0.0.1:9',
             YARN_GLOBAL_FOLDER: 'unchanged',
           },
@@ -150,7 +150,7 @@ it('isolates and cleans the platform temp directory used by bunx on each registr
       cwd: path.dirname(script),
       encoding: 'utf8',
       timeout: 10_000,
-      env: { ...process.env, SNAP_LOCAL_VP_PACKAGES_DIR: '' },
+      env: { ...process.env, SNAP_LOCAL_LINED_PACKAGES_DIR: '' },
     });
     const result = JSON.parse(output);
     expect(result.platformTemporary).toBe(path.join(result.cache, '.tmp'));
@@ -229,7 +229,7 @@ it.each([false, true])(
           cwd: root,
           encoding: 'utf8',
           timeout: 10_000,
-          env: { ...process.env, SNAP_LOCAL_VP_PACKAGES_DIR: '' },
+          env: { ...process.env, SNAP_LOCAL_LINED_PACKAGES_DIR: '' },
         },
       );
       expect(output.trim().split(/\r?\n/)).toEqual(

@@ -5,7 +5,7 @@
 /// content guards short-circuit under the runner's failure flow.
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let [path, pattern] = args else {
-        return Err("Usage: vpt grep-file <path> <pattern>".into());
+        return Err("Usage: linedt grep-file <path> <pattern>".into());
     };
     match std::fs::read_to_string(path) {
         Ok(content) => {

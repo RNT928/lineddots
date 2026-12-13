@@ -1,6 +1,6 @@
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if args.len() < 3 {
-        return Err("Usage: vpt replace-file-content <filename> <searchValue> <newValue>".into());
+        return Err("Usage: linedt replace-file-content <filename> <searchValue> <newValue>".into());
     }
     let filename = &args[0];
     let search_value = &args[1];

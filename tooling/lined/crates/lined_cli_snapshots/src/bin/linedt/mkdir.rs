@@ -8,7 +8,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     if paths.is_empty() {
-        return Err("Usage: vpt mkdir [-p] <path>...".into());
+        return Err("Usage: linedt mkdir [-p] <path>...".into());
     }
     for path in paths {
         if parents {

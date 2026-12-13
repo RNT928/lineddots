@@ -1,10 +1,10 @@
-//! `vpt print-color <color> <text>...` — prints `text` wrapped in an ANSI SGR
+//! `linedt print-color <color> <text>...` — prints `text` wrapped in an ANSI SGR
 //! escape sequence when `FORCE_COLOR` is set to a non-zero value, otherwise
 //! prints plain text. Used by e2e tests to verify color-env handling.
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if args.len() < 2 {
-        return Err("Usage: vpt print-color <color> <text>...".into());
+        return Err("Usage: linedt print-color <color> <text>...".into());
     }
     let color = args[0].as_str();
     let text = args[1..].join(" ");

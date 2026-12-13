@@ -15,7 +15,7 @@ fn successful_cases_only_write_timings() {
         report.artifact_path("registry.jsonl").unwrap(),
         Some(tmp.path().join("registry.jsonl"))
     );
-    report.capture("vpt print", "not a failure");
+    report.capture("linedt print", "not a failure");
     report.actual("# snapshot\n");
     report.finish(None, None).unwrap();
     assert!(!tmp.path().join("output.txt").exists());

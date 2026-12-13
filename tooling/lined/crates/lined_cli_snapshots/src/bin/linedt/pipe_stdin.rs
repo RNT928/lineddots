@@ -6,11 +6,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let sep = args
         .iter()
         .position(|a| a == "--")
-        .ok_or("Usage: vpt pipe-stdin <data> -- <command> [args...]")?;
+        .ok_or("Usage: linedt pipe-stdin <data> -- <command> [args...]")?;
     let data = &args[..sep].join(" ");
     let cmd_args = &args[sep + 1..];
     if cmd_args.is_empty() {
-        return Err("Usage: vpt pipe-stdin <data> -- <command> [args...]".into());
+        return Err("Usage: linedt pipe-stdin <data> -- <command> [args...]".into());
     }
 
     let mut child = std::process::Command::new(&cmd_args[0])

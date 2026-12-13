@@ -42,11 +42,11 @@ fn collects_setup_steps_and_overrides_without_duplicate_downloads() {
     let mut manifest = PackageManagerPrewarm::default();
     manifest.package_json(&json!({"packageManager": "bun@1.2.3"}));
     manifest.env([("LINED_BUN_VERSION", "1.2.3"), ("LINED_PACKAGE_MANAGER", "bun@2.0.0")]);
-    step(&mut manifest, &["vpt", "json-edit", "sub/package.json", "packageManager", "bun@3.0.0"]);
+    step(&mut manifest, &["linedt", "json-edit", "sub/package.json", "packageManager", "bun@3.0.0"]);
     step(
         &mut manifest,
         &[
-            "vpt",
+            "linedt",
             "json-edit",
             "package.json",
             "devEngines.packageManager",
@@ -55,7 +55,7 @@ fn collects_setup_steps_and_overrides_without_duplicate_downloads() {
     );
     step(
         &mut manifest,
-        &["vpt", "write-file", "package.json", r#"{"packageManager":"bun@5.0.0"}"#],
+        &["linedt", "write-file", "package.json", r#"{"packageManager":"bun@5.0.0"}"#],
     );
     step(&mut manifest, &["lined", "env", "default", "bun@6.0.0"]);
     let urls = manifest.urls("bun-windows-x64");
@@ -69,8 +69,8 @@ fn collects_setup_steps_and_overrides_without_duplicate_downloads() {
 fn changing_a_step_pin_changes_the_archive_to_prepare() {
     let mut before = PackageManagerPrewarm::default();
     let mut after = PackageManagerPrewarm::default();
-    step(&mut before, &["vpt", "json-edit", "package.json", "packageManager", "bun@1.0.0"]);
-    step(&mut after, &["vpt", "json-edit", "package.json", "packageManager", "bun@2.0.0"]);
+    step(&mut before, &["linedt", "json-edit", "package.json", "packageManager", "bun@1.0.0"]);
+    step(&mut after, &["linedt", "json-edit", "package.json", "packageManager", "bun@2.0.0"]);
     assert!(before.urls("bun-windows-x64")[0].ends_with("-1.0.0.tgz"));
     assert!(after.urls("bun-windows-x64")[0].ends_with("-2.0.0.tgz"));
 }
@@ -83,10 +83,10 @@ fn ignores_assertions_other_managers_and_floating_specs() {
         "devDependencies": {"bun": "99.0.0"}
     }));
     manifest.env([("EXPECTED_BUN_VERSION", "99.0.0"), ("LINED_BUN_VERSION", "latest")]);
-    step(&mut manifest, &["vpt", "print", "bun@99.0.0"]);
+    step(&mut manifest, &["linedt", "print", "bun@99.0.0"]);
     step(
         &mut manifest,
-        &["vpt", "write-file", "example.json", r#"{"packageManager":"bun@99.0.0"}"#],
+        &["linedt", "write-file", "example.json", r#"{"packageManager":"bun@99.0.0"}"#],
     );
     step(&mut manifest, &["node", "-e", "console.log('bun@99.0.0')"]);
     for spec in ["bun@latest", "bun@^1.0.0", "bun@>=2", "bun@1.2"] {
@@ -119,7 +119,7 @@ fn prepares_pnpm_project_pins_and_independent_session_overrides() {
     manifest.package_json(&json!({"packageManager": "pnpm@10.18.0"}));
     manifest.env([("LINED_PACKAGE_MANAGER", "pnpm@10.19.0"), ("LINED_PNPM_VERSION", "10.21.0")]);
     step(&mut manifest, &["lined", "env", "use", "pnpm@10.20.0"]);
-    step(&mut manifest, &["vpt", "json-edit", "package.json", "packageManager", "pnpm@10.19.0"]);
+    step(&mut manifest, &["linedt", "json-edit", "package.json", "packageManager", "pnpm@10.19.0"]);
     manifest.package_json(&json!({
         "devEngines": {
             "packageManager": {"name": "pnpm", "version": "11.0.6+sha512.deadbeef"}

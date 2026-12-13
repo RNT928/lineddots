@@ -4,7 +4,7 @@
 > Sections below describe the design as shipped; the trailing "Resolved
 > Decisions" list reflects every decision that landed during
 > implementation, including ones that emerged from review (`.npmrc`
-> registry/auth, `__vp_` reserved prefix, sanitized cache host segment,
+> registry/auth, `__lined_` reserved prefix, sanitized cache host segment,
 > and others). The "Implementation State" section near the bottom
 > points at the concrete files.
 
@@ -192,7 +192,7 @@ The manifest lives at `createConfig.templates` in `@org/create`'s `package.json`
 | Field                                  | Type              | Required | Notes                                                                                                                                                                                                                                                                                                                                                                                  |
 | -------------------------------------- | ----------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `createConfig.templates`               | `TemplateEntry[]` | yes      | Non-empty array. Empty arrays are treated as "no manifest" (fall through to `@org/create` run).                                                                                                                                                                                                                                                                                        |
-| `createConfig.templates[].name`        | `string`          | yes      | Kebab-case. Used for `lined create @org:<name>` direct selection. Must be unique within the array. Names starting with `__vp_` are reserved for internal sentinel values and rejected at schema validation.                                                                                                                                                                               |
+| `createConfig.templates[].name`        | `string`          | yes      | Kebab-case. Used for `lined create @org:<name>` direct selection. Must be unique within the array. Names starting with `__lined_` are reserved for internal sentinel values and rejected at schema validation.                                                                                                                                                                               |
 | `createConfig.templates[].description` | `string`          | yes      | One-line description shown in the picker.                                                                                                                                                                                                                                                                                                                                              |
 | `createConfig.templates[].template`    | `string`          | yes      | One of: (a) an npm package specifier (`@your-org/template-web`, optionally `@version`), (b) a GitHub URL (`github:user/repo`, `https://github.com/...`), (c) a `vite:*` builtin, (d) a local workspace package name, or (e) a relative path (`./templates/demo`, `../foo`) that resolves against the enclosing `@org/create` package root. See "Bundled subdirectory templates" below. |
 | `createConfig.templates[].monorepo`    | `boolean`         | no       | If `true`, marks this entry as a _monorepo-creating_ template. Hidden from the picker when `lined create` is invoked inside an existing monorepo. Mirrors the built-in behavior that filters `vite:monorepo` out of `getInitialTemplateOptions` (`packages/cli/src/create/initial-template-options.ts:9-31`). Defaults to `false`.                                                        |
@@ -805,7 +805,7 @@ landings:
 
 | Module                                          | Role                                                                                                                 |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `packages/cli/src/create/org-manifest.ts`       | `parseOrgScopedSpec`, `readOrgManifest`, schema validation (incl. `__vp_` reserved-prefix check).                    |
+| `packages/cli/src/create/org-manifest.ts`       | `parseOrgScopedSpec`, `readOrgManifest`, schema validation (incl. `__lined_` reserved-prefix check).                    |
 | `packages/cli/src/create/org-resolve.ts`        | `resolveOrgManifestForCreate`, `getConfiguredDefaultTemplate`, picker / `--no-interactive` table dispatch.           |
 | `packages/cli/src/create/org-picker.ts`         | `pickOrgTemplate` interactive picker, escape-hatch entry, context-aware filtering.                                   |
 | `packages/cli/src/create/org-tarball.ts`        | `ensureOrgPackageExtracted`, `resolveBundledPath`, `sanitizeHostForPath`, integrity verification, mode preservation. |
@@ -1022,8 +1022,8 @@ lined create vite:library
   the resolver only sends the matching `_authToken` / `_auth` /
   username:\_password on a 401/403 challenge so public registries never
   see the token.
-- **Reserved `__vp_` prefix on entry names**: schema validation rejects
-  manifest names starting with `__vp_`. Internal sentinel values (e.g.
+- **Reserved `__lined_` prefix on entry names**: schema validation rejects
+  manifest names starting with `__lined_`. Internal sentinel values (e.g.
   the picker's escape-hatch UUID) live under that prefix and can never
   collide with a user-authored entry.
 - **Registry-aware cache key**: cache path includes a

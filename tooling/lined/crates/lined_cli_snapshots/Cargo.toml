@@ -9,8 +9,8 @@ rust-version.workspace = true
 description = "PTY-based CLI snapshot test suite for lined (dev-only, never packaged)"
 
 [[bin]]
-name = "vpt"
-path = "src/bin/vpt/main.rs"
+name = "linedt"
+path = "src/bin/linedt/main.rs"
 test = false
 
 [dependencies]

@@ -11,9 +11,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let sep = args
         .iter()
         .position(|arg| arg == "--")
-        .ok_or("Usage: vpt head-lines <count> -- <command> [args...]")?;
+        .ok_or("Usage: linedt head-lines <count> -- <command> [args...]")?;
     if sep != 1 || args.len() <= sep + 1 {
-        return Err("Usage: vpt head-lines <count> -- <command> [args...]".into());
+        return Err("Usage: linedt head-lines <count> -- <command> [args...]".into());
     }
 
     let count = args[0].parse::<usize>()?;

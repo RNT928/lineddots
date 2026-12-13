@@ -74,7 +74,7 @@ New layout (names open to bikeshedding):
 crates/lined_cli_snapshots/          # dev-only crate, never published or packaged
 ├── Cargo.toml                      # publish = false; dev-deps: libtest-mimic,
 │                                   #   vt_pty_terminal_test, vt_snapshot_test
-├── src/bin/vpt.rs                  # test utility multitool (own bin target)
+├── src/bin/linedt.rs                  # test utility multitool (own bin target)
 └── tests/cli_snapshots/
     ├── main.rs                     # libtest-mimic runner (harness = false)
     ├── redact.rs                   # output normalization
@@ -90,14 +90,14 @@ crates/lined_cli_snapshots/          # dev-only crate, never published or packag
                 └── <case>.md       # recorded snapshots
 ```
 
-The runner is a dedicated workspace crate, not a test target of `crates/lined_global_cli`. The product crate stays untouched: no test-only bin in its target list, no `vpt` dependencies in its dependency graph, no packaging exclusions to maintain. `vpt` is a bin target of the runner crate itself, so `CARGO_BIN_EXE_vpt` still resolves it for free.
+The runner is a dedicated workspace crate, not a test target of `crates/lined_global_cli`. The product crate stays untouched: no test-only bin in its target list, no `linedt` dependencies in its dependency graph, no packaging exclusions to maintain. `linedt` is a bin target of the runner crate itself, so `CARGO_BIN_EXE_linedt` still resolves it for free.
 
 The one thing this layout gives up is `CARGO_BIN_EXE_vp` (Cargo only sets it for tests of the package that defines the binary). Instead the runner resolves `lined` at runtime from its own executable location: test binaries run from `target/<profile>/deps/`, so the global binary sits in the parent directory (the same technique `assert_cmd::cargo_bin` uses). A runtime lookup is also friendlier to the Windows CI flow, where nextest archives are built on Linux and run on another machine, than a compile-time absolute path baked in by `env!`. Build ordering is handled by the entry-point recipe (`just snapshot-test` and the pnpm wrapper run `cargo build -p lined_global_cli` before `cargo test -p lined_cli_snapshots`); if the binary is missing, the runner fails fast with that instruction rather than testing a stale build.
 
 Execution flow per case:
 
 1. Copy the fixture directory to a fresh temp dir (so workspace-root discovery stops there, and cases can mutate files freely).
-2. Provision the case environment: temp `LINED_HOME`, temp npm global prefix, cleared env rebuilt from a fixed baseline, `PATH` composed from a per-case bin dir (the selected `lined` flavor, `vpt`, node) plus minimal system dirs.
+2. Provision the case environment: temp `LINED_HOME`, temp npm global prefix, cleared env rebuilt from a fixed baseline, `PATH` composed from a per-case bin dir (the selected `lined` flavor, `linedt`, node) plus minimal system dirs.
 3. For each step: spawn the argv in a fresh PTY (500x500 grid, `TERM=xterm-256color`), run its `interactions` (each `expect-milestone` captures a screen), wait for exit or kill on timeout, capture the final screen, redact, and append to the case's Markdown document.
 4. Compare the document against `snapshots/<case>.md`; on mismatch write `<case>.md.new` and fail with a unified diff. With `UPDATE_SNAPSHOTS=1`, write the snapshot instead.
 
@@ -159,7 +159,7 @@ steps = [
 
 Semantics:
 
-- `argv[0]` may be `lined`, `linedr`, `linedx`, `vpt`, or an allow-listed real tool (`node`, `git`, `npm`, `pnpm`, `yarn`, `bun`). Everything else (file inspection, setup, assertions) goes through `vpt` so behavior is identical on Windows. There is no shell: no `&&`, no redirection, no comment stripping, no glob surprises.
+- `argv[0]` may be `lined`, `linedr`, `linedx`, `linedt`, or an allow-listed real tool (`node`, `git`, `npm`, `pnpm`, `yarn`, `bun`). Everything else (file inspection, setup, assertions) goes through `linedt` so behavior is identical on Windows. There is no shell: no `&&`, no redirection, no comment stripping, no glob surprises.
 - Steps run sequentially. Nonzero exit codes are recorded in the snapshot (`**Exit code:** N`) and execution continues; a step timeout kills the child, records `timeout`, and skips the remaining steps.
 - `snapshot = false` replaces today's `ignoreOutput` with the same on-success-only semantics: the step heading and exit code still appear and a failing step keeps its screen for diagnosis; only successful output is omitted.
 - `tty = false` spawns with pipes instead of a PTY for cases that specifically test piped/CI-style output. The default is a real PTY, which flips today's default: the CLI under test sees a TTY unless the case says otherwise, matching what users see.
@@ -311,36 +311,36 @@ Redaction runs on captured screens before they enter the snapshot, ported from v
 
 What should shrink or disappear relative to today's ~50 regexes: spinner-frame masking (the grid shows the rendered final state, not animation frames), ANSI cleanup (plain capture strips styling), package-manager progress-line masking (progress renders in place on a grid instead of accumulating in a byte stream), and stdout/stderr interleaving hacks (both feed one terminal, which is what users see anyway). The redaction module should start minimal and grow only on demonstrated need; every regex added back is a determinism bug worth understanding first.
 
-## The vpt test utility
+## The linedt test utility
 
-`vpt` is a small Rust multitool (a bin target of `crates/lined_cli_snapshots`, so its dependencies never touch the product crates) replacing the shell built-ins that dominate the old corpus (427 `cat`, 141 `test`, plus `mkdir`/`rm`/`ls`/`echo`/`cp`/`chmod`/`printf` and `json-edit`).
+`linedt` is a small Rust multitool (a bin target of `crates/lined_cli_snapshots`, so its dependencies never touch the product crates) replacing the shell built-ins that dominate the old corpus (427 `cat`, 141 `test`, plus `mkdir`/`rm`/`ls`/`echo`/`cp`/`chmod`/`printf` and `json-edit`).
 
-It is deliberately not a new design. vite-task's `vtt` multitool already covers almost all of this surface with 20 subcommands, so `vpt` adopts `vtt`'s subcommand names and semantics verbatim wherever they overlap and ports the implementations (they are std-only by design, a few dozen lines each). Keeping the contract identical means fixtures, snapshots, and habits transfer between the two repos.
+It is deliberately not a new design. vite-task's `vtt` multitool already covers almost all of this surface with 20 subcommands, so `linedt` adopts `vtt`'s subcommand names and semantics verbatim wherever they overlap and ports the implementations (they are std-only by design, a few dozen lines each). Keeping the contract identical means fixtures, snapshots, and habits transfer between the two repos.
 
 Setup and assertion subcommands (replacing shell built-ins in old cases), all `vtt`-aligned:
 
 | Subcommand                                                       | Replaces                                          |
 | ---------------------------------------------------------------- | ------------------------------------------------- |
-| `vpt print-file <file>`                                          | `cat` (snapshot file contents)                    |
-| `vpt stat-file <path>`                                           | `test -f x && echo ...` existence checks          |
-| `vpt write-file` / `vpt touch-file` / `vpt replace-file-content` | `echo`/`printf` redirects, in-place fixture edits |
-| `vpt list-dir` / `vpt mkdir` / `vpt rm` / `vpt cp`               | coreutils usage                                   |
-| `vpt grep-file <pattern> <file>`                                 | content assertions                                |
-| `vpt pipe-stdin <data> -- <argv>...`                             | piped-stdin scenarios without a shell             |
+| `linedt print-file <file>`                                          | `cat` (snapshot file contents)                    |
+| `linedt stat-file <path>`                                           | `test -f x && echo ...` existence checks          |
+| `linedt write-file` / `linedt touch-file` / `linedt replace-file-content` | `echo`/`printf` redirects, in-place fixture edits |
+| `linedt list-dir` / `linedt mkdir` / `linedt rm` / `linedt cp`               | coreutils usage                                   |
+| `linedt grep-file <pattern> <file>`                                 | content assertions                                |
+| `linedt pipe-stdin <data> -- <argv>...`                             | piped-stdin scenarios without a shell             |
 
 Payload subcommands, for cases where the command under test spawns other commands (`lined run` task execution, caching, cancellation, stdio passthrough), same as their `vtt` counterparts:
 
 | Subcommand                                                          | Purpose                                                               |
 | ------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `vpt print` / `vpt print-color` / `vpt print-env` / `vpt print-cwd` | deterministic task output; color, env, and cwd propagation into tasks |
-| `vpt check-tty` / `vpt read-stdin`                                  | stdio wiring of spawned tasks                                         |
-| `vpt exit <code>` / `vpt exit-on-ctrlc` / `vpt barrier`             | exit-code handling, cancellation, concurrency synchronization         |
+| `linedt print` / `linedt print-color` / `linedt print-env` / `linedt print-cwd` | deterministic task output; color, env, and cwd propagation into tasks |
+| `linedt check-tty` / `linedt read-stdin`                                  | stdio wiring of spawned tasks                                         |
+| `linedt exit <code>` / `linedt exit-on-ctrlc` / `linedt barrier`             | exit-code handling, cancellation, concurrency synchronization         |
 
-lined-specific additions with no `vtt` counterpart: `vpt json-edit <file> <dot-path> <value>` (the existing snap-tests `json-edit` helper for fixture manifest edits) and `vpt chmod`.
+lined-specific additions with no `vtt` counterpart: `linedt json-edit <file> <dot-path> <value>` (the existing snap-tests `json-edit` helper for fixture manifest edits) and `linedt chmod`.
 
-Reusing `vtt` itself was considered and rejected. Cargo git dependencies provide library code only, never a dependency's binaries, so obtaining the `vtt` executable would require an out-of-band `cargo install --git` pinned in lockstep with the other vite-task git deps across local dev, CI, and nextest archives. Reusing it as a library would mean depending on `vt_bin` and dragging the entire `vt` product tree (task engine, TUI, server, fspy) into the runner build for a handful of trivial helpers. And lined-specific subcommands would then need upstream PRs plus dep bumps before tests here could use them. If the duplication ever becomes a maintenance burden, the designated path is upstream extraction: vite-task moves the subcommands into a small library crate (as `vt_pty_terminal` already is for the emulator) and `vtt`/`vpt` become thin bin wrappers over it.
+Reusing `vtt` itself was considered and rejected. Cargo git dependencies provide library code only, never a dependency's binaries, so obtaining the `vtt` executable would require an out-of-band `cargo install --git` pinned in lockstep with the other vite-task git deps across local dev, CI, and nextest archives. Reusing it as a library would mean depending on `vt_bin` and dragging the entire `vt` product tree (task engine, TUI, server, fspy) into the runner build for a handful of trivial helpers. And lined-specific subcommands would then need upstream PRs plus dep bumps before tests here could use them. If the duplication ever becomes a maintenance burden, the designated path is upstream extraction: vite-task moves the subcommands into a small library crate (as `vt_pty_terminal` already is for the emulator) and `vtt`/`linedt` become thin bin wrappers over it.
 
-Everything `vpt` prints is deterministic and platform-identical, which directly attacks the biggest cause of the 182 Windows skips. The subcommand list grows as migration finds patterns worth first-classing; anything not worth a subcommand is a sign the old case was testing the shell, not lined.
+Everything `linedt` prints is deterministic and platform-identical, which directly attacks the biggest cause of the 182 Windows skips. The subcommand list grows as migration finds patterns worth first-classing; anything not worth a subcommand is a sign the old case was testing the shell, not lined.
 
 ## Local registry integration
 
@@ -355,8 +355,8 @@ The registry tool itself is unchanged; it already serves packed tarballs overlai
 ## CI integration
 
 - The suite is a cargo test target: `cargo build -p lined_global_cli` followed by `cargo test -p lined_cli_snapshots --test cli_snapshots`, wrapped in a `just snapshot-test` recipe. Sharding uses `cargo nextest --partition` instead of the custom `--shard=i/n` logic.
-- Both flavors run in CI from day one, in dedicated jobs. `cli-snapshot-test` (Linux and macOS, one leg per OS) builds `packages/cli/dist`, installs the release binary, and runs the full suite with the global flavor pointed at the installed binary via `LINED_SNAP_GLOBAL_VP`, so no second `lined_global_cli` compile is needed. (`LINED_SNAP_SKIP_FLAVORS` remains available for environments that cannot provide one of the flavors, e.g. local runs without a built `dist/`.)
-- The Windows story reuses the existing cross-compile infrastructure: `build-windows-tests` produces a dedicated `-p lined_cli_snapshots` nextest archive (carrying the test binary and `vpt`), and the `cli-snapshot-test-windows` job runs it on `windows-latest` with no Rust toolchain. The global `lined` comes prebuilt from `build-windows-cli` via `LINED_SNAP_GLOBAL_VP`, the JS CLI is built on the runner for the local flavor, and nextest's `--workspace-remap` rewrites `CARGO_MANIFEST_DIR`/`CARGO_BIN_EXE_vpt` at run time so the relocated binaries find fixtures and helpers in the checkout (the runner prefers those runtime values over compile-time paths for exactly this reason).
+- Both flavors run in CI from day one, in dedicated jobs. `cli-snapshot-test` (Linux and macOS, one leg per OS) builds `packages/cli/dist`, installs the release binary, and runs the full suite with the global flavor pointed at the installed binary via `LINED_SNAP_GLOBAL_LINED`, so no second `lined_global_cli` compile is needed. (`LINED_SNAP_SKIP_FLAVORS` remains available for environments that cannot provide one of the flavors, e.g. local runs without a built `dist/`.)
+- The Windows story reuses the existing cross-compile infrastructure: `build-windows-tests` produces a dedicated `-p lined_cli_snapshots` nextest archive (carrying the test binary and `linedt`), and the `cli-snapshot-test-windows` job runs it on `windows-latest` with no Rust toolchain. The global `lined` comes prebuilt from `build-windows-cli` via `LINED_SNAP_GLOBAL_LINED`, the JS CLI is built on the runner for the local flavor, and nextest's `--workspace-remap` rewrites `CARGO_MANIFEST_DIR`/`CARGO_BIN_EXE_linedt` at run time so the relocated binaries find fixtures and helpers in the checkout (the runner prefers those runtime values over compile-time paths for exactly this reason).
 - musl coverage keeps its Alpine container leg; `vt_pty_terminal` already serializes PTY spawn on musl internally.
 - Pass/fail is the test exit code. The `git diff` gate and `retry-failed-snap-tests.sh` do not apply to the new suite. If a case proves flaky, the fix is a milestone or a redaction rule, not a rerun; a temporary quarantine (`ignore = true` plus an issue) is the pressure valve.
 
@@ -405,7 +405,7 @@ Each old command string is parsed into a shell AST and translated:
 
 - Simple command: one argv step.
 - `a && b && c`: consecutive steps (the snapshot's recorded exit codes now carry the "must succeed" assertion; granularity changes are fine because snapshots are re-recorded anyway).
-- Coreutils and helpers (`cat`, `test -f ... && echo`, `mkdir`, `rm`, `ls`, `cp`, `chmod`, `echo`/`printf` redirects, `json-edit`): mapped to `vpt` equivalents.
+- Coreutils and helpers (`cat`, `test -f ... && echo`, `mkdir`, `rm`, `ls`, `cp`, `chmod`, `echo`/`printf` redirects, `json-edit`): mapped to `linedt` equivalents.
 - `node $SNAP_LOCAL_REGISTRY -- <cmd>`: sets `local-registry = true` and unwraps to `<cmd>`.
 - Anything else (pipes, `||`, subshells, unrecognized redirects): emitted as a step with a `TODO(migrate)` comment and listed in the report for hand conversion.
 
@@ -428,9 +428,9 @@ A TypeScript runner (node-pty plus a JS vt100 such as `@xterm/headless`) was con
 
 ### Dedicated runner crate, not a test target of `lined_global_cli`
 
-vite-task hosts its runner inside the product bin crate (`vt_bin`), which is what makes `CARGO_BIN_EXE_vt` available to its tests. Mirroring that here was considered and rejected. Bin targets cannot use dev-dependencies, so `vpt`'s dependencies would become regular dependencies of `lined_global_cli`, growing the product build graph with test-only code; every release build of the package would produce an extra binary that packaging must exclude forever; and the product crate's manifest would stop describing the product. A dedicated `crates/lined_cli_snapshots` (with `publish = false`, excluded from release builds entirely) keeps all of that out of the product. The price is resolving `lined` at runtime from the target directory instead of `env!("CARGO_BIN_EXE_vp")`, plus a build-ordering wrapper recipe; the runtime lookup is also the more robust choice for relocated nextest archives on Windows.
+vite-task hosts its runner inside the product bin crate (`vt_bin`), which is what makes `CARGO_BIN_EXE_vt` available to its tests. Mirroring that here was considered and rejected. Bin targets cannot use dev-dependencies, so `linedt`'s dependencies would become regular dependencies of `lined_global_cli`, growing the product build graph with test-only code; every release build of the package would produce an extra binary that packaging must exclude forever; and the product crate's manifest would stop describing the product. A dedicated `crates/lined_cli_snapshots` (with `publish = false`, excluded from release builds entirely) keeps all of that out of the product. The price is resolving `lined` at runtime from the target directory instead of `env!("CARGO_BIN_EXE_vp")`, plus a build-ordering wrapper recipe; the runtime lookup is also the more robust choice for relocated nextest archives on Windows.
 
-### argv steps and `vpt`, not a shell
+### argv steps and `linedt`, not a shell
 
 The in-process JS shell is one of the old runner's biggest sources of platform drift and hidden semantics. Argv arrays plus a deterministic multitool make every step's behavior identical across platforms and make the snapshot's command headings honest. The cost, translating existing shell one-liners, is paid once by the migration tool.
 
@@ -463,7 +463,7 @@ Shared global state forced `serial`, ordering hazards, and the bootstrap byte-ma
 
 ## Rollout plan
 
-Phase 1, runner: add the git deps (`vt_pty_terminal_test`, `vt_pty_terminal_test_client`, `vt_snapshot_test`), the `crates/lined_cli_snapshots` crate with its `cli_snapshots` test target and `vpt` bin, flavor provisioning, redaction, the `just snapshot-test` recipe, and CI wiring. Land with a handful of hand-written cases covering both flavors, one interactive case, and one `local-registry` case.
+Phase 1, runner: add the git deps (`vt_pty_terminal_test`, `vt_pty_terminal_test_client`, `vt_snapshot_test`), the `crates/lined_cli_snapshots` crate with its `cli_snapshots` test target and `linedt` bin, flavor provisioning, redaction, the `just snapshot-test` recipe, and CI wiring. Land with a handful of hand-written cases covering both flavors, one interactive case, and one `local-registry` case.
 
 Phase 2, instrumentation: milestone emission in `packages/prompts` (clack components) and in the Rust prompt/selector paths. Land the PR #2031 follow-up picker tests and a `lined create` interactive flow as the proof cases, plus the parked watch-restart case.
 

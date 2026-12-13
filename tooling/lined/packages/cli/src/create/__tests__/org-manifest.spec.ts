@@ -54,10 +54,10 @@ describe('validateCreateTemplates', () => {
     );
   });
 
-  it('throws on the reserved __vp_ name prefix', () => {
+  it('throws on the reserved __lined_ name prefix', () => {
     expect(() =>
-      validateCreateTemplates([{ name: '__vp_x', description: 'a', template: 'a' }]),
-    ).toThrow(/uses the reserved `__vp_` prefix/);
+      validateCreateTemplates([{ name: '__lined_x', description: 'a', template: 'a' }]),
+    ).toThrow(/uses the reserved `__lined_` prefix/);
   });
 
   it('throws on the reserved vite: name prefix', () => {

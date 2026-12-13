@@ -14,7 +14,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     if paths.is_empty() {
-        return Err("Usage: vpt rm [-rf] <path>...".into());
+        return Err("Usage: linedt rm [-rf] <path>...".into());
     }
     for path in paths {
         let p = std::path::Path::new(path);

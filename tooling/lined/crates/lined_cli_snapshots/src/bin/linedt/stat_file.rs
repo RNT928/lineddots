@@ -29,7 +29,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         i += 1;
     }
     if paths.is_empty() {
-        return Err("Usage: vpt stat-file <path>... [--assert <state>|--assert-not <state>]".into());
+        return Err("Usage: linedt stat-file <path>... [--assert <state>|--assert-not <state>]".into());
     }
 
     let mut failed = false;

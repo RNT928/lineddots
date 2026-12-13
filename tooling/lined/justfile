@@ -112,7 +112,7 @@ _install_chromium:
 _install_chromium:
   $Env:PLAYWRIGHT_BROWSERS_PATH='0'; pnpm exec playwright install chromium
 
-# Global flavor + vpt cases only: needs no JS build, for Rust-side work on
+# Global flavor + linedt cases only: needs no JS build, for Rust-side work on
 # a checkout that never ran `pnpm build`.
 [unix]
 snapshot-test-global *args='':

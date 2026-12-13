@@ -110,7 +110,7 @@ fn pm_args_enum_impl(mut input: ItemEnum) -> Result<TokenStream2> {
                         .map(|(index, support)| {
                             let field = &support.ident;
                             let binding =
-                                Ident::new(&format!("__vp_pm_cli_arg_{index}"), Span::mixed_site());
+                                Ident::new(&format!("__lined_pm_cli_arg_{index}"), Span::mixed_site());
                             (field, binding)
                         })
                         .collect::<Vec<_>>();
@@ -125,7 +125,7 @@ fn pm_args_enum_impl(mut input: ItemEnum) -> Result<TokenStream2> {
                 let diagnose_statements =
                     field_support.iter().enumerate().map(|(index, support)| {
                         let binding =
-                            Ident::new(&format!("__vp_pm_cli_arg_{index}"), Span::mixed_site());
+                            Ident::new(&format!("__lined_pm_cli_arg_{index}"), Span::mixed_site());
                         support.to_binding_tokens(&binding)
                     });
                 variant_diagnosis.push(quote! {
@@ -710,9 +710,9 @@ mod tests {
         .unwrap()
         .to_string();
 
-        assert!(output.contains("diag : __vp_pm_cli_arg_0"));
-        assert!(output.contains("dialect : __vp_pm_cli_arg_1"));
-        assert!(output.contains("rules : __vp_pm_cli_arg_2"));
+        assert!(output.contains("diag : __lined_pm_cli_arg_0"));
+        assert!(output.contains("dialect : __lined_pm_cli_arg_1"));
+        assert!(output.contains("rules : __lined_pm_cli_arg_2"));
     }
 
     #[test]

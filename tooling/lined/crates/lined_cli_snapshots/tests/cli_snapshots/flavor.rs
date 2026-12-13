@@ -5,7 +5,7 @@
 //! checkout package's JS bin directory from inside that same case home.
 //!
 //! Each flavor gets one runner bin directory per run (created under the run
-//! temp root) for runner-owned helpers. `vpt` always lives there; optional
+//! temp root) for runner-owned helpers. `linedt` always lives there; optional
 //! external shells are linked there when available. PowerShell and system
 //! `cmd.exe` keep their original installation paths because they depend on
 //! files provided beside them or by the operating system.
@@ -31,7 +31,7 @@ impl Flavor {
 /// Everything the runner needs to spawn commands under one flavor.
 pub struct FlavorRuntime {
     pub runner_bin_dir: PathBuf,
-    pub vpt: PathBuf,
+    pub linedt: PathBuf,
     /// Runner-owned POSIX shell binaries used by fixtures that execute the
     /// generated `env` file.
     pub sh: Option<PathBuf>,
@@ -101,15 +101,15 @@ fn find_beside_test_exe(name: &str) -> Result<Option<PathBuf>, String> {
 /// Build ordering is the entry-point recipe's job, so a missing binary fails
 /// fast with that instruction instead of silently testing a stale build.
 fn global_vp_path() -> Result<PathBuf, String> {
-    // `LINED_SNAP_GLOBAL_VP` points at an already-built binary (CI uses the
+    // `LINED_SNAP_GLOBAL_LINED` points at an already-built binary (CI uses the
     // release binary that `bootstrap-cli` installed), skipping the cargo
     // build of lined_global_cli that `just snapshot-test` performs.
-    if let Some(lined) = std::env::var_os("LINED_SNAP_GLOBAL_VP") {
+    if let Some(lined) = std::env::var_os("LINED_SNAP_GLOBAL_LINED") {
         let lined = PathBuf::from(lined);
         if lined.is_file() {
             return Ok(lined);
         }
-        return Err(format!("LINED_SNAP_GLOBAL_VP is set but {} does not exist", lined.display()));
+        return Err(format!("LINED_SNAP_GLOBAL_LINED is set but {} does not exist", lined.display()));
     }
     let name = format!("lined{}", std::env::consts::EXE_SUFFIX);
     find_beside_test_exe(&name)?.ok_or_else(|| {
@@ -185,25 +185,25 @@ fn newest_mtime(dir: &Path) -> Option<std::time::SystemTime> {
     newest
 }
 
-/// Resolves the `vpt` helper binary. The runtime env var wins: nextest
-/// rewrites `CARGO_BIN_EXE_vpt` when running a relocated archive
+/// Resolves the `linedt` helper binary. The runtime env var wins: nextest
+/// rewrites `CARGO_BIN_EXE_linedt` when running a relocated archive
 /// (`--workspace-remap`), where the compile-time path is a build-machine
 /// path that no longer exists. Falls back to the compile-time value (plain
 /// `cargo test`), then to a sibling of the test executable.
-fn vpt_path() -> Result<PathBuf, String> {
-    if let Some(vpt) = std::env::var_os("CARGO_BIN_EXE_vpt") {
-        let vpt = PathBuf::from(vpt);
-        if vpt.is_file() {
-            return Ok(vpt);
+fn linedt_path() -> Result<PathBuf, String> {
+    if let Some(linedt) = std::env::var_os("CARGO_BIN_EXE_linedt") {
+        let linedt = PathBuf::from(linedt);
+        if linedt.is_file() {
+            return Ok(linedt);
         }
     }
-    let compile_time = PathBuf::from(env!("CARGO_BIN_EXE_vpt"));
+    let compile_time = PathBuf::from(env!("CARGO_BIN_EXE_linedt"));
     if compile_time.is_file() {
         return Ok(compile_time);
     }
-    let name = format!("vpt{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("linedt{}", std::env::consts::EXE_SUFFIX);
     find_beside_test_exe(&name)?.ok_or_else(|| {
-        "`vpt` binary not found (checked CARGO_BIN_EXE_vpt, the compile-time \
+        "`linedt` binary not found (checked CARGO_BIN_EXE_linedt, the compile-time \
          path, and near the test executable)"
             .to_owned()
     })
@@ -366,7 +366,7 @@ pub fn provision(flavor: Flavor, run_root: &Path) -> Result<FlavorRuntime, Strin
     std::fs::create_dir_all(&runner_bin_dir)
         .map_err(|e| format!("failed to create bin dir: {e}"))?;
 
-    let vpt = install_runner_tool(&runner_bin_dir, "vpt", &vpt_path()?)?;
+    let linedt = install_runner_tool(&runner_bin_dir, "linedt", &linedt_path()?)?;
     let sh =
         sh_path()?.map(|path| install_runner_tool(&runner_bin_dir, "sh", &path)).transpose()?;
     let bash =
@@ -389,7 +389,7 @@ pub fn provision(flavor: Flavor, run_root: &Path) -> Result<FlavorRuntime, Strin
     };
     Ok(FlavorRuntime {
         runner_bin_dir,
-        vpt,
+        linedt,
         sh,
         bash,
         zsh,

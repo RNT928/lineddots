@@ -6,7 +6,7 @@
 /// so a typo or a failed earlier setup step fails on every platform.
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if args.len() != 2 {
-        return Err("Usage: vpt chmod <octal-mode>|+x <path>".into());
+        return Err("Usage: linedt chmod <octal-mode>|+x <path>".into());
     }
     if args[0] != "+x" {
         u32::from_str_radix(&args[0], 8)?;

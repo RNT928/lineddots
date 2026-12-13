@@ -99,7 +99,7 @@ impl PackageManagerPrewarm {
     pub fn step(&mut self, argv: &[String]) {
         let args: Vec<&str> = argv.iter().map(String::as_str).collect();
         match args.as_slice() {
-            ["vpt", "json-edit", file, key, raw]
+            ["linedt", "json-edit", file, key, raw]
                 if Path::new(file).file_name().is_some_and(|name| name == "package.json") =>
             {
                 let value =
@@ -115,7 +115,7 @@ impl PackageManagerPrewarm {
                     _ => {}
                 }
             }
-            ["vpt", "write-file", file, text]
+            ["linedt", "write-file", file, text]
                 if Path::new(file).file_name().is_some_and(|name| name == "package.json") =>
             {
                 if let Ok(value) = serde_json::from_str(text) {

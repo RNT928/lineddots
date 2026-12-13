@@ -65,7 +65,7 @@ fn expand_env_arg(arg: &str) -> String {
 fn main() {
     let mut args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
-        eprintln!("Usage: vpt <subcommand> [args...]");
+        eprintln!("Usage: linedt <subcommand> [args...]");
         eprintln!(
             "Subcommands: backpressure-run (Unix), barrier, check-blocking (Unix), check-tty, chmod, cp, exit, exit-on-ctrlc, grep-file, head-lines, json-edit, list-dir, mkdir, pipe-stdin, print, print-color, print-cwd, print-env, print-file, print-native-path, probe, read-stdin, replace-file-content, rm, stat-file, touch-file, write-file"
         );

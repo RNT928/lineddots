@@ -1,6 +1,6 @@
 /// List entries in a directory, sorted by name, one per line.
 ///
-/// Usage: `vpt list-dir <dir> [--ext <suffix>] [--recursive]`
+/// Usage: `linedt list-dir <dir> [--ext <suffix>] [--recursive]`
 ///
 /// With `--ext`, only entries whose filename ends with the given suffix are
 /// printed (the leading `.` is part of the suffix you pass, e.g. `.tar.zst`).
@@ -33,7 +33,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
         i += 1;
     }
-    let dir = dir.ok_or("Usage: vpt list-dir <dir> [--ext <suffix>] [--recursive] [--all]")?;
+    let dir = dir.ok_or("Usage: linedt list-dir <dir> [--ext <suffix>] [--recursive] [--all]")?;
 
     // Like `ls <file>`, a file target prints its own name so it can serve as
     // an existence assertion.

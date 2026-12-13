@@ -98,7 +98,7 @@ fn parse_options(args: &[String]) -> Result<Options, Box<dyn std::error::Error>>
 }
 
 fn usage() -> String {
-    "Usage: vpt backpressure-run [--digest <head>,<tail>] -- <command> [args...]".to_owned()
+    "Usage: linedt backpressure-run [--digest <head>,<tail>] -- <command> [args...]".to_owned()
 }
 
 fn parse_digest(value: &str) -> Result<(usize, usize), Box<dyn std::error::Error>> {

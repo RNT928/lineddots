@@ -14,7 +14,7 @@
 #![expect(clippy::disallowed_macros, reason = "standalone test runner uses std macros")]
 #![expect(clippy::disallowed_methods, reason = "standalone test runner uses std methods")]
 
-#[path = "../../src/bin/vpt/exit_code.rs"]
+#[path = "../../src/bin/linedt/exit_code.rs"]
 mod exit_code;
 mod flavor;
 mod prewarm;
@@ -484,7 +484,7 @@ struct CaseHome {
 struct CaseInstall {
     path_env: OsString,
     tool_dirs: Vec<PathBuf>,
-    vpt: PathBuf,
+    linedt: PathBuf,
     sh: Option<PathBuf>,
     bash: Option<PathBuf>,
     zsh: Option<PathBuf>,
@@ -495,7 +495,7 @@ struct CaseInstall {
 }
 
 impl CaseInstall {
-    /// Resolve a step program from the case-owned Lined installation. `vpt`
+    /// Resolve a step program from the case-owned Lined installation. `linedt`
     /// stays runner-owned so a fixture cannot shadow the assertion helper.
     fn resolve_program(
         &self,
@@ -503,8 +503,8 @@ impl CaseInstall {
         case_path: &std::ffi::OsStr,
         cwd: &Path,
     ) -> Result<PathBuf, String> {
-        if program == "vpt" {
-            return Ok(self.vpt.clone());
+        if program == "linedt" {
+            return Ok(self.linedt.clone());
         }
         if program == "sh" {
             return self.sh.clone().ok_or_else(|| {
@@ -654,7 +654,7 @@ impl CaseHome {
         Ok(CaseInstall {
             path_env: std::env::join_paths(entries).unwrap(),
             tool_dirs,
-            vpt: runtime.vpt.clone(),
+            linedt: runtime.linedt.clone(),
             sh: runtime.sh.clone(),
             bash: runtime.bash.clone(),
             zsh: runtime.zsh.clone(),
@@ -834,7 +834,7 @@ impl CaseHome {
             (self.home.to_str().unwrap().to_owned(), "<home>"),
             (self.npm_prefix().to_str().unwrap().to_owned(), "<npm-prefix>"),
             // Last, so the specific dirs above win: fixtures may create
-            // siblings of the workspace (`vpt mkdir -p ../test-lib`), whose
+            // siblings of the workspace (`linedt mkdir -p ../test-lib`), whose
             // paths tools then echo back (a yarn portal resolution).
             (root.to_str().unwrap().to_owned(), "<case>"),
         ]
@@ -985,7 +985,7 @@ fn wait_with_deadline(
 /// fixture can express the shell forms `LINED_HOME="$(pwd)/home"` and
 /// `PATH="$(pwd)/home/bin:$PATH"` without a shell. `${PATH_SEPARATOR}`
 /// expands to the platform's PATH-list separator. Unknown names stay
-/// verbatim, like vpt's argument expansion.
+/// verbatim, like linedt's argument expansion.
 fn expand_env_value(value: &str, cwd: &Path, case_env: &BTreeMap<String, OsString>) -> OsString {
     let mut out = OsString::new();
     let mut rest = value;
@@ -1166,12 +1166,12 @@ fn start_local_registry(
         // Fixture preloads are inputs to the CLI under test, not this helper.
         .env_remove("NODE_OPTIONS")
         .env_remove("NODE_PATH")
-        .env_remove("SNAP_LOCAL_VP_PACKAGES_DIR")
+        .env_remove("SNAP_LOCAL_LINED_PACKAGES_DIR")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
     if let Some(pack_dir) = pack_dir {
-        cmd.env("SNAP_LOCAL_VP_PACKAGES_DIR", pack_dir);
+        cmd.env("SNAP_LOCAL_LINED_PACKAGES_DIR", pack_dir);
     }
     cmd.arg("--snapshot-fixtures").arg(flavor::manifest_dir().join("tests/cli_snapshots/registry"));
     if std::env::var("LINED_SNAP_REGISTRY_MODE").as_deref() != Ok("direct") {

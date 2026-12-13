@@ -127,12 +127,12 @@ export function validateTemplateEntry(
     return value;
   };
   const name = requireString('name');
-  // `__vp_` is reserved for internal sentinel values (e.g. the
+  // `__lined_` is reserved for internal sentinel values (e.g. the
   // org-picker's escape-hatch nonce in `org-picker.ts`). Reject the
   // prefix at schema time so an entry can never collide with those
   // sentinels regardless of what the picker does internally.
-  if (name.startsWith('__vp_')) {
-    throw makeError(`${label}[${index}].name uses the reserved \`__vp_\` prefix`);
+  if (name.startsWith('__lined_')) {
+    throw makeError(`${label}[${index}].name uses the reserved \`__lined_\` prefix`);
   }
   const description = requireString('description');
   const template = requireString('template');

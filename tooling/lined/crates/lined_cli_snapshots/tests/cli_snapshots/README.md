@@ -79,7 +79,7 @@ Environment overrides, mainly for CI:
 
 | Variable                      | Effect                                                                                                  |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `LINED_SNAP_GLOBAL_VP`           | Path to a prebuilt global `lined` binary (skips the target-dir lookup)                                     |
+| `LINED_SNAP_GLOBAL_LINED`           | Path to a prebuilt global `lined` binary (skips the target-dir lookup)                                     |
 | `LINED_SNAP_LOCAL_CLI_BIN_DIR`   | Local CLI bin dir (default `<repo>/packages/cli/bin`)                                                   |
 | `LINED_SNAP_JS_RUNTIME_DIR`      | Provisioned managed runtime to seed case homes with                                                     |
 | `LINED_SNAP_SH_BIN`              | POSIX `sh` binary for cases that execute the generated `env` file                                       |
@@ -146,8 +146,8 @@ CI generates a prewarm manifest while listing cases, then passes it to
 `local-npm-registry.ts --prewarm-manifest <file>` before starting test commands.
 The runner collects exact Bun pins and exact pnpm pins below version 12 from each
 case's package ancestry (`packageManager` and `devEngines.packageManager`), case
-and step environment overrides, `vpt json-edit` of package-manager declarations,
-`vpt write-file` of package files, and `lined env default/use/exec` arguments.
+and step environment overrides, `linedt json-edit` of package-manager declarations,
+`linedt write-file` of package files, and `lined env default/use/exec` arguments.
 Changing these fixture pins automatically updates preparation; CI contains no
 separate version list.
 
@@ -297,27 +297,27 @@ A step is a bare argv array or a table:
   interactions = [ ... ] }
 ```
 
-`argv[0]` may be `vpt`, a runner-approved shell (including system `cmd.exe`
+`argv[0]` may be `linedt`, a runner-approved shell (including system `cmd.exe`
 exposed as `cmd`), or any executable exposed by the case's Lined installation,
 such as `lined`, `node`, `npm`, and `pnpm` and globally installed package
 binaries. There is no shell: no `&&`, no
-redirects, no globs. File setup and assertions go through `vpt` so behavior
+redirects, no globs. File setup and assertions go through `linedt` so behavior
 is identical on every platform:
 
-`vpt print-file` (cat), `vpt stat-file` (prints `file`/`dir`/`symlink`/`missing`;
+`linedt print-file` (cat), `linedt stat-file` (prints `file`/`dir`/`symlink`/`missing`;
 `--assert <state>` / `--assert-not <state>` also fail on mismatch, so
-`test -f x && cmd` guards keep their short-circuit), `vpt write-file`,
-`vpt touch-file`, `vpt replace-file-content`, `vpt list-dir`, `vpt mkdir`,
-`vpt rm`, `vpt cp`, `vpt chmod`, `vpt grep-file`, `vpt json-edit`,
-`vpt pipe-stdin <data> -- <argv>`,
-`vpt head-lines <count> -- <argv>` (closes the child's stdout after the selected
+`test -f x && cmd` guards keep their short-circuit), `linedt write-file`,
+`linedt touch-file`, `linedt replace-file-content`, `linedt list-dir`, `linedt mkdir`,
+`linedt rm`, `linedt cp`, `linedt chmod`, `linedt grep-file`, `linedt json-edit`,
+`linedt pipe-stdin <data> -- <argv>`,
+`linedt head-lines <count> -- <argv>` (closes the child's stdout after the selected
 lines), plus task payloads for `lined run` tests:
-`vpt print`, `vpt print-color`, `vpt print-env`, `vpt print-cwd`,
-`vpt print-native-path` (prints OS-native separators, for redaction
-self-tests), `vpt check-tty`, `vpt read-stdin`, `vpt exit <code>`,
-`vpt exit-on-ctrlc`, `vpt barrier`, and the Unix-only `vpt check-blocking`
+`linedt print`, `linedt print-color`, `linedt print-env`, `linedt print-cwd`,
+`linedt print-native-path` (prints OS-native separators, for redaction
+self-tests), `linedt check-tty`, `linedt read-stdin`, `linedt exit <code>`,
+`linedt exit-on-ctrlc`, `linedt barrier`, and the Unix-only `linedt check-blocking`
 (prints whether the inherited stdin is non-blocking) and
-`vpt backpressure-run [--digest <head>,<tail>] -- <argv...>`
+`linedt backpressure-run [--digest <head>,<tail>] -- <argv...>`
 for running a command with deliberately backpressured, non-blocking stdout.
 
 ## Interactive cases
@@ -357,16 +357,16 @@ select, `yes`/`no` for confirm, the typed value for text, plus
 non-prompt sync point (`dev-server:ready` style), keep the name a pure
 function of the rendered state.
 
-`vpt probe` is a self-contained interactive payload useful for testing the
+`linedt probe` is a self-contained interactive payload useful for testing the
 runner itself (see `fixtures/interactive_probe/`).
 
 ## What a step sees
 
-Each case gets a cleared environment: controlled `PATH` (runner `vpt`, then
+Each case gets a cleared environment: controlled `PATH` (runner `linedt`, then
 case-owned tool dirs, then a system tail for child processes and direct `git` steps),
 `TERM=xterm-256color`, `LINED_CLI_TEST=1`, `LINED_EMIT_MILESTONES=1`, a fresh
 `HOME`, `LINED_HOME`, and npm prefix. The runner still rejects direct step tools
-that resolve outside the case-owned dirs, except for `git`; `vpt` is the only
+that resolve outside the case-owned dirs, except for `git`; `linedt` is the only
 required runner helper on PATH, while optional POSIX, Fish, and Nushell binaries
 are linked there when available. PowerShell runs from its canonical path so it
 can load files installed beside `pwsh.exe`. `cmd.exe` also runs from its

@@ -2,7 +2,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let (recursive, paths) = match args {
         [flag, src, dst] if flag == "-r" => (true, [src.as_str(), dst.as_str()]),
         [src, dst] => (false, [src.as_str(), dst.as_str()]),
-        _ => return Err("Usage: vpt cp [-r] <src> <dst>".into()),
+        _ => return Err("Usage: linedt cp [-r] <src> <dst>".into()),
     };
 
     let src = std::path::Path::new(paths[0]);

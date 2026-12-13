@@ -38,7 +38,7 @@ export async function pickOrgTemplate(
   // Per-invocation nonce — guarantees the escape hatch's `value` can't
   // collide with any user-provided manifest entry name no matter what
   // they chose.
-  const escapeValue = `__vp_builtin_escape__::${randomUUID()}`;
+  const escapeValue = `__lined_builtin_escape__::${randomUUID()}`;
   const lookup = new Map<string, OrgTemplateEntry | typeof ESCAPE_HATCH>();
   const options: Array<{ value: string; label: string; hint?: string }> = filtered.map((entry) => {
     lookup.set(entry.name, entry);

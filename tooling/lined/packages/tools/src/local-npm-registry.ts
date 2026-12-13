@@ -28,7 +28,7 @@
 //   node local-npm-registry.ts --ps | --kill
 //
 //   --packages-dir <dir>  serve every *.tgz in <dir> (defaults to
-//                         $SNAP_LOCAL_VP_PACKAGES_DIR when set)
+//                         $SNAP_LOCAL_LINED_PACKAGES_DIR when set)
 //   --pack                pack the checkout's lined and
 //                         @lined/core into a temp dir first
 //   --pack-to <dir>       pack the checkout packages into <dir> and exit
@@ -73,7 +73,7 @@ const separatorIndex = args.indexOf('--');
 const flags = separatorIndex === -1 ? args : args.slice(0, separatorIndex);
 const command = separatorIndex === -1 ? [] : args.slice(separatorIndex + 1);
 
-let packagesDir = process.env.SNAP_LOCAL_VP_PACKAGES_DIR;
+let packagesDir = process.env.SNAP_LOCAL_LINED_PACKAGES_DIR;
 let pack = false;
 let packTo: string | undefined;
 let serve = false;
@@ -231,7 +231,7 @@ const repoRoot = path.resolve(import.meta.dirname, '..', '..', '..');
 
 // `--pack-to <dir>`: pack the checkout packages into <dir> and exit, without
 // serving. The PTY snapshot runner calls this once per run, then points each
-// case's `--serve` registry at the shared dir via SNAP_LOCAL_VP_PACKAGES_DIR.
+// case's `--serve` registry at the shared dir via SNAP_LOCAL_LINED_PACKAGES_DIR.
 if (packTo) {
   await packLocallinedPackages(repoRoot, packTo);
   process.exit(0);
