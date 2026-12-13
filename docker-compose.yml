@@ -1,0 +1,29 @@
+
+services:
+  lined-server:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: lined-server
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 8787
+    volumes:
+      - lined-data:/app/data
+    expose:
+      - "8787"
+
+  lined-web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: lined-web
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - lined-server
+
+volumes:
+  lined-data:
