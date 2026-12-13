@@ -8,6 +8,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -155,5 +156,51 @@ struct Plan {
 /// `PATH`, remote download) is not part of this port yet: a token that is not a
 /// script falls through to `RunPackage`.
 Plan plan_linedx(const std::vector<std::string>& args, const fs::path& cwd);
+
+// ---------------------------------------------------------------------------
+// Running a script: the loader and the child environment.
+// ---------------------------------------------------------------------------
+
+/// What `linedx <script>` needs from `lined/dist`.
+extern const std::vector<std::string> SCRIPT_ENTRIES;
+
+/// What `linedx --watch <script>` needs from `lined/dist`.
+extern const std::vector<std::string> WATCH_ENTRIES;
+
+/// `dir` with symlinks resolved. `dir` itself when that fails.
+fs::path real_dir(const fs::path& dir);
+
+/// The project's `node_modules/lined`, found by walking up from `cwd`, with symlinks
+/// resolved. Nothing when the project has no `lined` installed.
+std::optional<fs::path> find_local_lined_package_dir(const fs::path& cwd);
+
+/// The project's `dist` when it holds every entry in `entries`, else the `dist`
+/// `global_dist` returns when that one does. `global_dist` runs only when the project
+/// has no usable loader.
+std::optional<fs::path> choose_loader_dir(std::optional<fs::path> local_package_dir,
+                                          const std::function<std::optional<fs::path>()>& global_dist,
+                                          const std::vector<std::string>& entries);
+
+/// `choose_loader_dir` with the project lookup filled in.
+std::optional<fs::path> resolve_loader_dir(const fs::path& cwd,
+                                           const std::vector<std::string>& entries,
+                                           const std::function<std::optional<fs::path>()>& global_dist);
+
+/// `file:///a/b%20c.js` for a path.
+std::string file_url(const fs::path& path);
+
+/// The argv Node.js gets: the loader flags, or the watcher, then the invocation's own
+/// arguments.
+std::vector<std::string> build_node_args(const fs::path& loader_dir,
+                                         const ScriptInvocation& invocation);
+
+/// Every `node_modules/.bin` from `cwd` up that exists, nearest first.
+std::vector<fs::path> local_bin_dirs(const fs::path& cwd);
+
+/// `path_value` with `dirs` first, nearest first. A directory already on `PATH` moves
+/// to the front instead of appearing twice.
+std::string prepend_to_path(const std::string& path_value,
+                            const std::vector<fs::path>& dirs,
+                            char separator);
 
 }  // namespace linedx

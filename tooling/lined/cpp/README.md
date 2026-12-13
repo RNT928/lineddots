@@ -11,11 +11,13 @@ library only.
 | `parse_linedx_args`, `has_version_spec`, `extract_command_name` | `crates/lined_global_cli/src/commands/linedx.rs` |
 | `detect`, `check_explicit_program`, the Node.js option lists, the shebang and path tests | `crates/lined_global_cli/src/commands/linedx_script.rs` |
 | The decision order of `execute_linedx`: help, version, script, error, package | `crates/lined_global_cli/src/commands/linedx.rs` |
+| Which `lined/dist` holds the loader, and the argv Node.js gets (`build_node_args`, `file_url`) | `linedx_script.rs`: `resolve_loader_dir`, `choose_loader_dir`, `execute` |
+| The `node_modules/.bin` directories a run sees first on `PATH`, and the `PATH` rewrite | `linedx.rs`: `local_bin_env`, `prepend_node_modules_bin_to_path` |
 
 | Not ported yet | Why it needs more than a port |
 | --- | --- |
-| Running Node.js with the loader, `pnpm dlx`, shell mode | Needs process spawn and the `lined/dist` entries |
-| Local `node_modules/.bin`, global install, `PATH` lookup | Needs the install layout and `LINED_ENV_FORBIDDEN` rules |
+| Process spawn: run Node.js, collect its exit code | Needs the `lined` shim dispatch and the Node.js runtime selection |
+| Global install lookup, system `PATH` lookup, `pnpm dlx`, shell mode | Needs the install layout and the `LINED_ENV_FORBIDDEN` rules |
 | The rest of the toolchain | Rolldown, Oxc, Vite and Vitest are 469k lines of Rust and TypeScript |
 
 A token that is not a script falls through to `RunPackage`, which says what
@@ -32,7 +34,8 @@ the same table, so the three cannot drift apart.
 ```sh
 cd tooling/lined/cpp
 make            # build/linedx-decide
-make test       # replays the shared case table: 53 cases, 7 package specs, 5 programs
+make test       # 53 shared cases, 7 package specs, 5 programs, and the loader,
+                # PATH and argv checks in tests/execute_cases.cpp
 ```
 
 `CMakeLists.txt` builds the same two targets with CMake 3.20 or newer.

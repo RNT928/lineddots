@@ -18,6 +18,9 @@ using linedx::DetectResult;
 using linedx::test::Json;
 using linedx::test::parse_json;
 
+/// `tests/execute_cases.cpp`: loader selection and the child environment.
+bool check_execute();
+
 namespace {
 
 int failures = 0;
@@ -346,6 +349,9 @@ int main(int argc, char** argv) {
   check_explicit_programs(table);
   check_detection_cases(table);
   check_plans();
+  if (!check_execute()) {
+    failures += 1;
+  }
 
   if (failures != 0) {
     std::cerr << failures << " check(s) failed\n";

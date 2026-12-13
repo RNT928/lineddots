@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(linedx STATIC
   src/args.cpp
+  src/execute.cpp
   src/plan.cpp
   src/script.cpp
 )
@@ -20,7 +21,7 @@ endif()
 add_executable(linedx-decide src/main.cpp)
 target_link_libraries(linedx-decide PRIVATE linedx)
 
-add_executable(linedx_shared_cases_test tests/shared_cases_test.cpp)
+add_executable(linedx_shared_cases_test tests/shared_cases_test.cpp tests/execute_cases.cpp)
 target_link_libraries(linedx_shared_cases_test PRIVATE linedx)
 target_include_directories(linedx_shared_cases_test PRIVATE tests)
 target_compile_definitions(linedx_shared_cases_test PRIVATE
