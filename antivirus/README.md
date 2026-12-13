@@ -79,24 +79,26 @@ Our build is already in the folder:
 
 ## The virus database
 
-The repository holds no database. The build downloads two files from Sanesecurity
-and puts them in `signatures\` inside the package:
+The repository holds no database. The build downloads fourteen sets from
+Sanesecurity and puts them in `signatures\` inside the package:
 
-    https://ftp.swin.edu.au/sanesecurity/junk.ndb
-    https://ftp.swin.edu.au/sanesecurity/jurlbl.ndb
+- spam and phishing text and web addresses: `junk.ndb`, `jurlbl.ndb`,
+  `phish.ndb`, `scam.ndb`, `blurl.ndb`
+- whole-file hashes: `rogue.hdb`, `spamimg.hdb`, `spamattach.hdb`,
+  `malwarehash.hsb`, `hackingteam.hsb`
+- archive file names: `foxhole_generic.cdb`, `foxhole_filename.cdb`
+- support files: `sanesecurity.ftm` (more mail file types) and
+  `sigwhitelist.ign2` (names to ignore)
 
-`junk.ndb` finds spam and phishing text. `jurlbl.ndb` lists the web addresses
-that spam and phishing mail points at.
-
-Both sets carry the mail file type. The engine loads a mail rule for mail and
-for every other file type too, so a saved page, a text file or a file that
-comes out of an archive is checked for the same web addresses. The engine still
-counts each rule once.
+Most lines of the five spam sets carry the mail file type. The engine loads a
+mail rule for mail and for every other file type too, so a saved page, a text
+file or a file that comes out of an archive is checked for the same text and
+web addresses. The engine still counts each rule once.
 
 One limit stays: the engine reads files, not network traffic. A web address
 that you open in a browser is not checked.
 
-Both sets are free to use, and they are the only databases the package has.
+All of them are free to use, and they are the only databases the package has.
 
 When the download fails, the build fails. A package whose engine cannot start is
 worse than no package.

@@ -144,25 +144,36 @@ jobs:
           Copy-Item -Path "$env:RUNNER_TEMP\engine\*" -Destination $engine -Recurse -Force
 
           # The databases are downloaded now, when the package is built, so the
-          # repository holds no database of its own. The engine cannot start
-          # without junk.ndb, so a failed download fails the build.
+          # repository holds no database of its own. These are the Sanesecurity
+          # sets; the engine cannot start without junk.ndb, so a failed download
+          # fails the build. The minimum size catches an error page that came
+          # back with a 200.
           $signatures = Join-Path $app 'signatures'
           New-Item -ItemType Directory -Force -Path $signatures | Out-Null
-          $junk = Join-Path $signatures 'junk.ndb'
-          Invoke-WebRequest -Uri 'https://ftp.swin.edu.au/sanesecurity/junk.ndb' -OutFile $junk -TimeoutSec 180
-          $size = (Get-Item $junk).Length
-          Write-Host "junk.ndb : $size bytes"
-          if ($size -lt 4096) { throw 'junk.ndb is too small to be right.' }
-
-          # A list of the web addresses that spam and phishing mail points at.
-          # The engine loads a mail rule for every file type as well, so a saved
-          # page or a text file that holds one of these addresses is caught too.
-          $jurlbl = Join-Path $signatures 'jurlbl.ndb'
-          Invoke-WebRequest -Uri 'https://ftp.swin.edu.au/sanesecurity/jurlbl.ndb' -OutFile $jurlbl -TimeoutSec 180
-          $size = (Get-Item $jurlbl).Length
-          Write-Host "jurlbl.ndb : $size bytes"
-          if ($size -lt 4096) { throw 'jurlbl.ndb is too small to be right.' }
-          Copy-Item -Path 'antivirus\signatures\*.ndb', 'antivirus\signatures\*.hdb', 'antivirus\signatures\*.hsb' -Destination $signatures -Force -ErrorAction SilentlyContinue
+          $databases = @(
+            @{ Name = 'junk.ndb';             Minimum = 3000000 }
+            @{ Name = 'jurlbl.ndb';           Minimum = 400000 }
+            @{ Name = 'phish.ndb';            Minimum = 2000000 }
+            @{ Name = 'rogue.hdb';            Minimum = 60000 }
+            @{ Name = 'sanesecurity.ftm';     Minimum = 4096 }
+            @{ Name = 'sigwhitelist.ign2';    Minimum = 64 }
+            @{ Name = 'scam.ndb';             Minimum = 1000000 }
+            @{ Name = 'spamimg.hdb';          Minimum = 50000 }
+            @{ Name = 'spamattach.hdb';       Minimum = 256 }
+            @{ Name = 'blurl.ndb';            Minimum = 50000 }
+            @{ Name = 'malwarehash.hsb';      Minimum = 50000 }
+            @{ Name = 'hackingteam.hsb';      Minimum = 20000 }
+            @{ Name = 'foxhole_generic.cdb';  Minimum = 20000 }
+            @{ Name = 'foxhole_filename.cdb'; Minimum = 150000 }
+          )
+          foreach ($database in $databases) {
+            $path = Join-Path $signatures $database.Name
+            Invoke-WebRequest -Uri "https://ftp.swin.edu.au/sanesecurity/$($database.Name)" -OutFile $path -TimeoutSec 180
+            $size = (Get-Item $path).Length
+            Write-Host "$($database.Name) : $size bytes"
+            if ($size -lt $database.Minimum) { throw "$($database.Name) is too small to be right." }
+          }
+          Copy-Item -Path 'antivirus\signatures\*.ndb', 'antivirus\signatures\*.hdb', 'antivirus\signatures\*.hsb', 'antivirus\signatures\*.cdb', 'antivirus\signatures\*.ftm', 'antivirus\signatures\*.ign2' -Destination $signatures -Force -ErrorAction SilentlyContinue
 
           # The upstream updater, which downloads the ClamAV database, is not shipped.
           Remove-Item -Path (Join-Path $engine 'guard-update.exe') -Force -ErrorAction SilentlyContinue
