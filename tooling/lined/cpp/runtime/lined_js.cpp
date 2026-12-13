@@ -154,6 +154,210 @@ JSValue js_exists(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
 }
 
 // ---------------------------------------------------------------------------
+// `child_process`
+// ---------------------------------------------------------------------------
+
+struct Captured {
+  int status = 1;
+  std::string output;
+};
+
+/// Runs `command` through the system shell and keeps what it prints.
+Captured run_shell(const std::string& command) {
+  Captured result;
+  FILE* pipe = popen(command.c_str(), "r");
+  if (pipe == nullptr) {
+    result.output = "cannot start the shell";
+    return result;
+  }
+  char buffer[4096];
+  while (std::fgets(buffer, sizeof buffer, pipe) != nullptr) {
+    result.output += buffer;
+  }
+  const int status = pclose(pipe);
+#ifdef _WIN32
+  result.status = status;
+#else
+  result.status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+#endif
+  return result;
+}
+
+std::string shell_quote(const std::string& text) {
+#ifdef _WIN32
+  return "\"" + text + "\"";
+#else
+  std::string out = "'";
+  for (const char character : text) {
+    if (character == '\'') {
+      out += "'\\''";
+    } else {
+      out += character;
+    }
+  }
+  return out + "'";
+#endif
+}
+
+JSValue js_exec_sync(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "execSync needs a command");
+  }
+  const std::string command = to_text(ctx, argv[0]);
+  const Captured result = run_shell(command);
+  if (result.status != 0) {
+    JSValue error = JS_NewError(ctx);
+    JS_SetPropertyStr(ctx, error, "message",
+                      JS_NewString(ctx, ("Command failed: " + command).c_str()));
+    JS_SetPropertyStr(ctx, error, "status", JS_NewInt32(ctx, result.status));
+    JS_SetPropertyStr(ctx, error, "stdout", JS_NewString(ctx, result.output.c_str()));
+    return JS_Throw(ctx, error);
+  }
+  return JS_NewString(ctx, result.output.c_str());
+}
+
+JSValue js_spawn_sync(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "spawnSync needs a command");
+  }
+  std::string command = shell_quote(to_text(ctx, argv[0]));
+  if (argc > 1) {
+    JSValue length_value = JS_GetPropertyStr(ctx, argv[1], "length");
+    int32_t length = 0;
+    JS_ToInt32(ctx, &length, length_value);
+    JS_FreeValue(ctx, length_value);
+    for (int32_t index = 0; index < length; ++index) {
+      JSValue argument = JS_GetPropertyUint32(ctx, argv[1], static_cast<uint32_t>(index));
+      command += " " + shell_quote(to_text(ctx, argument));
+      JS_FreeValue(ctx, argument);
+    }
+  }
+  const Captured result = run_shell(command);
+  JSValue out = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, out, "status", JS_NewInt32(ctx, result.status));
+  JS_SetPropertyStr(ctx, out, "stdout", JS_NewString(ctx, result.output.c_str()));
+  JS_SetPropertyStr(ctx, out, "stderr", JS_NewString(ctx, ""));
+  JS_SetPropertyStr(ctx, out, "signal", JS_NULL);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// `util`
+// ---------------------------------------------------------------------------
+
+JSValue js_util_format(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_NewString(ctx, "");
+  }
+  const std::string format = to_text(ctx, argv[0]);
+  std::string out;
+  int next = 1;
+  for (size_t index = 0; index < format.size(); ++index) {
+    const char character = format[index];
+    if (character != '%' || index + 1 >= format.size()) {
+      out += character;
+      continue;
+    }
+    const char kind = format[index + 1];
+    if (kind == '%') {
+      out += '%';
+      index += 1;
+      continue;
+    }
+    if (next >= argc) {
+      out += character;
+      continue;
+    }
+    if (kind == 's' || kind == 'd' || kind == 'i' || kind == 'f' || kind == 'j') {
+      out += kind == 'j' ? shown(ctx, argv[next]) : to_text(ctx, argv[next]);
+      next += 1;
+      index += 1;
+      continue;
+    }
+    out += character;
+  }
+  for (int index = next; index < argc; ++index) {
+    out += " " + shown(ctx, argv[index]);
+  }
+  return JS_NewString(ctx, out.c_str());
+}
+
+/// Close to Node.js: `{ ok: true }`, `[1, 'a']`, and single quotes on strings.
+std::string inspect_value(JSContext* ctx, JSValueConst value, int depth) {
+  if (JS_IsString(value)) {
+    return "'" + to_text(ctx, value) + "'";
+  }
+  if (JS_IsNull(value) || JS_IsUndefined(value) || JS_IsNumber(value) || JS_IsBool(value)) {
+    return shown(ctx, value);
+  }
+  if (JS_IsFunction(ctx, value)) {
+    return "[Function]";
+  }
+  if (depth >= 2) {
+    return "[Object]";
+  }
+  if (JS_IsArray(value)) {
+    JSValue length_value = JS_GetPropertyStr(ctx, value, "length");
+    int32_t length = 0;
+    JS_ToInt32(ctx, &length, length_value);
+    JS_FreeValue(ctx, length_value);
+    std::string out = "[";
+    for (int32_t index = 0; index < length; ++index) {
+      if (index != 0) {
+        out += ", ";
+      }
+      JSValue item = JS_GetPropertyUint32(ctx, value, static_cast<uint32_t>(index));
+      out += inspect_value(ctx, item, depth + 1);
+      JS_FreeValue(ctx, item);
+    }
+    return out + "]";
+  }
+
+  JSValue global = JS_GetGlobalObject(ctx);
+  JSValue object = JS_GetPropertyStr(ctx, global, "Object");
+  JSValue keys_function = JS_GetPropertyStr(ctx, object, "keys");
+  JSValue keys = JS_Call(ctx, keys_function, JS_UNDEFINED, 1, &value);
+  JS_FreeValue(ctx, keys_function);
+  JS_FreeValue(ctx, object);
+  JS_FreeValue(ctx, global);
+  if (JS_IsException(keys)) {
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    return "[Object]";
+  }
+  JSValue length_value = JS_GetPropertyStr(ctx, keys, "length");
+  int32_t length = 0;
+  JS_ToInt32(ctx, &length, length_value);
+  JS_FreeValue(ctx, length_value);
+  std::string out = "{";
+  if (length > 0) {
+    out += " ";
+  }
+  for (int32_t index = 0; index < length; ++index) {
+    if (index != 0) {
+      out += ", ";
+    }
+    JSValue key = JS_GetPropertyUint32(ctx, keys, static_cast<uint32_t>(index));
+    const std::string name = to_text(ctx, key);
+    JS_FreeValue(ctx, key);
+    JSValue item = JS_GetPropertyStr(ctx, value, name.c_str());
+    out += name + ": " + inspect_value(ctx, item, depth + 1);
+    JS_FreeValue(ctx, item);
+  }
+  if (length > 0) {
+    out += " ";
+  }
+  JS_FreeValue(ctx, keys);
+  return out + "}";
+}
+
+JSValue js_util_inspect(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_NewString(ctx, "undefined");
+  }
+  return JS_NewString(ctx, inspect_value(ctx, argv[0], 0).c_str());
+}
+
+// ---------------------------------------------------------------------------
 // `os`
 // ---------------------------------------------------------------------------
 
@@ -561,6 +765,12 @@ std::optional<std::string> builtin_exports(const std::string& name) {
   if (name == "os") {
     return "networkInterfaces hostname platform tmpdir homedir";
   }
+  if (name == "child_process") {
+    return "execSync spawnSync";
+  }
+  if (name == "util") {
+    return "format inspect";
+  }
   return std::nullopt;
 }
 
@@ -668,7 +878,8 @@ JSValue js_require(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   const std::string spec = to_text(ctx, argv[0]);
   const std::string dir = to_text(ctx, argv[1]);
   // The modules we ship ourselves: the same objects as the globals.
-  if (spec == "fs" || spec == "path") {
+  if (spec == "fs" || spec == "path" || spec == "os" || spec == "child_process" ||
+      spec == "util") {
     JSValue global = JS_GetGlobalObject(ctx);
     JSValue builtin = JS_GetPropertyStr(ctx, global, spec.c_str());
     JS_FreeValue(ctx, global);
@@ -891,9 +1102,21 @@ int main(int argc, char** argv) {
   JS_SetPropertyStr(ctx, os, "homedir", JS_NewCFunction(ctx, js_homedir, "homedir", 0));
   JS_SetPropertyStr(ctx, global, "os", os);
 
+  JSValue child_process = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, child_process, "execSync",
+                    JS_NewCFunction(ctx, js_exec_sync, "execSync", 1));
+  JS_SetPropertyStr(ctx, child_process, "spawnSync",
+                    JS_NewCFunction(ctx, js_spawn_sync, "spawnSync", 1));
+  JS_SetPropertyStr(ctx, global, "child_process", child_process);
+
+  JSValue util = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, util, "format", JS_NewCFunction(ctx, js_util_format, "format", 1));
+  JS_SetPropertyStr(ctx, util, "inspect", JS_NewCFunction(ctx, js_util_inspect, "inspect", 1));
+  JS_SetPropertyStr(ctx, global, "util", util);
+
   JSValue builtins = JS_NewObject(ctx);
   JSValue global_now = JS_GetGlobalObject(ctx);
-  for (const char* name : {"fs", "path", "os"}) {
+  for (const char* name : {"fs", "path", "os", "child_process", "util"}) {
     JSValue value = JS_GetPropertyStr(ctx, global_now, name);
     JS_SetPropertyStr(ctx, builtins, name, value);
   }

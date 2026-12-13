@@ -48,6 +48,9 @@ js-test: $(BUILD)/lined-js
 	$(BUILD)/lined-js tests/js/esm/main.mjs > $(BUILD)/js-esm.txt
 	diff -u tests/js/esm.expected.txt $(BUILD)/js-esm.txt
 	@if command -v node >/dev/null 2>&1; then \
+		node tests/js/child.cjs > $(BUILD)/child-node.txt; \
+		$(BUILD)/lined-js tests/js/child.cjs > $(BUILD)/child-lined.txt; \
+		diff -u $(BUILD)/child-node.txt $(BUILD)/child-lined.txt; \
 		node $(abspath ../../../scripts/lan-url.mjs) > $(BUILD)/lan-node.txt; \
 		$(BUILD)/lined-js $(abspath ../../../scripts/lan-url.mjs) > $(BUILD)/lan-lined.txt; \
 		diff -u $(BUILD)/lan-node.txt $(BUILD)/lan-lined.txt; \

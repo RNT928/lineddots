@@ -113,6 +113,8 @@ It reads a `.js` file and runs it. It gives the file:
 | `__dirname` | The module's own directory |
 | `import` / `export` | A `.mjs` file runs as a module: relative paths, `node_modules`, and a JSON file as its default export |
 | `node:fs`, `node:path`, `node:os` | The same objects, as modules with named exports |
+| `node:child_process` | `execSync`, `spawnSync` through the system shell |
+| `node:util` | `format` and `inspect` |
 | `process.env` | The environment the process started with |
 | `module`, `exports` | The CommonJS module object |
 
@@ -125,9 +127,12 @@ A `.js` file runs as CommonJS and a `.mjs` file runs as a module. Top-level
 `scripts/lan-url.mjs` from this repository runs on it, and prints the same lines as
 Node.js does.
 
-Not there yet: TypeScript or JSX syntax, the other `node:` modules (`child_process`,
-`http`, `stream`, `util`, `url`, `crypto`, `zlib`, `module`, `worker_threads`), the
-network, and `.js` files that use `import`. This repository's own files stop at the first
+`tests/js/child.cjs` is run by both Node.js and `lined-js`, and the outputs are
+compared. They are identical.
+
+Not there yet: TypeScript or JSX syntax, the other `node:` modules (`module`, `url`,
+`crypto`, `http`, `stream`, `zlib`, `fs/promises`, `worker_threads`, `events`, `net`,
+`vm`), the network, and `.js` files that use `import`. This repository's own files stop at the first
 `node:` module:
 
 ```text
