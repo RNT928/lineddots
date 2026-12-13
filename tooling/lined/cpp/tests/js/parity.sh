@@ -149,6 +149,8 @@ exports_ns=$repo/tooling/lined/rolldown/crates/rolldown/tests/rolldown/function/
 compare output-namespace "$exports_ns" "$exports_ns/_test.mjs"
 runtime=$repo/tooling/lined/rolldown/crates/rolldown/src/runtime
 compare runtime-head "$runtime" "$runtime/runtime-head-node.js"
+field=$repo/tooling/lined/rolldown/packages/perf-kit/lib/field
+compare crypto-field "$field" "$field/build-match.mjs"
 
 # 7. node:url, node:module and node:fs/promises, with deliberate errors and a
 #    stat whose size and mtime both runtimes must report the same way.
@@ -177,6 +179,8 @@ skip "oxc-node importer host.mjs" \
   "node:vm, and its own output quotes a Node-internal stack"
 skip "rolldown output_paths_namespace_star_external/barrel.js, and every .js file with module syntax" \
   "node:url — it runs, but Node.js adds a MODULE_TYPELESS_PACKAGE_JSON warning that contains the process id"
+skip "perf-kit replay/model.mjs and parity/anchor.mjs" \
+  "they load the hashes now, but also node:child_process spawn and execFileSync, which are a later item"
 skip "rolldown scripts/misc/split-debuginfo.mjs" \
   "node:child_process execFileSync — spawn is a later item"
 skip "rolldown tree_shaking/require_module_determined_in_runtime/main.mjs" \

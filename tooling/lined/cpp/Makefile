@@ -27,9 +27,9 @@ $(BUILD)/qjs/%.o: $(QJS)/%.c
 	@mkdir -p $(BUILD)/qjs
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -w -I$(QJS) -c $< -o $@
 
-$(BUILD)/lined-js: runtime/lined_js.cpp runtime/stdlib.cpp $(QJS_OBJECTS) $(QJS)/quickjs.h
+$(BUILD)/lined-js: runtime/lined_js.cpp runtime/stdlib.cpp runtime/crypto.cpp $(QJS_OBJECTS) $(QJS)/quickjs.h
 	@mkdir -p $(BUILD)
-	$(CXX) $(CXXFLAGS) runtime/lined_js.cpp runtime/stdlib.cpp $(QJS_OBJECTS) -o $@ -lm -ldl -lpthread
+	$(CXX) $(CXXFLAGS) runtime/lined_js.cpp runtime/stdlib.cpp runtime/crypto.cpp $(QJS_OBJECTS) -o $@ -lm -ldl -lpthread
 
 $(BUILD)/linedx_shared_cases_test: $(SOURCES) tests/shared_cases_test.cpp tests/execute_cases.cpp \
 		tests/bundle_cases.cpp tests/json.hpp include/linedx/linedx.hpp

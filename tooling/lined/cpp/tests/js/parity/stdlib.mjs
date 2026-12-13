@@ -5,6 +5,7 @@ import { mkdir, writeFile, readFile, readdir, stat, rm } from 'node:fs/promises'
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { createHash, createHmac } from 'node:crypto';
 
 const dir = path.join(os.tmpdir(), `lined-parity-${process.pid}`);
 
@@ -46,3 +47,12 @@ try {
   console.log(error);
 }
 console.log({ wrapped: new RangeError('out of range') });
+
+// `node:crypto`: the hashes this repository uses.
+console.log(createHash('sha256').update('lined parity').digest('hex'));
+console.log(createHash('sha1').update('lined parity').digest('hex'));
+console.log(createHash('sha512').update('lined parity').digest('base64'));
+console.log(createHash('sha256').update('lined ').update('parity').digest('hex'));
+console.log(createHash('sha256').digest('hex'));
+console.log(createHmac('sha256', 'key').update('lined parity').digest('hex'));
+console.log(createHmac('sha512', 'key').update('lined parity').digest('base64'));

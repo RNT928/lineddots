@@ -10,7 +10,10 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <random>
 #include <thread>
+
+#include "crypto.h"
 
 #ifndef _WIN32
 #include <arpa/inet.h>
@@ -323,6 +326,58 @@ JSValue js_util_inspect(JSContext* ctx, JSValueConst, int argc, JSValueConst* ar
     return JS_NewString(ctx, "undefined");
   }
   return JS_NewString(ctx, js_print(ctx, "__lined_inspect", argv[0]).c_str());
+}
+
+// ---------------------------------------------------------------------------
+// `crypto`: the hashes this repository uses
+// ---------------------------------------------------------------------------
+
+JSValue js_crypto_digest(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 2) {
+    return JS_ThrowTypeError(ctx, "The digest needs an algorithm and data");
+  }
+  const std::string algorithm = to_text(ctx, argv[0]);
+  const std::string data = to_text(ctx, argv[1]);
+  if (!lined::hash_known(algorithm)) {
+    return JS_ThrowTypeError(ctx, "Digest method not supported");
+  }
+  const std::string bytes = lined::hash_bytes(algorithm, data);
+  JSValue out = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, out, "hex", JS_NewString(ctx, lined::hex_text(bytes).c_str()));
+  JS_SetPropertyStr(ctx, out, "base64", JS_NewString(ctx, lined::base64_text(bytes).c_str()));
+  return out;
+}
+
+JSValue js_crypto_hmac(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 3) {
+    return JS_ThrowTypeError(ctx, "The HMAC needs an algorithm, a key and data");
+  }
+  const std::string algorithm = to_text(ctx, argv[0]);
+  const std::string key = to_text(ctx, argv[1]);
+  const std::string data = to_text(ctx, argv[2]);
+  if (!lined::hash_known(algorithm)) {
+    return JS_ThrowTypeError(ctx, "Digest method not supported");
+  }
+  const std::string bytes = lined::hmac_bytes(algorithm, key, data);
+  JSValue out = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, out, "hex", JS_NewString(ctx, lined::hex_text(bytes).c_str()));
+  JS_SetPropertyStr(ctx, out, "base64", JS_NewString(ctx, lined::base64_text(bytes).c_str()));
+  return out;
+}
+
+JSValue js_random_uuid(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  std::random_device device;
+  unsigned char bytes[16];
+  for (unsigned char& byte : bytes) {
+    byte = static_cast<unsigned char>(device());
+  }
+  bytes[6] = static_cast<unsigned char>((bytes[6] & 0x0f) | 0x40);
+  bytes[8] = static_cast<unsigned char>((bytes[8] & 0x3f) | 0x80);
+  const std::string digits = lined::hex_text(std::string(bytes, bytes + 16));
+  const std::string uuid = digits.substr(0, 8) + "-" + digits.substr(8, 4) + "-" +
+                           digits.substr(12, 4) + "-" + digits.substr(16, 4) + "-" +
+                           digits.substr(20, 12);
+  return JS_NewString(ctx, uuid.c_str());
 }
 
 // ---------------------------------------------------------------------------
@@ -1192,6 +1247,9 @@ std::optional<std::string> builtin_exports(const std::string& name) {
   if (name == "fs/promises") {
     return "readFile writeFile readdir mkdir stat rm access";
   }
+  if (name == "crypto") {
+    return "createHash createHmac randomUUID";
+  }
   return std::nullopt;
 }
 
@@ -1678,6 +1736,12 @@ int main(int argc, char** argv) {
   JS_SetPropertyStr(ctx, global, "clearInterval",
                     JS_NewCFunction(ctx, js_clear_timer, "clearInterval", 1));
 
+  JS_SetPropertyStr(ctx, global, "__lined_hash",
+                    JS_NewCFunction(ctx, js_crypto_digest, "__lined_hash", 2));
+  JS_SetPropertyStr(ctx, global, "__lined_hmac",
+                    JS_NewCFunction(ctx, js_crypto_hmac, "__lined_hmac", 3));
+  JS_SetPropertyStr(ctx, global, "__lined_random_uuid",
+                    JS_NewCFunction(ctx, js_random_uuid, "__lined_random_uuid", 0));
   JS_SetPropertyStr(ctx, global, "__lined_require",
                     JS_NewCFunction(ctx, js_require, "__lined_require", 2));
   JS_SetPropertyStr(ctx, global, "__lined_resolve",
@@ -1709,6 +1773,7 @@ int main(int argc, char** argv) {
         {"url", "__lined_url"},
         {"module", "__lined_module"},
         {"assert", "__lined_assert"},
+        {"crypto", "__lined_crypto"},
         {"assert/strict", "__lined_assert_strict"},
     };
     for (const auto& [name, global_name] : java_script_modules) {

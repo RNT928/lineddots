@@ -770,4 +770,45 @@ globalThis.__lined_module = {
   builtinModules: ['fs', 'path', 'os', 'child_process', 'util', 'url', 'module', 'fs/promises'],
   isBuiltin: (name) => ['fs', 'path', 'os', 'child_process', 'util', 'url', 'module', 'fs/promises'].includes(name.replace(/^node:/, '')),
 };
+// ---------------------------------------------------------------------------
+// `node:crypto`
+// ---------------------------------------------------------------------------
+// A hash keeps the text it is given and hashes it once, at `digest`. The
+// algorithms are the ones this repository uses: sha1, sha256 and sha512.
+class __LinedHash {
+  constructor(algorithm, key) {
+    this._algorithm = String(algorithm).toLowerCase().replace(/-/g, '');
+    this._key = key;
+    this._data = '';
+    this._done = false;
+  }
+  update(data) {
+    if (this._done) throw new Error('digest() has already been called');
+    this._data += String(data);
+    return this;
+  }
+  digest(encoding) {
+    this._done = true;
+    const result = this._key === null
+      ? __lined_hash(this._algorithm, this._data)
+      : __lined_hmac(this._algorithm, this._key, this._data);
+    const format = encoding === undefined ? 'hex' : String(encoding);
+    if (format === 'hex') return result.hex;
+    if (format === 'base64') return result.base64;
+    throw new TypeError(`Unknown encoding: ${format}`);
+  }
+}
+
+globalThis.__lined_crypto = {
+  createHash(algorithm) {
+    return new __LinedHash(algorithm, null);
+  },
+  createHmac(algorithm, key) {
+    return new __LinedHash(algorithm, String(key));
+  },
+  randomUUID() {
+    return __lined_random_uuid();
+  },
+};
+
 )LINED_JS";

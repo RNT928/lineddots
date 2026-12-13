@@ -102,7 +102,7 @@ It reads a `.js` file and runs it. It gives the file:
 
 | Name | What it does |
 | --- | --- |
-| `console.log`, `console.info`, `console.warn`, `console.error` | Prints values; objects print as JSON |
+| `console.log`, `console.info`, `console.warn`, `console.error` | Prints values the way Node.js prints them |
 | `process.argv` | `["lined", <script>, ...arguments]` |
 | `process.exit(code)` | Stops with that code |
 | `process.cwd()` | The current directory |
@@ -118,6 +118,7 @@ It reads a `.js` file and runs it. It gives the file:
 | `node:url` | `URL`, `URLSearchParams`, `fileURLToPath`, `pathToFileURL` |
 | `node:module` | `createRequire`, `builtinModules`, `isBuiltin`; `require.resolve` |
 | `node:fs/promises` | `readFile`, `writeFile`, `readdir`, `mkdir`, `stat`, `rm`, `access`, with Node's error codes |
+| `node:crypto` | `createHash` and `createHmac` for `sha1`, `sha256`, `sha512`, with `hex` and `base64` digests, and `randomUUID` |
 | `node:assert` | `ok`, `equal`, `strictEqual`, `deepEqual`, `deepStrictEqual`, the `not` forms, `throws`, `doesNotThrow`, `fail`, `ifError`, `strict` |
 | `node:util` | `format`, `inspect`, `isDeepStrictEqual` |
 | `process.env` | The environment the process started with |
@@ -126,8 +127,8 @@ It reads a `.js` file and runs it. It gives the file:
 Each module runs once: the exports object is cached before the body runs, so two
 modules that import each other see the other's first exports.
 
-A `.js` file runs as CommonJS and a `.mjs` file runs as a module. Top-level
-`await` works. A bare name resolves from the current directory upward.
+A `.js` file runs as CommonJS, unless its source has `import` or `export`, and a
+`.mjs` file runs as a module. Top-level `await` works. A bare name resolves from the current directory upward.
 
 `scripts/lan-url.mjs` from this repository runs on it, and prints the same lines as
 Node.js does.
@@ -150,7 +151,8 @@ stdout, stderr and the exit code, byte for byte:
 | `crates/rolldown/tests/rolldown/issues/3529/main.mjs` | prints two objects whose values are `[Getter]` accessors |
 | `crates/rolldown/tests/rolldown/function/output_paths_namespace_star_external/_test.mjs` | `node:assert/strict` and `node:module`; exits 0 |
 | `crates/rolldown/src/runtime/runtime-head-node.js` | `node:module` in a `.js` module; exits 0 |
-| `tests/js/parity/stdlib.mjs` | `node:url`, `node:module`, `node:fs/promises`, six error codes, and a `stat` of a fixed file |
+| `packages/perf-kit/lib/field/build-match.mjs` | `node:crypto` `createHash("sha256")` over a whole tree, `node:fs`, `node:path`; exits 0 |
+| `tests/js/parity/stdlib.mjs` | `node:url`, `node:module`, `node:fs/promises`, `node:crypto`, six error codes, and a `stat` of a fixed file |
 
 The three `packages/...` files are real repository files, not fixtures. They load
 their module graph and exit, so their parity is the same imports and the same exit.
@@ -188,6 +190,11 @@ indentation of its place.
 A `.js` file whose source has `import` or `export` at the start of a line runs as
 a module, which is how Node.js repares such a file.
 
+`node:crypto` hashes the same bytes as Node.js: `sha1`, `sha256` and `sha512`,
+with `hex` and `base64` digests, `update` calls that join, and HMAC. It hashes
+text, because a `Buffer` does not exist yet. `randomUUID` gives a version 4
+identifier.
+
 `import` of a `.cjs` file gives its `module.exports` as the default export, and a
 `#!` line at the top of a file is dropped before the module prologue, so a
 repository command-line script loads. `process.stdout.write` and
@@ -197,26 +204,23 @@ Candidates that a later item blocks are printed by the harness with the import
 that blocks them, so an exclusion is never silent: `scripts/ensure-native.mjs`
 (`node:module`, but the run ends in an uncaught `MODULE_NOT_FOUND` and Node.js
 prints that stack from its own internals), `packages/perf-kit/lib/node/measure.mjs`
-(`node:net`), `packages/perf-kit/lib/replay/run.mjs` (`node:crypto`),
+(`node:net`), `packages/perf-kit/lib/replay/run.mjs` (`node:net`, after the hashes and the files),
 `packages/rolldown/bin/cli.mjs` (`node:module`, but `../dist/cli.mjs` is not built),
 the rolldown `_test.mjs` fixtures (their `dist/` is build output that this checkout
-does not have), `packages/perf-kit/replay.mjs` (`node:crypto`, then `node:zlib`,
-`node:http2`, `node:net`), `issues/3529/main.mjs` (Node.js prints `[Getter]` for an
-accessor and we print JSON), the oxc-node importer (`node:vm`), an uncaught
+does not have), `packages/perf-kit/replay.mjs` (`node:zlib`, `node:http2`,
+`node:net`), the oxc-node importer (`node:vm`), an uncaught
 `MODULE_NOT_FOUND` that Node.js prints from its own internals, and `scripts/shot.mjs`,
 `scripts/sfx-render.mjs`, `scripts/supervisor.mjs`, `server/pg-worker.mjs`
-(`node:net`, `node:http`, `node:crypto`, `node:worker_threads`). The app code in
+(`node:net`, `node:http`, `node:worker_threads`). The app code in
 `server/` and `src/` is TypeScript, so it is out of reach until something reads
 TypeScript.
 
-Two printing gaps remain: a long array of plain numbers stays on one line where
-Node.js lays it out in columns, and an `Error` prints its message plus our own
-stack line where Node.js prints its internal frames.
-
-Not there yet: TypeScript or JSX syntax, `node:crypto`, `node:http`, `node:net`,
+Not there yet: TypeScript or JSX syntax, `node:http`, `node:net`, `node:https`,
 `node:stream`, `node:zlib`, `node:vm`, `node:events`, `node:worker_threads`,
-`node:assert`, binary reads (`Buffer`), and `.js` files that use `import`. A script
-that needs one of them stops at that import:
+`node:child_process` `spawn` and `execFileSync`, `node:crypto` `randomBytes` and
+`timingSafeEqual`, binary reads (`Buffer`), `fs.watch` and real asynchronous I/O,
+and the missing parts of `node:crypto` that need bytes. A script that needs one of
+them stops at that import:
 
 ```text
 $ build/lined-js tooling/lined/rolldown/packages/perf-kit/lib/node/measure.mjs
