@@ -38,7 +38,7 @@ endif()
 add_executable(linedx-bundle src/bundler_main.cpp)
 target_link_libraries(linedx-bundle PRIVATE linedx)
 
-add_executable(lined-js runtime/lined_js.cpp runtime/stdlib.cpp runtime/crypto.cpp)
+add_executable(lined-js runtime/lined_js.cpp runtime/stdlib.cpp runtime/crypto.cpp runtime/child.cpp)
 target_link_libraries(lined-js PRIVATE quickjs)
 if(NOT WIN32)
   target_link_libraries(lined-js PRIVATE m)

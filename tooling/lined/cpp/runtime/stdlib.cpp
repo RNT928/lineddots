@@ -811,4 +811,195 @@ globalThis.__lined_crypto = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// `node:child_process`
+// ---------------------------------------------------------------------------
+// `spawn` starts a real program. The runtime polls its pipes and hands each
+// chunk to these emitters, so `on('data')` and `await` both work.
+class __LinedEmitter {
+  constructor() {
+    this._handlers = new Map();
+  }
+  on(name, handler) {
+    const list = this._handlers.get(name) || [];
+    list.push(handler);
+    this._handlers.set(name, list);
+    return this;
+  }
+  addListener(name, handler) {
+    return this.on(name, handler);
+  }
+  once(name, handler) {
+    const wrapper = (...args) => {
+      this.off(name, wrapper);
+      handler.apply(this, args);
+    };
+    wrapper._original = handler;
+    return this.on(name, wrapper);
+  }
+  off(name, handler) {
+    if (handler === undefined) {
+      this._handlers.delete(name);
+      return this;
+    }
+    const list = (this._handlers.get(name) || []).filter(
+      (entry) => entry !== handler && entry._original !== handler,
+    );
+    this._handlers.set(name, list);
+    return this;
+  }
+  removeListener(name, handler) {
+    return this.off(name, handler);
+  }
+  removeAllListeners(name) {
+    if (name === undefined) this._handlers.clear();
+    else this._handlers.delete(name);
+    return this;
+  }
+  listeners(name) {
+    return this._handlers.get(name) || [];
+  }
+  emit(name, ...args) {
+    const list = [...(this._handlers.get(name) || [])];
+    for (const handler of list) handler.apply(this, args);
+    return list.length > 0;
+  }
+}
+
+class __LinedChildStream extends __LinedEmitter {
+  constructor(child, name) {
+    super();
+    this._child = child;
+    this._name = name;
+  }
+  setEncoding() {
+    return this;
+  }
+  pause() {
+    return this;
+  }
+  resume() {
+    return this;
+  }
+  pipe(target) {
+    this.on('data', (chunk) => target.write(chunk));
+    return target;
+  }
+}
+
+const __lined_children = new Map();
+
+class __LinedChild extends __LinedEmitter {
+  constructor(started, command, args) {
+    super();
+    if (started === null) {
+      // A program that could not start: Node.js reports it as an `error`
+      // event, after the caller has had a chance to attach a listener.
+      this._id = -1;
+      this.pid = undefined;
+      this.spawnfile = command;
+      this.spawnargs = [command, ...args];
+      this.exitCode = null;
+      this.signalCode = null;
+      this.stdout = new __LinedChildStream(this, 'stdout');
+      this.stderr = new __LinedChildStream(this, 'stderr');
+      this.stdin = { write: () => false, end: () => this.stdin, on() { return this; } };
+      return;
+    }
+    this._id = started.id;
+    this.pid = started.pid;
+    this.spawnfile = command;
+    this.spawnargs = [command, ...args];
+    this.exitCode = null;
+    this.signalCode = null;
+    this.stdout = new __LinedChildStream(this, 'stdout');
+    this.stderr = new __LinedChildStream(this, 'stderr');
+    const child = this;
+    this.stdin = {
+      write(text) {
+        __lined_child_stdin(child._id, String(text), false);
+        return true;
+      },
+      end(text) {
+        __lined_child_stdin(child._id, text === undefined ? '' : String(text), true);
+        return child.stdin;
+      },
+      on() {
+        return this;
+      },
+      once() {
+        return this;
+      },
+    };
+    __lined_children.set(this._id, this);
+  }
+  kill(signal) {
+    return __lined_child_kill(this._id, signal === undefined ? 'SIGTERM' : String(signal));
+  }
+  ref() {
+    return this;
+  }
+  unref() {
+    return this;
+  }
+}
+
+globalThis.__lined_child_event = function (id, stream, text) {
+  const child = __lined_children.get(id);
+  if (!child) return;
+  const target = stream === 'stderr' ? child.stderr : child.stdout;
+  target.emit('data', text);
+};
+
+globalThis.__lined_child_exit = function (id, code, signal) {
+  const child = __lined_children.get(id);
+  if (!child) return;
+  __lined_children.delete(id);
+  child.exitCode = code;
+  child.signalCode = signal;
+  child.emit('exit', code, signal);
+  child.emit('close', code, signal);
+};
+
+function __lined_env_pairs(env) {
+  if (env === undefined || env === null) return null;
+  return Object.keys(env).map((key) => `${key}=${env[key] === undefined ? '' : env[key]}`);
+}
+
+globalThis.child_process.spawn = function spawn(command, args, options) {
+  const settings = options === undefined || options === null ? {} : options;
+  const list = Array.isArray(args) ? args.map(String) : [];
+  const cwd = settings.cwd === undefined || settings.cwd === null ? '' : String(settings.cwd);
+  const stdio = settings.stdio === undefined ? ['ignore', 'pipe', 'pipe'] : settings.stdio;
+  let started = null;
+  let failure = null;
+  try {
+    started = __lined_spawn(
+      String(command),
+      list,
+      cwd,
+      __lined_env_pairs(settings.env),
+      stdio,
+      Boolean(settings.detached),
+    );
+  } catch (error) {
+    failure = error;
+  }
+  const child = new __LinedChild(started, String(command), list);
+  if (failure !== null) {
+    Promise.resolve().then(() => {
+      child.emit('error', failure);
+      child.emit('close', failure.errno, null);
+    });
+  }
+  return child;
+};
+
+globalThis.child_process.execFileSync = function execFileSync(command, args, options) {
+  const settings = options === undefined || options === null ? {} : options;
+  const list = Array.isArray(args) ? args.map(String) : [];
+  const cwd = settings.cwd === undefined || settings.cwd === null ? '' : String(settings.cwd);
+  return __lined_exec_file_sync(String(command), list, cwd, __lined_env_pairs(settings.env));
+};
+
 )LINED_JS";

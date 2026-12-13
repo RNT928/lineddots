@@ -113,7 +113,7 @@ It reads a `.js` file and runs it. It gives the file:
 | `__dirname` | The module's own directory |
 | `import` / `export` | A `.mjs` file runs as a module: relative paths, `node_modules`, and a JSON file as its default export |
 | `node:fs`, `node:path`, `node:os` | The same objects, as modules with named exports |
-| `node:child_process` | `execSync`, `spawnSync` through the system shell |
+| `node:child_process` | `spawn` with real pipes, `execFileSync` without a shell, `execSync` and `spawnSync` through the system shell |
 | `node:util` | `format` and `inspect` |
 | `node:url` | `URL`, `URLSearchParams`, `fileURLToPath`, `pathToFileURL` |
 | `node:module` | `createRequire`, `builtinModules`, `isBuiltin`; `require.resolve` |
@@ -152,6 +152,10 @@ stdout, stderr and the exit code, byte for byte:
 | `crates/rolldown/tests/rolldown/function/output_paths_namespace_star_external/_test.mjs` | `node:assert/strict` and `node:module`; exits 0 |
 | `crates/rolldown/src/runtime/runtime-head-node.js` | `node:module` in a `.js` module; exits 0 |
 | `packages/perf-kit/lib/field/build-match.mjs` | `node:crypto` `createHash("sha256")` over a whole tree, `node:fs`, `node:path`; exits 0 |
+| `tests/js/parity/child.mjs` | `spawn` and `execFileSync`: output, exit codes, signals, `ENOENT`, a working directory, an environment, stdin-free pipes |
+| `packages/perf-kit/lib/replay/model.mjs` | `node:child_process` `spawn`, `node:crypto`, `node:fs`; exits 0 |
+| `packages/perf-kit/lib/parity/anchor.mjs` | `node:child_process` `execFileSync`, `node:crypto`, `node:fs`; exits 0 |
+| `packages/perf-kit/lib/cdp.mjs` | `node:child_process` `spawn` for a browser launch; exits 0 |
 | `tests/js/parity/stdlib.mjs` | `node:url`, `node:module`, `node:fs/promises`, `node:crypto`, six error codes, and a `stat` of a fixed file |
 
 The three `packages/...` files are real repository files, not fixtures. They load
@@ -195,6 +199,18 @@ with `hex` and `base64` digests, `update` calls that join, and HMAC. It hashes
 text, because a `Buffer` does not exist yet. `randomUUID` gives a version 4
 identifier.
 
+`node:child_process` starts a real program. `spawn` gives the child a pid, pipes,
+`on('data')`, `once('exit')`, `once('close')`, `kill()` and a text `stdin`; the
+runtime polls the pipes in its event loop and drains promise jobs between events,
+so `await` works. `spawn` does not use a shell: an argument keeps its spaces,
+quotes and `$`. `stdio` takes `pipe`, `ignore` or `inherit` for each stream. A
+missing program emits an `error` event with `code: 'ENOENT'`, `errno: -2`,
+`syscall: 'spawn <command>'` and `path`, then `close` with the error number, as
+Node.js does. A killed child reports `(null, 'SIGTERM')`. `execFileSync` returns
+stdout as text, and throws with `status`, `signal`, `stdout` and `stderr` on a
+non-zero exit, and with `code: 'ENOENT'` on a missing program; it writes the
+child's stderr through to ours, as Node.js does.
+
 `import` of a `.cjs` file gives its `module.exports` as the default export, and a
 `#!` line at the top of a file is dropped before the module prologue, so a
 repository command-line script loads. `process.stdout.write` and
@@ -204,7 +220,8 @@ Candidates that a later item blocks are printed by the harness with the import
 that blocks them, so an exclusion is never silent: `scripts/ensure-native.mjs`
 (`node:module`, but the run ends in an uncaught `MODULE_NOT_FOUND` and Node.js
 prints that stack from its own internals), `packages/perf-kit/lib/node/measure.mjs`
-(`node:net`), `packages/perf-kit/lib/replay/run.mjs` (`node:net`, after the hashes and the files),
+(`node:net`), `packages/perf-kit/lib/replay/run.mjs` (`node:http2`, after the
+hashes, the files and the child processes),
 `packages/rolldown/bin/cli.mjs` (`node:module`, but `../dist/cli.mjs` is not built),
 the rolldown `_test.mjs` fixtures (their `dist/` is build output that this checkout
 does not have), `packages/perf-kit/replay.mjs` (`node:zlib`, `node:http2`,
@@ -217,10 +234,12 @@ TypeScript.
 
 Not there yet: TypeScript or JSX syntax, `node:http`, `node:net`, `node:https`,
 `node:stream`, `node:zlib`, `node:vm`, `node:events`, `node:worker_threads`,
-`node:child_process` `spawn` and `execFileSync`, `node:crypto` `randomBytes` and
-`timingSafeEqual`, binary reads (`Buffer`), `fs.watch` and real asynchronous I/O,
-and the missing parts of `node:crypto` that need bytes. A script that needs one of
-them stops at that import:
+`node:crypto` `randomBytes` and `timingSafeEqual`, binary reads (`Buffer`),
+`fs.watch` and real asynchronous I/O, and the missing parts of `node:crypto` that
+need bytes. `node:child_process` has no `exec` or `execFile` (the asynchronous
+forms), no `shell: true`, no `maxBuffer` and no Windows support; a child's output
+arrives as text, not as bytes. A script that needs one of them stops at that
+import:
 
 ```text
 $ build/lined-js tooling/lined/rolldown/packages/perf-kit/lib/node/measure.mjs

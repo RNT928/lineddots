@@ -13,6 +13,7 @@
 #include <random>
 #include <thread>
 
+#include "child.h"
 #include "crypto.h"
 
 #ifndef _WIN32
@@ -31,6 +32,10 @@
 #include <malloc.h>
 #endif
 #include <fstream>
+#ifndef _WIN32
+#include <poll.h>
+#include <sys/wait.h>
+#endif
 #include <iostream>
 #include <optional>
 #include <regex>
@@ -278,6 +283,239 @@ JSValue js_spawn_sync(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv
   JS_SetPropertyStr(ctx, out, "stderr", JS_NewString(ctx, ""));
   JS_SetPropertyStr(ctx, out, "signal", JS_NULL);
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// `child_process`: real programs, real pipes
+// ---------------------------------------------------------------------------
+
+int next_child_id = 1;
+
+const char* signal_name(int number) {
+  switch (number) {
+    case 1:
+      return "SIGHUP";
+    case 2:
+      return "SIGINT";
+    case 3:
+      return "SIGQUIT";
+    case 4:
+      return "SIGILL";
+    case 6:
+      return "SIGABRT";
+    case 8:
+      return "SIGFPE";
+    case 9:
+      return "SIGKILL";
+    case 11:
+      return "SIGSEGV";
+    case 13:
+      return "SIGPIPE";
+    case 14:
+      return "SIGALRM";
+    case 15:
+      return "SIGTERM";
+    default:
+      return "SIGTERM";
+  }
+}
+
+JSValue process_error(JSContext* ctx, const std::string& message, const char* code,
+                      int error_number, const char* syscall_name, const std::string& path) {
+  JSValue error = JS_NewError(ctx);
+  JS_SetPropertyStr(ctx, error, "message", JS_NewString(ctx, message.c_str()));
+  if (code != nullptr) {
+    JS_SetPropertyStr(ctx, error, "code", JS_NewString(ctx, code));
+  }
+  JS_SetPropertyStr(ctx, error, "errno", JS_NewInt32(ctx, -error_number));
+  if (syscall_name != nullptr) {
+    JS_SetPropertyStr(ctx, error, "syscall", JS_NewString(ctx, syscall_name));
+  }
+  if (!path.empty()) {
+    JS_SetPropertyStr(ctx, error, "path", JS_NewString(ctx, path.c_str()));
+  }
+  return JS_Throw(ctx, error);
+}
+
+std::vector<std::string> string_array(JSContext* ctx, JSValueConst value) {
+  std::vector<std::string> out;
+  if (JS_IsUndefined(value) || JS_IsNull(value)) {
+    return out;
+  }
+  JSValue length_value = JS_GetPropertyStr(ctx, value, "length");
+  int32_t length = 0;
+  JS_ToInt32(ctx, &length, length_value);
+  JS_FreeValue(ctx, length_value);
+  for (int32_t index = 0; index < length; ++index) {
+    JSValue item = JS_GetPropertyUint32(ctx, value, static_cast<uint32_t>(index));
+    out.push_back(to_text(ctx, item));
+    JS_FreeValue(ctx, item);
+  }
+  return out;
+}
+
+lined::Stdio read_stdio(JSContext* ctx, JSValueConst stdio, uint32_t index, lined::Stdio fallback) {
+  if (JS_IsUndefined(stdio) || JS_IsNull(stdio)) {
+    return fallback;
+  }
+  JSValue value = JS_GetPropertyUint32(ctx, stdio, index);
+  const std::string mode = to_text(ctx, value);
+  JS_FreeValue(ctx, value);
+  if (mode == "pipe") return lined::Stdio::Pipe;
+  if (mode == "inherit") return lined::Stdio::Inherit;
+  return lined::Stdio::Ignore;
+}
+
+/// `__lined_spawn(command, args, cwd, env, stdio, detached)`. Returns
+/// `{ pid, id }`; on failure throws with Node.js's `code` and `errno`.
+JSValue js_child_spawn(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "spawn needs a command");
+  }
+  lined::SpawnOptions options;
+  options.command = to_text(ctx, argv[0]);
+  if (argc > 1) {
+    options.args = string_array(ctx, argv[1]);
+  }
+  if (argc > 2) {
+    options.cwd = to_text(ctx, argv[2]);
+  }
+  if (argc > 3 && !JS_IsNull(argv[3]) && !JS_IsUndefined(argv[3])) {
+    options.has_env = true;
+    options.env = string_array(ctx, argv[3]);
+  }
+  options.stdin_mode = read_stdio(ctx, argc > 4 ? argv[4] : JS_UNDEFINED, 0, lined::Stdio::Ignore);
+  options.stdout_mode = read_stdio(ctx, argc > 4 ? argv[4] : JS_UNDEFINED, 1, lined::Stdio::Pipe);
+  options.stderr_mode = read_stdio(ctx, argc > 4 ? argv[4] : JS_UNDEFINED, 2, lined::Stdio::Pipe);
+  if (argc > 5) {
+    options.detached = JS_ToBool(ctx, argv[5]) > 0;
+  }
+  lined::SpawnedProcess spawned;
+  int error_number = 0;
+  if (!lined::spawn_process(options, &spawned, &error_number)) {
+    std::string problem = "spawn " + options.command + " " +
+                          (error_number == ENOENT ? "ENOENT" : error_number == EACCES ? "EACCES"
+                                                                                     : "EUNKNOWN");
+    const char* code = error_number == ENOENT ? "ENOENT"
+                       : error_number == EACCES ? "EACCES"
+                                                : "UNKNOWN";
+    return process_error(ctx, problem, code, error_number,
+                         ("spawn " + options.command).c_str(), options.command);
+  }
+  const int id = next_child_id++;
+  lined::track_child(id, spawned);
+  JSValue out = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, out, "pid", JS_NewInt32(ctx, spawned.pid));
+  JS_SetPropertyStr(ctx, out, "id", JS_NewInt32(ctx, id));
+  return out;
+}
+
+JSValue js_child_kill(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_NewBool(ctx, false);
+  }
+  int32_t id = 0;
+  JS_ToInt32(ctx, &id, argv[0]);
+  int number = 15;
+  if (argc > 1) {
+    const std::string name = to_text(ctx, argv[1]);
+    if (name == "SIGKILL") number = 9;
+    if (name == "SIGINT") number = 2;
+    if (name == "SIGHUP") number = 1;
+    if (name == "SIGTERM" || name.empty()) number = 15;
+  }
+  return JS_NewBool(ctx, lined::kill_child(id, number));
+}
+
+JSValue js_child_stdin(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 3) {
+    return JS_UNDEFINED;
+  }
+  int32_t id = 0;
+  JS_ToInt32(ctx, &id, argv[0]);
+  lined::write_child_stdin(id, to_text(ctx, argv[1]), JS_ToBool(ctx, argv[2]) > 0);
+  return JS_UNDEFINED;
+}
+
+/// `__lined_exec_file_sync(command, args, cwd, env, timeoutMs)`: runs the
+/// program, waits, and returns its stdout. Throws as Node.js throws.
+JSValue js_exec_file_sync(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "execFileSync needs a command");
+  }
+  lined::SpawnOptions options;
+  options.command = to_text(ctx, argv[0]);
+  if (argc > 1) {
+    options.args = string_array(ctx, argv[1]);
+  }
+  if (argc > 2) {
+    options.cwd = to_text(ctx, argv[2]);
+  }
+  if (argc > 3 && !JS_IsNull(argv[3]) && !JS_IsUndefined(argv[3])) {
+    options.has_env = true;
+    options.env = string_array(ctx, argv[3]);
+  }
+  options.stdin_mode = lined::Stdio::Ignore;
+  options.stdout_mode = lined::Stdio::Pipe;
+  options.stderr_mode = lined::Stdio::Pipe;
+  lined::SpawnedProcess spawned;
+  int error_number = 0;
+  if (!lined::spawn_process(options, &spawned, &error_number)) {
+    const std::string problem = "spawnSync " + options.command + " " +
+                                (error_number == ENOENT ? "ENOENT" : "EACCES");
+    const char* code = error_number == ENOENT ? "ENOENT" : "EACCES";
+    return process_error(ctx, problem, code, error_number,
+                         ("spawnSync " + options.command).c_str(), options.command);
+  }
+  std::string out;
+  std::string err;
+  bool out_open = spawned.out_fd >= 0;
+  bool err_open = spawned.err_fd >= 0;
+  while (out_open || err_open) {
+    struct pollfd polls[2] = {{spawned.out_fd, POLLIN, 0}, {spawned.err_fd, POLLIN, 0}};
+    poll(polls, 2, 1000);
+    for (int index = 0; index < 2; ++index) {
+      if (polls[index].fd < 0 || polls[index].revents == 0) continue;
+      char buffer[65536];
+      const ssize_t count = read(polls[index].fd, buffer, sizeof(buffer));
+      if (count > 0) {
+        (index == 0 ? out : err).append(buffer, static_cast<size_t>(count));
+      } else {
+        close(polls[index].fd);
+        if (index == 0) {
+          spawned.out_fd = -1;
+          out_open = false;
+        } else {
+          spawned.err_fd = -1;
+          err_open = false;
+        }
+      }
+    }
+  }
+  const int status = lined::wait_child(spawned.pid);
+  if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+    return JS_NewString(ctx, out.c_str());
+  }
+  // Node.js writes the child's stderr through to ours when the call throws.
+  if (!err.empty()) {
+    std::fwrite(err.data(), 1, err.size(), stderr);
+    std::fflush(stderr);
+  }
+  std::string command_line = options.command;
+  for (const std::string& argument : options.args) command_line += " " + argument;
+  std::string message = "Command failed: " + command_line + "\n" + err;
+  JSValue error = JS_NewError(ctx);
+  JS_SetPropertyStr(ctx, error, "message", JS_NewString(ctx, message.c_str()));
+  if (WIFEXITED(status)) {
+    JS_SetPropertyStr(ctx, error, "status", JS_NewInt32(ctx, WEXITSTATUS(status)));
+    JS_SetPropertyStr(ctx, error, "signal", JS_NULL);
+  } else {
+    JS_SetPropertyStr(ctx, error, "status", JS_NULL);
+    JS_SetPropertyStr(ctx, error, "signal", JS_NewString(ctx, signal_name(WTERMSIG(status))));
+  }
+  JS_SetPropertyStr(ctx, error, "stdout", JS_NewString(ctx, out.c_str()));
+  JS_SetPropertyStr(ctx, error, "stderr", JS_NewString(ctx, err.c_str()));
+  return JS_Throw(ctx, error);
 }
 
 // ---------------------------------------------------------------------------
@@ -1080,53 +1318,71 @@ JSValue js_clear_timer(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
   return JS_UNDEFINED;
 }
 
+/// Runs one timer. With `only_due`, it returns without sleeping when the next
+/// timer is not due yet.
+int run_timer_step(JSContext* ctx, bool only_due, bool* ran) {
+  *ran = false;
+  if (timers.empty()) {
+    return 0;
+  }
+  size_t next = 0;
+  for (size_t index = 1; index < timers.size(); ++index) {
+    if (timers[index].due < timers[next].due) {
+      next = index;
+    }
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (timers[next].due > now) {
+    if (only_due) {
+      return 0;
+    }
+    std::this_thread::sleep_until(timers[next].due);
+  }
+  const Timer timer = timers[next];
+  if (timer.interval > 0) {
+    timers[next].due = timer.due + std::chrono::milliseconds(timer.interval);
+  } else {
+    timers.erase(timers.begin() + static_cast<std::ptrdiff_t>(next));
+  }
+
+  std::vector<JSValue> arguments;
+  if (!JS_IsUndefined(timer.arguments)) {
+    JSValue length_value = JS_GetPropertyStr(ctx, timer.arguments, "length");
+    int32_t length = 0;
+    JS_ToInt32(ctx, &length, length_value);
+    JS_FreeValue(ctx, length_value);
+    for (int32_t index = 0; index < length; ++index) {
+      arguments.push_back(JS_GetPropertyUint32(ctx, timer.arguments, static_cast<uint32_t>(index)));
+    }
+  }
+
+  JSValue result = JS_Call(ctx, timer.callback, JS_UNDEFINED, static_cast<int>(arguments.size()),
+                           arguments.data());
+  for (JSValue& argument : arguments) {
+    JS_FreeValue(ctx, argument);
+  }
+  const bool failed = JS_IsException(result);
+  JS_FreeValue(ctx, result);
+  JS_FreeValue(ctx, timer.callback);
+  JS_FreeValue(ctx, timer.arguments);
+  *ran = true;
+  if (failed) {
+    print_exception(ctx);
+    return 1;
+  }
+  return 0;
+}
+
 /// Runs the timers in due order, after the entry module. A repeating timer that
 /// never stops is cut off after 10,000 runs, so the process cannot hang forever.
 int run_timers(JSContext* ctx) {
   int runs = 0;
   while (!timers.empty() && runs < 10000) {
-    size_t next = 0;
-    for (size_t index = 1; index < timers.size(); ++index) {
-      if (timers[index].due < timers[next].due) {
-        next = index;
-      }
-    }
-    const auto now = std::chrono::steady_clock::now();
-    if (timers[next].due > now) {
-      std::this_thread::sleep_until(timers[next].due);
-    }
-    const Timer timer = timers[next];
-    if (timer.interval > 0) {
-      timers[next].due = timer.due + std::chrono::milliseconds(timer.interval);
-    } else {
-      timers.erase(timers.begin() + static_cast<std::ptrdiff_t>(next));
-    }
-
-    std::vector<JSValue> arguments;
-    if (!JS_IsUndefined(timer.arguments)) {
-      JSValue length_value = JS_GetPropertyStr(ctx, timer.arguments, "length");
-      int32_t length = 0;
-      JS_ToInt32(ctx, &length, length_value);
-      JS_FreeValue(ctx, length_value);
-      for (int32_t index = 0; index < length; ++index) {
-        arguments.push_back(JS_GetPropertyUint32(ctx, timer.arguments, static_cast<uint32_t>(index)));
-      }
-    }
-
-    JSValue result = JS_Call(ctx, timer.callback, JS_UNDEFINED, static_cast<int>(arguments.size()),
-                             arguments.data());
-    for (JSValue& argument : arguments) {
-      JS_FreeValue(ctx, argument);
-    }
-    const bool failed = JS_IsException(result);
-    JS_FreeValue(ctx, result);
-    JS_FreeValue(ctx, timer.callback);
-    JS_FreeValue(ctx, timer.arguments);
-    runs += 1;
-    if (failed) {
-      print_exception(ctx);
+    bool ran = false;
+    if (run_timer_step(ctx, false, &ran) != 0) {
       return 1;
     }
+    runs += 1;
   }
   return 0;
 }
@@ -1225,7 +1481,7 @@ std::optional<std::string> builtin_exports(const std::string& name) {
     return "networkInterfaces hostname platform tmpdir homedir";
   }
   if (name == "child_process") {
-    return "execSync spawnSync";
+    return "execSync spawnSync execFileSync spawn";
   }
   if (name == "util") {
     return "format inspect isDeepStrictEqual";
@@ -1411,6 +1667,81 @@ int run_module_entry(JSContext* ctx, JSRuntime* rt, const fs::path& entry) {
   }
   JS_FreeValue(ctx, promise);
   return module_failed ? 1 : 0;
+}
+
+bool child_failed = false;
+
+/// Asks the JavaScript side to deliver one child-process event.
+void call_child_handler(JSContext* ctx, const char* name, int argc, JSValueConst* argv) {
+  JSValue global = JS_GetGlobalObject(ctx);
+  JSValue handler = JS_GetPropertyStr(ctx, global, name);
+  JS_FreeValue(ctx, global);
+  if (JS_IsFunction(ctx, handler)) {
+    JSValue result = JS_Call(ctx, handler, JS_UNDEFINED, argc, argv);
+    if (JS_IsException(result)) {
+      print_exception(ctx);
+      child_failed = true;
+    }
+    JS_FreeValue(ctx, result);
+  }
+  JS_FreeValue(ctx, handler);
+}
+
+/// Waits up to `timeout_ms` for child output, then hands every event to the
+/// JavaScript side. That call can queue promise jobs, so the caller drains them.
+void child_pump(JSContext* ctx, int timeout_ms) {
+  lined::pump_children(
+      timeout_ms,
+      [ctx](int id, const std::string& stream, const std::string& text) {
+        JSValue arguments[3] = {JS_NewInt32(ctx, id),
+                                JS_NewString(ctx, stream.c_str()),
+                                JS_NewString(ctx, text.c_str())};
+        call_child_handler(ctx, "__lined_child_event", 3, arguments);
+        for (JSValue& argument : arguments) {
+          JS_FreeValue(ctx, argument);
+        }
+      },
+      [ctx](int id, int code, int signal_number) {
+        // Node.js reports a signalled child as `(null, 'SIGTERM')`, not a code.
+        JSValue arguments[3] = {JS_NewInt32(ctx, id),
+                                signal_number == 0 ? JS_NewInt32(ctx, code) : JS_NULL,
+                                signal_number == 0
+                                    ? JS_NULL
+                                    : JS_NewString(ctx, signal_name(signal_number))};
+        call_child_handler(ctx, "__lined_child_exit", 3, arguments);
+        for (JSValue& argument : arguments) {
+          JS_FreeValue(ctx, argument);
+        }
+      });
+}
+
+/// The event loop: promise jobs, child processes and timers, until nothing is
+/// left to wait for.
+int run_event_loop(JSContext* ctx, JSRuntime* rt) {
+  for (;;) {
+    JSContext* job_context = nullptr;
+    while (JS_ExecutePendingJob(rt, &job_context) > 0) {
+    }
+    if (module_failed || child_failed) {
+      return 1;
+    }
+    if (lined::live_children() > 0) {
+      child_pump(ctx, lined::sleep_ceiling());
+      bool ran = false;
+      if (run_timer_step(ctx, true, &ran) != 0) {
+        return 1;
+      }
+      continue;
+    }
+    if (!timers.empty()) {
+      if (run_timers(ctx) != 0) {
+        return 1;
+      }
+      continue;
+    }
+    break;
+  }
+  return 0;
 }
 
 /// `require(spec, dir)`: resolve from the module's directory and load it.
@@ -1736,6 +2067,14 @@ int main(int argc, char** argv) {
   JS_SetPropertyStr(ctx, global, "clearInterval",
                     JS_NewCFunction(ctx, js_clear_timer, "clearInterval", 1));
 
+  JS_SetPropertyStr(ctx, global, "__lined_spawn",
+                    JS_NewCFunction(ctx, js_child_spawn, "__lined_spawn", 6));
+  JS_SetPropertyStr(ctx, global, "__lined_child_kill",
+                    JS_NewCFunction(ctx, js_child_kill, "__lined_child_kill", 2));
+  JS_SetPropertyStr(ctx, global, "__lined_child_stdin",
+                    JS_NewCFunction(ctx, js_child_stdin, "__lined_child_stdin", 3));
+  JS_SetPropertyStr(ctx, global, "__lined_exec_file_sync",
+                    JS_NewCFunction(ctx, js_exec_file_sync, "__lined_exec_file_sync", 5));
   JS_SetPropertyStr(ctx, global, "__lined_hash",
                     JS_NewCFunction(ctx, js_crypto_digest, "__lined_hash", 2));
   JS_SetPropertyStr(ctx, global, "__lined_hmac",
@@ -1802,7 +2141,7 @@ int main(int argc, char** argv) {
       JS_FreeValue(ctx, result);
     }
     if (status == 0) {
-      status = run_timers(ctx);
+      status = run_event_loop(ctx, runtime);
     }
   }
 

@@ -155,6 +155,13 @@ compare crypto-field "$field" "$field/build-match.mjs"
 # 7. node:url, node:module and node:fs/promises, with deliberate errors and a
 #    stat whose size and mtime both runtimes must report the same way.
 compare stdlib "$here/parity" "$here/parity/stdlib.mjs"
+compare child-process "$here/parity" "$here/parity/child.mjs"
+compare replay-model "$repo/tooling/lined/rolldown/packages/perf-kit/lib/replay" \
+  "$repo/tooling/lined/rolldown/packages/perf-kit/lib/replay/model.mjs"
+compare replay-anchor "$repo/tooling/lined/rolldown/packages/perf-kit/lib/parity" \
+  "$repo/tooling/lined/rolldown/packages/perf-kit/lib/parity/anchor.mjs"
+compare cdp "$repo/tooling/lined/rolldown/packages/perf-kit/lib" \
+  "$repo/tooling/lined/rolldown/packages/perf-kit/lib/cdp.mjs"
 
 # Candidates that a later item blocks. Each line names the import.
 skip "scripts/ensure-native.mjs" \
@@ -179,10 +186,8 @@ skip "oxc-node importer host.mjs" \
   "node:vm, and its own output quotes a Node-internal stack"
 skip "rolldown output_paths_namespace_star_external/barrel.js, and every .js file with module syntax" \
   "node:url — it runs, but Node.js adds a MODULE_TYPELESS_PACKAGE_JSON warning that contains the process id"
-skip "perf-kit replay/model.mjs and parity/anchor.mjs" \
-  "they load the hashes now, but also node:child_process spawn and execFileSync, which are a later item"
 skip "rolldown scripts/misc/split-debuginfo.mjs" \
-  "node:child_process execFileSync — spawn is a later item"
+  "it runs rustc -vV, and rustc is not installed here, so both runtimes stop"
 skip "rolldown tree_shaking/require_module_determined_in_runtime/main.mjs" \
   "prints a function but imports no node: module, and Node.js adds the typeless-package warning"
 
