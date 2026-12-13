@@ -107,14 +107,25 @@ It reads a `.js` file and runs it. It gives the file:
 | `process.exit(code)` | Stops with that code |
 | `process.cwd()` | The current directory |
 | `fs.readFileSync`, `fs.writeFileSync`, `fs.existsSync` | Text files |
-| `require` | CommonJS modules, JSON files, and `require("fs")` |
+| `require` | CommonJS modules, JSON files, `node_modules` with `main`, and `require("fs")` / `require("path")` |
+| `path` | `join`, `dirname`, `basename`, `extname`, `resolve`, `isAbsolute`, `sep` |
+| `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` | Timers that run after the entry file |
 | `__dirname` | The module's own directory |
 | `module`, `exports` | The CommonJS module object |
 
 Each module runs once: the exports object is cached before the body runs, so two
 modules that import each other see the other's first exports.
 
-Not there yet: `import`/`export` statements, `node_modules` lookup, the network,
-timers, streams, `path`, and TypeScript. A script that needs one of them stops
-with an error. So this runs small scripts and test cases, not this repository's
-app.
+Not there yet: `import`/`export` statements, TypeScript or JSX syntax, the network,
+streams, and the `node:` prefixed modules. A file that needs one of them stops with
+an error:
+
+```text
+$ build/lined-js server/pg-worker.mjs
+SyntaxError Unexpected token '{'
+    at .../server/pg-worker.mjs:10:8
+```
+
+So this runs small CommonJS scripts, not this repository's app, and not the
+toolchain. Node.js stays until the loader reads `import` and something reads
+TypeScript.

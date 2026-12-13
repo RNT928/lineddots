@@ -3,9 +3,13 @@
 // The engine is QuickJS, vendored in `runtime/quickjs` (MIT, see its LICENSE).
 // This file is our part: the module loader, `console`, `process`, `fs`, and the
 // command line. It is a start, not a copy of Node.js.
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <thread>
 #include <fstream>
 #include <iostream>
 #include <optional>
@@ -27,6 +31,8 @@ function __lined_make_require(dir) {
   return function (spec) { return __lined_require(spec, dir); };
 }
 )LINED";
+
+void print_exception(JSContext* ctx);
 
 std::string read_text(const fs::path& path) {
   std::ifstream input(path, std::ios::binary);
@@ -141,6 +147,198 @@ JSValue js_exit(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   std::exit(code);
 }
 
+// ---------------------------------------------------------------------------
+// `path`
+// ---------------------------------------------------------------------------
+
+constexpr const char* kSeparator =
+#ifdef _WIN32
+    "\\";
+#else
+    "/";
+#endif
+
+std::string join_paths(JSContext* ctx, int argc, JSValueConst* argv) {
+  fs::path out;
+  for (int index = 0; index < argc; ++index) {
+    const std::string part = to_text(ctx, argv[index]);
+    if (!part.empty()) {
+      out /= fs::path(part);
+    }
+  }
+  return out.lexically_normal().string();
+}
+
+JSValue js_path_join(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  return JS_NewString(ctx, join_paths(ctx, argc, argv).c_str());
+}
+
+JSValue js_path_dirname(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "path.dirname needs a path");
+  }
+  const std::string name = fs::path(to_text(ctx, argv[0])).parent_path().string();
+  return JS_NewString(ctx, name.empty() ? "." : name.c_str());
+}
+
+JSValue js_path_basename(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "path.basename needs a path");
+  }
+  std::string name = fs::path(to_text(ctx, argv[0])).filename().string();
+  if (argc > 1) {
+    const std::string suffix = to_text(ctx, argv[1]);
+    if (!suffix.empty() && name.size() > suffix.size() &&
+        name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      name.resize(name.size() - suffix.size());
+    }
+  }
+  return JS_NewString(ctx, name.c_str());
+}
+
+JSValue js_path_extname(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "path.extname needs a path");
+  }
+  return JS_NewString(ctx, fs::path(to_text(ctx, argv[0])).extension().string().c_str());
+}
+
+JSValue js_path_resolve(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  std::error_code code;
+  const fs::path absolute = fs::absolute(fs::path(join_paths(ctx, argc, argv)), code);
+  const std::string text = absolute.lexically_normal().string();
+  return JS_NewString(ctx, text.c_str());
+}
+
+JSValue js_path_is_absolute(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "path.isAbsolute needs a path");
+  }
+  return JS_NewBool(ctx, fs::path(to_text(ctx, argv[0])).is_absolute());
+}
+
+// ---------------------------------------------------------------------------
+// Timers
+// ---------------------------------------------------------------------------
+
+struct Timer {
+  int32_t id = 0;
+  std::chrono::steady_clock::time_point due;
+  /// Milliseconds for a repeating timer, 0 for one shot.
+  int32_t interval = 0;
+  JSValue callback = JS_UNDEFINED;
+  /// The extra arguments, as an array, or `undefined`.
+  JSValue arguments = JS_UNDEFINED;
+};
+
+/// One context per process, so one list of timers.
+std::vector<Timer> timers;
+int32_t next_timer_id = 1;
+
+JSValue make_timer(JSContext* ctx, int argc, JSValueConst* argv, bool repeating) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "a timer needs a function");
+  }
+  int32_t delay = 0;
+  if (argc > 1) {
+    JS_ToInt32(ctx, &delay, argv[1]);
+  }
+  if (delay < 0) {
+    delay = 0;
+  }
+  Timer timer;
+  timer.id = next_timer_id++;
+  timer.due = std::chrono::steady_clock::now() + std::chrono::milliseconds(delay);
+  timer.interval = repeating ? (delay > 0 ? delay : 1) : 0;
+  timer.callback = JS_DupValue(ctx, argv[0]);
+  if (argc > 2) {
+    JSValue extras = JS_NewArray(ctx);
+    for (int index = 2; index < argc; ++index) {
+      JS_SetPropertyUint32(ctx, extras, static_cast<uint32_t>(index - 2),
+                           JS_DupValue(ctx, argv[index]));
+    }
+    timer.arguments = extras;
+  }
+  timers.push_back(timer);
+  return JS_NewInt32(ctx, timer.id);
+}
+
+JSValue js_set_timeout(JSContext* ctx, JSValueConst this_value, int argc, JSValueConst* argv) {
+  return make_timer(ctx, argc, argv, false);
+}
+
+JSValue js_set_interval(JSContext* ctx, JSValueConst this_value, int argc, JSValueConst* argv) {
+  return make_timer(ctx, argc, argv, true);
+}
+
+JSValue js_clear_timer(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_UNDEFINED;
+  }
+  int32_t id = 0;
+  JS_ToInt32(ctx, &id, argv[0]);
+  for (size_t index = 0; index < timers.size(); ++index) {
+    if (timers[index].id == id) {
+      JS_FreeValue(ctx, timers[index].callback);
+      JS_FreeValue(ctx, timers[index].arguments);
+      timers.erase(timers.begin() + static_cast<std::ptrdiff_t>(index));
+      break;
+    }
+  }
+  return JS_UNDEFINED;
+}
+
+/// Runs the timers in due order, after the entry module. A repeating timer that
+/// never stops is cut off after 10,000 runs, so the process cannot hang forever.
+int run_timers(JSContext* ctx) {
+  int runs = 0;
+  while (!timers.empty() && runs < 10000) {
+    size_t next = 0;
+    for (size_t index = 1; index < timers.size(); ++index) {
+      if (timers[index].due < timers[next].due) {
+        next = index;
+      }
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (timers[next].due > now) {
+      std::this_thread::sleep_until(timers[next].due);
+    }
+    const Timer timer = timers[next];
+    if (timer.interval > 0) {
+      timers[next].due = timer.due + std::chrono::milliseconds(timer.interval);
+    } else {
+      timers.erase(timers.begin() + static_cast<std::ptrdiff_t>(next));
+    }
+
+    std::vector<JSValue> arguments;
+    if (!JS_IsUndefined(timer.arguments)) {
+      JSValue length_value = JS_GetPropertyStr(ctx, timer.arguments, "length");
+      int32_t length = 0;
+      JS_ToInt32(ctx, &length, length_value);
+      JS_FreeValue(ctx, length_value);
+      for (int32_t index = 0; index < length; ++index) {
+        arguments.push_back(JS_GetPropertyUint32(ctx, timer.arguments, static_cast<uint32_t>(index)));
+      }
+    }
+
+    JSValue result = JS_Call(ctx, timer.callback, JS_UNDEFINED, static_cast<int>(arguments.size()),
+                             arguments.data());
+    for (JSValue& argument : arguments) {
+      JS_FreeValue(ctx, argument);
+    }
+    const bool failed = JS_IsException(result);
+    JS_FreeValue(ctx, result);
+    JS_FreeValue(ctx, timer.callback);
+    JS_FreeValue(ctx, timer.arguments);
+    runs += 1;
+    if (failed) {
+      print_exception(ctx);
+      return 1;
+    }
+  }
+  return 0;
+}
+
 std::optional<fs::path> resolve_spec(const std::string& spec, const fs::path& from_dir) {
   const auto file = [](const fs::path& candidate) -> std::optional<fs::path> {
     std::error_code code;
@@ -164,6 +362,55 @@ std::optional<fs::path> resolve_spec(const std::string& spec, const fs::path& fr
       return hit;
     }
   }
+
+  // A bare name: walk up for `node_modules/<name>`, then read `main`.
+  const bool bare = !spec.empty() && spec[0] != '.' && spec[0] != '/' && spec[0] != '\\' &&
+                    spec.find(':') == std::string::npos;
+  if (bare) {
+    fs::path directory = fs::absolute(from_dir);
+    while (true) {
+      const fs::path package = directory / "node_modules" / spec;
+      if (auto hit = file(package)) {
+        return hit;
+      }
+      for (const char* extension : {".js", ".json"}) {
+        if (auto hit = file(fs::path(package.string() + extension))) {
+          return hit;
+        }
+      }
+      for (const char* index : {"index.js", "index.json"}) {
+        if (auto hit = file(package / index)) {
+          return hit;
+        }
+      }
+      if (const auto manifest = file(package / "package.json")) {
+        const std::string text = read_text(*manifest);
+        for (const char* key : {"main", "module"}) {
+          const std::string needle = std::string("\"") + key + "\"";
+          const size_t position = text.find(needle);
+          if (position == std::string::npos) {
+            continue;
+          }
+          const size_t colon = text.find(':', position + needle.size());
+          const size_t quote = colon == std::string::npos ? std::string::npos : text.find('"', colon);
+          if (quote == std::string::npos) {
+            continue;
+          }
+          const size_t close = text.find('"', quote + 1);
+          if (close == std::string::npos) {
+            continue;
+          }
+          if (auto hit = file(package / text.substr(quote + 1, close - quote - 1))) {
+            return hit;
+          }
+        }
+      }
+      if (!directory.has_parent_path() || directory.parent_path() == directory) {
+        return std::nullopt;
+      }
+      directory = directory.parent_path();
+    }
+  }
   return std::nullopt;
 }
 
@@ -176,10 +423,10 @@ JSValue js_require(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   }
   const std::string spec = to_text(ctx, argv[0]);
   const std::string dir = to_text(ctx, argv[1]);
-  // The modules we ship ourselves: `fs` is the same object as the global.
-  if (spec == "fs") {
+  // The modules we ship ourselves: the same objects as the globals.
+  if (spec == "fs" || spec == "path") {
     JSValue global = JS_GetGlobalObject(ctx);
-    JSValue builtin = JS_GetPropertyStr(ctx, global, "fs");
+    JSValue builtin = JS_GetPropertyStr(ctx, global, spec.c_str());
     JS_FreeValue(ctx, global);
     return builtin;
   }
@@ -357,6 +604,30 @@ int main(int argc, char** argv) {
                     JS_NewCFunction(ctx, js_exists, "existsSync", 1));
   JS_SetPropertyStr(ctx, global, "fs", file_system);
 
+  JSValue path = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, path, "join", JS_NewCFunction(ctx, js_path_join, "join", 1));
+  JS_SetPropertyStr(ctx, path, "dirname", JS_NewCFunction(ctx, js_path_dirname, "dirname", 1));
+  JS_SetPropertyStr(ctx, path, "basename", JS_NewCFunction(ctx, js_path_basename, "basename", 1));
+  JS_SetPropertyStr(ctx, path, "extname", JS_NewCFunction(ctx, js_path_extname, "extname", 1));
+  JS_SetPropertyStr(ctx, path, "resolve", JS_NewCFunction(ctx, js_path_resolve, "resolve", 1));
+  JS_SetPropertyStr(ctx, path, "isAbsolute",
+                    JS_NewCFunction(ctx, js_path_is_absolute, "isAbsolute", 1));
+  JS_SetPropertyStr(ctx, path, "sep", JS_NewString(ctx, kSeparator));
+#ifdef _WIN32
+  JS_SetPropertyStr(ctx, path, "delimiter", JS_NewString(ctx, ";"));
+#else
+  JS_SetPropertyStr(ctx, path, "delimiter", JS_NewString(ctx, ":"));
+#endif
+  JS_SetPropertyStr(ctx, global, "path", path);
+
+  JS_SetPropertyStr(ctx, global, "setTimeout", JS_NewCFunction(ctx, js_set_timeout, "setTimeout", 2));
+  JS_SetPropertyStr(ctx, global, "setInterval",
+                    JS_NewCFunction(ctx, js_set_interval, "setInterval", 2));
+  JS_SetPropertyStr(ctx, global, "clearTimeout",
+                    JS_NewCFunction(ctx, js_clear_timer, "clearTimeout", 1));
+  JS_SetPropertyStr(ctx, global, "clearInterval",
+                    JS_NewCFunction(ctx, js_clear_timer, "clearInterval", 1));
+
   JS_SetPropertyStr(ctx, global, "__lined_require",
                     JS_NewCFunction(ctx, js_require, "__lined_require", 2));
   JS_FreeValue(ctx, global);
@@ -374,6 +645,9 @@ int main(int argc, char** argv) {
       status = 1;
     }
     JS_FreeValue(ctx, result);
+    if (status == 0) {
+      status = run_timers(ctx);
+    }
   }
 
   JS_FreeContext(ctx);

@@ -1,0 +1,5 @@
+a/c.js
+/x/y .js
+pkg demo function
+now
+later

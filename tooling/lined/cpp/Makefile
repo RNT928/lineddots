@@ -43,8 +43,10 @@ test: $(BUILD)/linedx_shared_cases_test
 js-test: $(BUILD)/lined-js
 	$(BUILD)/lined-js tests/js/main.js one two > $(BUILD)/js-out.txt
 	diff -u tests/js/expected.txt $(BUILD)/js-out.txt
+	$(BUILD)/lined-js tests/js/timers.js > $(BUILD)/js-timers.txt
+	diff -u tests/js/timers.expected.txt $(BUILD)/js-timers.txt
 	rm -f tests/js/written.txt
-	@echo "lined-js prints what expected.txt says"
+	@echo "lined-js prints what the expected files say"
 
 clean:
 	rm -rf $(BUILD) tests/js/written.txt
