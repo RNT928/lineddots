@@ -89,3 +89,12 @@ pnpm bootstrap-cli                                  # rolldown, @lined/core, CLI
 That compiles Rolldown and Oxc from source: a long first build and a multi-GB `target/`
 directory, both gitignored. `toolchain.Dockerfile` does exactly this and publishes the
 result as `ghcr.io/lineddots/lined-toolchain`, so the app image never compiles Rust.
+
+## C++ port
+
+`cpp/` holds a C++20 port of the `linedx` command layer: the argument parser, script
+detection, and the decisions the command makes before it runs anything. It has no
+dependency, and it replays `crates/lined_global_cli/src/commands/linedx_script_cases.json`,
+the same table the Rust command and the project-local bin use. `make test` in that
+directory runs the table. See `cpp/README.md` for what is not ported: running Node.js,
+`pnpm dlx`, and the binary lookups.

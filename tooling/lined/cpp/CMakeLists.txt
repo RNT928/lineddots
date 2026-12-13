@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.20)
+project(linedx_cpp LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+add_library(linedx STATIC
+  src/args.cpp
+  src/plan.cpp
+  src/script.cpp
+)
+target_include_directories(linedx PUBLIC include)
+if(MSVC)
+  target_compile_options(linedx PRIVATE /W4)
+else()
+  target_compile_options(linedx PRIVATE -Wall -Wextra)
+endif()
+
+add_executable(linedx-decide src/main.cpp)
+target_link_libraries(linedx-decide PRIVATE linedx)
+
+add_executable(linedx_shared_cases_test tests/shared_cases_test.cpp)
+target_link_libraries(linedx_shared_cases_test PRIVATE linedx)
+target_include_directories(linedx_shared_cases_test PRIVATE tests)
+target_compile_definitions(linedx_shared_cases_test PRIVATE
+  LINEDX_CASES_JSON="${CMAKE_CURRENT_SOURCE_DIR}/../crates/lined_global_cli/src/commands/linedx_script_cases.json")
+
+enable_testing()
+add_test(NAME shared_cases COMMAND linedx_shared_cases_test)
