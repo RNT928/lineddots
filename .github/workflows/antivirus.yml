@@ -143,9 +143,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path $engine | Out-Null
           Copy-Item -Path "$env:RUNNER_TEMP\engine\*" -Destination $engine -Recurse -Force
 
-          # The database is downloaded now, when the package is built, so the
+          # The databases are downloaded now, when the package is built, so the
           # repository holds no database of its own. The engine cannot start
-          # without it, so a failed download fails the build.
+          # without junk.ndb, so a failed download fails the build.
           $signatures = Join-Path $app 'signatures'
           New-Item -ItemType Directory -Force -Path $signatures | Out-Null
           $junk = Join-Path $signatures 'junk.ndb'
@@ -153,6 +153,15 @@ jobs:
           $size = (Get-Item $junk).Length
           Write-Host "junk.ndb : $size bytes"
           if ($size -lt 4096) { throw 'junk.ndb is too small to be right.' }
+
+          # A list of the web addresses that spam and phishing mail points at.
+          # The engine loads a mail rule for every file type as well, so a saved
+          # page or a text file that holds one of these addresses is caught too.
+          $jurlbl = Join-Path $signatures 'jurlbl.ndb'
+          Invoke-WebRequest -Uri 'https://ftp.swin.edu.au/sanesecurity/jurlbl.ndb' -OutFile $jurlbl -TimeoutSec 180
+          $size = (Get-Item $jurlbl).Length
+          Write-Host "jurlbl.ndb : $size bytes"
+          if ($size -lt 4096) { throw 'jurlbl.ndb is too small to be right.' }
           Copy-Item -Path 'antivirus\signatures\*.ndb', 'antivirus\signatures\*.hdb', 'antivirus\signatures\*.hsb' -Destination $signatures -Force -ErrorAction SilentlyContinue
 
           # The upstream updater, which downloads the ClamAV database, is not shipped.

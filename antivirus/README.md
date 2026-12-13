@@ -79,13 +79,24 @@ Our build is already in the folder:
 
 ## The virus database
 
-The repository holds no database. The build downloads one file from Sanesecurity
-and puts it in `signatures\` inside the package:
+The repository holds no database. The build downloads two files from Sanesecurity
+and puts them in `signatures\` inside the package:
 
     https://ftp.swin.edu.au/sanesecurity/junk.ndb
+    https://ftp.swin.edu.au/sanesecurity/jurlbl.ndb
 
-That set finds spam and phishing text inside mail files. It is free to use, and
-it is the only database the package has.
+`junk.ndb` finds spam and phishing text. `jurlbl.ndb` lists the web addresses
+that spam and phishing mail points at.
+
+Both sets carry the mail file type. The engine loads a mail rule for mail and
+for every other file type too, so a saved page, a text file or a file that
+comes out of an archive is checked for the same web addresses. The engine still
+counts each rule once.
+
+One limit stays: the engine reads files, not network traffic. A web address
+that you open in a browser is not checked.
+
+Both sets are free to use, and they are the only databases the package has.
 
 When the download fails, the build fails. A package whose engine cannot start is
 worse than no package.

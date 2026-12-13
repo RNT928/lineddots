@@ -1733,6 +1733,18 @@ static int cli_loadndb(FILE *fs, struct cl_engine *engine, unsigned int *signo, 
         }
         sigs++;
 
+        /* A rule for mail often names a web address or a host, and the same
+         * text sits in a saved page, a text file or an unpacked archive. Add
+         * such a rule to the matcher that runs on every file type too, so a
+         * mail database protects more than mail. The name is still counted
+         * once. */
+        if (target == TARGET_MAIL) {
+            if (CL_SUCCESS != (ret = cli_add_content_match_pattern(engine->root[TARGET_GENERIC], virname, sig, 0, 0, 0, offset, NULL, options))) {
+                ret = CL_EMALFDB;
+                break;
+            }
+        }
+
         if (engine->cb_sigload_progress && ((*signo + sigs) % 10000 == 0)) {
             /* Let the progress callback function know how we're doing */
             (void)engine->cb_sigload_progress(engine->num_total_signatures, *signo + sigs, engine->cb_sigload_progress_ctx);
