@@ -20,12 +20,15 @@ export type MatchFlavor = {
   training?: boolean;
   challenge?: boolean;
   ranked?: boolean;
+  // Single-player campaign mission: no frag limit, the mission owns the goal.
+  story?: boolean;
+  storyName?: string;
 };
 
 // The frag limit the match is played to (null = endless training). Mirrors the
 // engine's own limit resolution (game.ts checkMatchEnd / updateMatchDrama).
 export function fragLimitFor(f: MatchFlavor): number | null {
-  if (f.training) return null;
+  if (f.training || f.story) return null;
   if (f.mode === 'tdm') return TDM_FRAG_LIMIT;
   if (f.mode === 'ctf') return CTF_CAPTURES_TO_WIN;
   if (f.mode === 'lms' || f.mode === 'gungame' || f.mode === 'bomb') return null; // objective/round based
@@ -34,6 +37,7 @@ export function fragLimitFor(f: MatchFlavor): number | null {
 }
 
 export function modeTitle(f: MatchFlavor): string {
+  if (f.story) return 'Story mission';
   if (f.training) return 'Training range';
   if (f.challenge) return 'Weekly challenge';
   if (f.mode === 'tdm') return 'Team deathmatch';
@@ -47,6 +51,7 @@ export function modeTitle(f: MatchFlavor): string {
 
 // "Free-for-all · first to 25 frags"
 export function modeLine(f: MatchFlavor): string {
+  if (f.story) return `Story mission · ${f.storyName ?? 'single-player'} · objective in the HUD`;
   if (f.mode === 'lms') return 'Last man standing · no respawns · last alive wins';
   if (f.mode === 'gungame') return `Gun game · a tier per frag · first to tier ${GUN_GAME_TIERS}`;
   if (f.mode === 'bomb') return 'Bomb defusal · 5v5 · plant the spike or defuse it · first to 4 rounds';
