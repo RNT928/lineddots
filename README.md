@@ -144,8 +144,9 @@ yourself.
 The runtime itself is Lined's own: `tooling/lined/engine` is a fork of the
 Node.js source tree, renamed to `lined`. Build it once with
 `tooling/lined/engine/build.sh` (30 to 60 minutes), which puts the binary at
-`tooling/lined/bin/lined`. Until the toolchain is switched over, `lined` still
-provisions an upstream runtime of the same API version.
+`tooling/lined/runtime/node`. `lined` runs that binary for every task, so it
+downloads no Node.js release. The images do the same: `toolchain.Dockerfile`
+builds the engine and no stage starts from a Node.js base image.
 
 ```bash
 git clone https://github.com/lineddots/lineddots.git

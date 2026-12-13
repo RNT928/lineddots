@@ -4,9 +4,10 @@
 #
 # Everything here runs on our own toolchain, `tooling/lined` (the Rust Lined fork
 # that ships the `lined` command: Vite, Rolldown, Oxc, the package manager).
-# `lined` installs the dependencies, runs the production build, provisions the
-# Node.js the server runs on, and the server itself starts through `lined run
-# start` (`linedx server/index.ts`) — nothing in this image invokes `node`.
+# `lined` installs the dependencies and runs the production build, and the server
+# starts through `lined run start` (`linedx server/index.ts`). The Node.js all of
+# that runs on is our own runtime from the toolchain image: nothing in this image
+# downloads a Node.js release.
 #
 # `tooling/lined` is a source fork: Rolldown and Oxc are compiled from source,
 # which takes ~20 minutes. That is the job of toolchain.Dockerfile, which
@@ -54,8 +55,9 @@ RUN lined install --frozen-lockfile --prod
 
 # --- stage 3: runtime -------------------------------------------------------
 # Same toolchain image as the build, so `lined` is what starts the server and
-# what provides its Node.js. The unprivileged user gets its own copy of the
-# toolchain's global install (Lined writes state and caches there).
+# `/opt/lined-runtime/node` (our runtime, inherited from that image) is the
+# Node.js it runs on. The unprivileged user gets its own copy of the toolchain's
+# global install (Lined writes state and caches there).
 FROM toolchain AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
@@ -114,7 +116,7 @@ COPY scripts/supervisor.mjs ./scripts/supervisor.mjs
 RUN chown -R node:node /app
 # Resolve the runtime and the CLI as the user the container serves as, so a
 # broken toolchain install fails the image build instead of the deploy.
-RUN gosu node lined --version
+RUN gosu node lined --version && gosu node node --version
 COPY scripts/docker-entrypoint.sh /usr/local/bin/lined-entrypoint
 RUN chmod 755 /usr/local/bin/lined-entrypoint
 ENTRYPOINT ["lined-entrypoint"]

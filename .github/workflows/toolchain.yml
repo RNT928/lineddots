@@ -2,8 +2,9 @@ name: Toolchain
 
 # Publishes ghcr.io/lineddots/lined-toolchain, the image the app build starts
 # FROM. It only changes when the toolchain sources (tooling/lined) or its
-# Dockerfile change, so it runs rarely — and when it does, the build compiles
-# Rolldown + Oxc + the CLI from the vendored checkouts in this repository.
+# Dockerfile change, so it runs rarely — and when it does, the build compiles the
+# Lined runtime (our Node.js fork), then Rolldown + Oxc + the CLI from the
+# vendored checkouts in this repository.
 #
 # The app image (image.yml) reuses this image, which is what keeps ordinary
 # pushes to minutes instead of ~20 minutes of Rust.
@@ -34,7 +35,7 @@ env:
 jobs:
   toolchain:
     runs-on: ubuntu-latest
-    # Compiling Rolldown and Oxc from source is the long part.
+    # Compiling the runtime (V8), Rolldown and Oxc from source is the long part.
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

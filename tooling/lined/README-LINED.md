@@ -79,13 +79,16 @@ resulting trees are committed again.
 Lined runs the project on its own runtime, built from the engine fork in `engine/`:
 
 ```sh
-./engine/build.sh          # configure + make + strip, then install ../bin/lined
+./engine/build.sh          # configure + make + strip, then install ../runtime/node
 ```
 
-`build.sh` writes `bin/lined` (and a `bin/node` link to it, because tools spawn `node`).
-Both are build output and gitignored; the source in `engine/` is committed.
+`build.sh` writes `runtime/node`, and `bin/lined` is a link to it. The runtime
+lives alone in `runtime/` because the toolchain puts that directory on PATH for
+`node`, and a `lined` beside it would shadow the `lined` command in the scripts
+the runtime runs. Both are build output and gitignored; the source in `engine/`
+is committed.
 
-When `bin/lined` is present, the toolchain runs it for the project:
+When `runtime/node` is present, the toolchain runs it for the project:
 
 - `download_runtime_for_project` returns that binary instead of resolving a version or
   downloading an archive, so `lined run dev`, `lined build` and `linedx` never fetch a
@@ -98,7 +101,11 @@ When `bin/lined` is present, the toolchain runs it for the project:
 
 An explicit version request (`lined env exec 20`, `lined install -g`) still installs a
 managed Node.js when that version is not in the cache, because those paths need the npm
-that ships beside it. Without `bin/lined` every path works as before.
+that ships beside it. Without `runtime/node` every path works as before.
+
+The images use it too: `toolchain.Dockerfile` builds the engine in its first stage and
+every later stage runs on `/opt/lined-runtime/node`, so no image starts from a Node.js
+base or downloads a release.
 
 ## Building the `lined` binary
 

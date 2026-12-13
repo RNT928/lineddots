@@ -7,6 +7,7 @@ dist/
 
 # lined runtime: built from tooling/lined/engine (110 MB binary, not committed)
 tooling/lined/bin/
+tooling/lined/runtime/
 tooling/lined/engine/out/
 tooling/lined/engine/out-install/
 tooling/lined/engine/config.gypi

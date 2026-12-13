@@ -51,7 +51,8 @@ jobs:
   image:
     runs-on: ubuntu-latest
     # Only the app build runs here; the toolchain is prebuilt unless missing.
-    timeout-minutes: 120
+    # The fallback build below also compiles the Lined runtime, so it needs room.
+    timeout-minutes: 180
     # A failed toolchain published nothing new for the app to build against.
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     steps:
