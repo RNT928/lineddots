@@ -34,12 +34,13 @@ the same table, so the three cannot drift apart.
 
 ```sh
 cd tooling/lined/cpp
-make            # build/linedx-decide and build/linedx-bundle
+make            # build/linedx-decide, build/linedx-bundle, build/lined-js
 make test       # 53 shared cases, 7 package specs, 5 programs, the loader, PATH
                 # and argv checks, and the bundle that Node.js runs
+make js-test    # runs tests/js/main.js through build/lined-js, then diffs the output
 ```
 
-`CMakeLists.txt` builds the same two targets with CMake 3.20 or newer.
+`CMakeLists.txt` builds the same three targets with CMake 3.20 or newer.
 
 ## Use
 
@@ -86,3 +87,34 @@ Supported:
 Not supported: TypeScript or JSX syntax, CommonJS `require`, dynamic `import()`,
 and top-level `await`. A module that does not resolve stops the bundle with the
 file and the specifier. Files are copied as text; nothing is minified.
+
+## Runtime
+
+`lined-js` is Lined's own JavaScript runtime, in C++. It is a start, not a copy of
+Node.js: the engine is QuickJS (vendored in `runtime/quickjs`, MIT), and the code
+around it is ours.
+
+```sh
+build/lined-js tests/js/main.js one two
+```
+
+It reads a `.js` file and runs it. It gives the file:
+
+| Name | What it does |
+| --- | --- |
+| `console.log`, `console.info`, `console.warn`, `console.error` | Prints values; objects print as JSON |
+| `process.argv` | `["lined", <script>, ...arguments]` |
+| `process.exit(code)` | Stops with that code |
+| `process.cwd()` | The current directory |
+| `fs.readFileSync`, `fs.writeFileSync`, `fs.existsSync` | Text files |
+| `require` | CommonJS modules, JSON files, and `require("fs")` |
+| `__dirname` | The module's own directory |
+| `module`, `exports` | The CommonJS module object |
+
+Each module runs once: the exports object is cached before the body runs, so two
+modules that import each other see the other's first exports.
+
+Not there yet: `import`/`export` statements, `node_modules` lookup, the network,
+timers, streams, `path`, and TypeScript. A script that needs one of them stops
+with an error. So this runs small scripts and test cases, not this repository's
+app.
