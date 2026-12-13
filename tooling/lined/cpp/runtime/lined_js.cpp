@@ -18,6 +18,7 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -513,6 +514,18 @@ JSValue fs_error(JSContext* ctx, const char* code, const char* syscall,
   return JS_Throw(ctx, error);
 }
 
+/// Reading a directory. Node.js reports `read` as the call, carries no path, and
+/// says no more than this, so we copy it exactly.
+JSValue fs_error_read_directory(JSContext* ctx) {
+  JSValue error = JS_NewError(ctx);
+  JS_SetPropertyStr(ctx, error, "message",
+                    JS_NewString(ctx, "EISDIR: illegal operation on a directory, read"));
+  JS_SetPropertyStr(ctx, error, "code", JS_NewString(ctx, "EISDIR"));
+  JS_SetPropertyStr(ctx, error, "errno", JS_NewInt32(ctx, -21));
+  JS_SetPropertyStr(ctx, error, "syscall", JS_NewString(ctx, "read"));
+  return JS_Throw(ctx, error);
+}
+
 JSValue call_global(JSContext* ctx, const char* name, int argc, JSValueConst* argv) {
   JSValue global = JS_GetGlobalObject(ctx);
   JSValue function = JS_GetPropertyStr(ctx, global, name);
@@ -574,7 +587,7 @@ JSValue js_fs_read(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   const std::string path = to_text(ctx, argv[0]);
   std::error_code code;
   if (fs::is_directory(path, code)) {
-    return fs_error(ctx, "EISDIR", "open", path);
+    return fs_error_read_directory(ctx);
   }
   std::ifstream input(path, std::ios::binary);
   if (!input) {
@@ -662,6 +675,32 @@ JSValue js_fs_mkdir(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) 
   return JS_UNDEFINED;
 }
 
+/// The three times of a file in milliseconds, as Node.js reports them.
+void file_time_ms(const std::string& path, double& atime_ms, double& mtime_ms,
+                  double& ctime_ms) {
+#if defined(_WIN32)
+  std::error_code code;
+  const auto written = fs::last_write_time(path, code);
+  mtime_ms = ctime_ms = atime_ms =
+      code ? 0
+           : std::chrono::duration<double, std::milli>(
+                 written.time_since_epoch() - fs::file_time_type::clock::now().time_since_epoch() +
+                 std::chrono::system_clock::now().time_since_epoch())
+                 .count();
+#else
+  struct ::stat info {};
+  if (::stat(path.c_str(), &info) != 0) {
+    return;
+  }
+  atime_ms = static_cast<double>(info.st_atim.tv_sec) * 1000.0 +
+             static_cast<double>(info.st_atim.tv_nsec) / 1000000.0;
+  mtime_ms = static_cast<double>(info.st_mtim.tv_sec) * 1000.0 +
+             static_cast<double>(info.st_mtim.tv_nsec) / 1000000.0;
+  ctime_ms = static_cast<double>(info.st_ctim.tv_sec) * 1000.0 +
+             static_cast<double>(info.st_ctim.tv_nsec) / 1000000.0;
+#endif
+}
+
 JSValue js_fs_stat(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (argc < 1) {
     return JS_ThrowTypeError(ctx, "statSync needs a path");
@@ -679,9 +718,14 @@ JSValue js_fs_stat(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     kind = "dir";
   }
   const uintmax_t size = fs::file_size(path, code);
-  JSValue arguments[3] = {JS_NewFloat64(ctx, code ? 0 : static_cast<double>(size)),
-                          JS_NewString(ctx, kind), JS_NewFloat64(ctx, 0)};
-  JSValue out = call_global(ctx, "__lined_stat", 3, arguments);
+  double atime_ms = 0;
+  double mtime_ms = 0;
+  double ctime_ms = 0;
+  file_time_ms(path, atime_ms, mtime_ms, ctime_ms);
+  JSValue arguments[5] = {JS_NewFloat64(ctx, code ? 0 : static_cast<double>(size)),
+                          JS_NewString(ctx, kind), JS_NewFloat64(ctx, mtime_ms),
+                          JS_NewFloat64(ctx, ctime_ms), JS_NewFloat64(ctx, atime_ms)};
+  JSValue out = call_global(ctx, "__lined_stat", 5, arguments);
   for (JSValue& argument : arguments) {
     JS_FreeValue(ctx, argument);
   }
@@ -1135,7 +1179,8 @@ JSValue load_module(JSContext* ctx, const fs::path& path);
 /// The names each built-in module exports. `nullopt` means "not a built-in".
 std::optional<std::string> builtin_exports(const std::string& name) {
   if (name == "fs") {
-    return "readFileSync writeFileSync existsSync";
+    return "readFileSync writeFileSync existsSync readdirSync mkdirSync statSync "
+           "rmSync copyFileSync realpathSync unlinkSync accessSync";
   }
   if (name == "path") {
     return "join dirname basename extname normalize relative resolve isAbsolute sep delimiter";

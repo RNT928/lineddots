@@ -48,6 +48,12 @@ compare() {
   fi
 }
 
+# A case we cannot run yet, with the import that blocks it. Printed on every
+# run, so an exclusion is never silent.
+skip() {
+  printf 'skip %s\n     %s\n' "$1" "$2"
+}
+
 # A small, real `three` + `@types/three` tree, so `scripts/build-engine.mjs` can
 # run its whole job: read, rewrite, mkdir, readdir, stat, copy and remove.
 prepare_engine_input() {
@@ -108,16 +114,41 @@ PY
 # 1. A repository script that reads the network interfaces.
 compare lan-url "$repo" "$repo/scripts/lan-url.mjs"
 
-# 2. The same script's error path: no installed `three`.
+# 2. The build-engine script's error path: no installed `three`.
 mkdir -p "$work/no-three"
 compare build-engine-no-three "$work/no-three" "$repo/scripts/build-engine.mjs"
 
-# 3. The script's whole job on a prepared tree.
+# 3. The build-engine script's whole job on a prepared tree.
 prepare_engine_input "$work/engine-input"
 compare build-engine-run "$work/engine-input" "$repo/scripts/build-engine.mjs"
 
-# 4. node:url, node:module and node:fs/promises, with deliberate errors.
+# 4. Real repository files that import node:url or node:module. They load their
+#    module graph and exit 0; the harness proves the same imports and exit.
+perfkit=$repo/tooling/lined/rolldown/packages/perf-kit/lib
+browsertests=$repo/tooling/lined/rolldown/packages/browser-tests/scripts
+compare freshness "$browsertests" "$browsertests/check-fixture-freshness.mjs"
+compare perf-build "$perfkit" "$perfkit/build.mjs"
+compare perf-support "$perfkit" "$perfkit/rolldown-support.mjs"
+
+# 5. node:url, node:module and node:fs/promises, with deliberate errors and a
+#    stat whose size and mtime both runtimes must report the same way.
 compare stdlib "$here/parity" "$here/parity/stdlib.mjs"
+
+# Candidates that a later item blocks. Each line names the import.
+skip "scripts/ensure-native.mjs" \
+  "node:module — the run ends in an uncaught MODULE_NOT_FOUND, and Node.js prints that stack from its own internals, so stderr cannot match byte for byte"
+skip "packages/perf-kit/lib/node/measure.mjs" \
+  "node:net — sockets are a later item"
+skip "packages/perf-kit/lib/replay/run.mjs" \
+  "node:crypto — crypto is a later item"
+skip "packages/rolldown/bin/cli.mjs" \
+  "node:module — it loads ../dist/cli.mjs, which this checkout has not built"
+skip "rolldown *_test.mjs fixtures" \
+  "node:assert (and the cjs-module-lexer package) — assert is a later item"
+skip "oxc-node/core/importer.mjs and its host.mjs" \
+  "node:vm, node:util isDeepStrictEqual — later items"
+skip "scripts/shot.mjs, scripts/sfx-render.mjs, scripts/supervisor.mjs, server/pg-worker.mjs" \
+  "node:net, node:http, node:crypto, node:worker_threads — later items"
 
 if [ "$status" != 0 ]; then
   echo "parity: at least one case differs" >&2

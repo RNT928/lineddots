@@ -138,19 +138,50 @@ stdout, stderr and the exit code, byte for byte:
 | `scripts/lan-url.mjs` | `node:os` on the live interfaces |
 | `scripts/build-engine.mjs`, no `three` installed | the script's error path |
 | `scripts/build-engine.mjs`, prepared `three` tree | read, rewrite, `mkdir`, `readdir` with types, `stat`, `copyFile`, `rm` |
-| `tests/js/parity/stdlib.mjs` | `node:url`, `node:module`, `node:fs/promises`, and five error codes |
+| `packages/browser-tests/scripts/check-fixture-freshness.mjs` | `node:url` `fileURLToPath` and `node:fs` `statSync` |
+| `packages/perf-kit/lib/build.mjs` | `node:url` `fileURLToPath` and `pathToFileURL` |
+| `packages/perf-kit/lib/rolldown-support.mjs` | `node:module` `createRequire` and `node:url` |
+| `tests/js/parity/stdlib.mjs` | `node:url`, `node:module`, `node:fs/promises`, six error codes, and a `stat` of a fixed file |
+
+The three `packages/...` files are real repository files, not fixtures. They load
+their module graph and exit, so their parity is the same imports and the same exit.
+
+A read of a directory fails the way Node.js fails it, from both `readFile` and
+`readFileSync`:
+
+```text
+EISDIR -21 read true EISDIR: illegal operation on a directory, read
+```
+
+`code` is `EISDIR`, `errno` is -21, `syscall` is `read`, `path` is absent and the
+message has no path. `stat()` returns the real `size`, `mtimeMs`, `ctimeMs` and
+`atimeMs`, so the fixture compares `size` and the rounded `mtimeMs` of one file
+that neither run changes.
 
 `make parity` needs Node.js installed, because Node.js is the reference it
 compares against.
 
-Not there yet: TypeScript or JSX syntax, the other `node:` modules (`module`, `url`,
-`crypto`, `http`, `stream`, `zlib`, `fs/promises`, `worker_threads`, `events`, `net`,
-`vm`), the network, and `.js` files that use `import`. This repository's own files stop at the first
-`node:` module:
+Candidates that a later item blocks are printed by the harness with the import
+that blocks them, so an exclusion is never silent: `scripts/ensure-native.mjs`
+(`node:module`, but the run ends in an uncaught `MODULE_NOT_FOUND` and Node.js
+prints that stack from its own internals), `packages/perf-kit/lib/node/measure.mjs`
+(`node:net`), `packages/perf-kit/lib/replay/run.mjs` (`node:crypto`),
+`packages/rolldown/bin/cli.mjs` (`node:module`, but `../dist/cli.mjs` is not built),
+the rolldown `_test.mjs` fixtures (`node:assert`, `cjs-module-lexer`), the oxc-node
+importer (`node:vm`, `node:util` `isDeepStrictEqual`), and `scripts/shot.mjs`,
+`scripts/sfx-render.mjs`, `scripts/supervisor.mjs`, `server/pg-worker.mjs`
+(`node:net`, `node:http`, `node:crypto`, `node:worker_threads`). The app code in
+`server/` and `src/` is TypeScript, so it is out of reach until something reads
+TypeScript.
+
+Not there yet: TypeScript or JSX syntax, `node:crypto`, `node:http`, `node:net`,
+`node:stream`, `node:zlib`, `node:vm`, `node:events`, `node:worker_threads`,
+`node:assert`, binary reads (`Buffer`), and `.js` files that use `import`. A script
+that needs one of them stops at that import:
 
 ```text
-$ build/lined-js server/pg-worker.mjs
-InternalError cannot load 'node:worker_threads': the node: modules are not there yet
+$ build/lined-js tooling/lined/rolldown/packages/perf-kit/lib/node/measure.mjs
+InternalError cannot find module 'node:net'
 ```
 
 So this runs small scripts, not this repository's app, and not the toolchain. Node.js

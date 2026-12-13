@@ -245,10 +245,15 @@ function __lined_dirent(name, kind) {
   };
 }
 
-function __lined_stat(size, kind, mtimeMs) {
+function __lined_stat(size, kind, mtimeMs, ctimeMs, atimeMs) {
   return {
     size,
     mtimeMs,
+    ctimeMs,
+    atimeMs,
+    mtime: new Date(mtimeMs),
+    ctime: new Date(ctimeMs),
+    atime: new Date(atimeMs),
     isFile() { return kind === 'file'; },
     isDirectory() { return kind === 'dir'; },
     isSymbolicLink() { return kind === 'link'; },
