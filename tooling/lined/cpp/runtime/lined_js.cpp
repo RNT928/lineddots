@@ -10,6 +10,12 @@
 #include <cstring>
 #include <filesystem>
 #include <thread>
+
+#ifdef _WIN32
+#include <malloc.h>
+#elif defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include <fstream>
 #include <iostream>
 #include <optional>
@@ -416,6 +422,81 @@ std::optional<fs::path> resolve_spec(const std::string& spec, const fs::path& fr
 
 JSValue load_module(JSContext* ctx, const fs::path& path);
 
+// ---------------------------------------------------------------------------
+// `import` and `export`: the engine does the work, we resolve the names.
+// ---------------------------------------------------------------------------
+
+/// Compiles one module for the engine. The engine resolves a relative specifier
+/// against the importing module's path, and this resolves what is left: the
+/// extension, an `index` file, `node_modules`, and JSON.
+JSModuleDef* load_module_source(JSContext* ctx, const char* name, void*) {
+  if (name == nullptr) {
+    return nullptr;
+  }
+  const std::string requested = name;
+  if (requested.rfind("node:", 0) == 0) {
+    JS_ThrowInternalError(ctx, "cannot load '%s': the node: modules are not there yet",
+                          requested.c_str());
+    return nullptr;
+  }
+  const std::optional<fs::path> found = resolve_spec(requested, fs::current_path());
+  if (!found.has_value()) {
+    JS_ThrowInternalError(ctx, "cannot find module '%s'", requested.c_str());
+    return nullptr;
+  }
+  const std::string path = found->string();
+  std::string source = read_text(path);
+  if (found->extension() == ".json") {
+    source = "export default " + source + ";";
+  }
+  JSValue compiled = JS_Eval(ctx, source.c_str(), source.size(), name,
+                             JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+  if (JS_IsException(compiled)) {
+    return nullptr;
+  }
+  JSModuleDef* module = reinterpret_cast<JSModuleDef*>(JS_VALUE_GET_PTR(compiled));
+  JS_FreeValue(ctx, compiled);
+  return module;
+}
+
+void on_rejection(JSContext* ctx, JSValueConst, JSValueConst reason, bool handled, void* opaque) {
+  if (handled) {
+    return;
+  }
+  std::cerr << "Unhandled promise rejection: " << shown(ctx, reason) << "\n";
+  if (opaque != nullptr) {
+    *static_cast<bool*>(opaque) = true;
+  }
+}
+
+/// Runs a `.mjs` entry as a module, then drains the job queue so top-level
+/// `await` finishes its work.
+int run_module_entry(JSContext* ctx, JSRuntime* rt, const fs::path& entry) {
+  const std::string source = read_text(entry);
+  JSValue compiled =
+      JS_Eval(ctx, source.c_str(), source.size(), entry.string().c_str(),
+              JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+  if (JS_IsException(compiled)) {
+    print_exception(ctx);
+    return 1;
+  }
+  // `JS_EvalFunction` takes ownership of the compiled module.
+  JSValue promise = JS_EvalFunction(ctx, compiled);
+  if (JS_IsException(promise)) {
+    print_exception(ctx);
+    return 1;
+  }
+
+  bool rejected = false;
+  JS_SetHostPromiseRejectionTracker(rt, on_rejection, &rejected);
+  JSContext* job_context = nullptr;
+  while (JS_ExecutePendingJob(rt, &job_context) > 0) {
+  }
+  JS_SetHostPromiseRejectionTracker(rt, nullptr, nullptr);
+  JS_FreeValue(ctx, promise);
+  return rejected ? 1 : 0;
+}
+
 /// `require(spec, dir)`: resolve from the module's directory and load it.
 JSValue js_require(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (argc < 2) {
@@ -568,6 +649,9 @@ int main(int argc, char** argv) {
     return 2;
   }
   JS_SetMaxStackSize(runtime, 1024 * 1024);
+  // The engine's own name resolution handles relative specifiers; the loader
+  // finishes the job: extension, `index`, `node_modules`, JSON.
+  JS_SetModuleLoaderFunc(runtime, nullptr, load_module_source, nullptr);
 
   JSValue global = JS_GetGlobalObject(ctx);
 
@@ -639,12 +723,16 @@ int main(int argc, char** argv) {
     status = 1;
   } else {
     JS_FreeValue(ctx, prelude);
-    JSValue result = load_module(ctx, entry);
-    if (JS_IsException(result)) {
-      print_exception(ctx);
-      status = 1;
+    if (entry.extension() == ".mjs") {
+      status = run_module_entry(ctx, runtime, entry);
+    } else {
+      JSValue result = load_module(ctx, entry);
+      if (JS_IsException(result)) {
+        print_exception(ctx);
+        status = 1;
+      }
+      JS_FreeValue(ctx, result);
     }
-    JS_FreeValue(ctx, result);
     if (status == 0) {
       status = run_timers(ctx);
     }

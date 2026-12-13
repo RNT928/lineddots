@@ -111,21 +111,23 @@ It reads a `.js` file and runs it. It gives the file:
 | `path` | `join`, `dirname`, `basename`, `extname`, `resolve`, `isAbsolute`, `sep` |
 | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` | Timers that run after the entry file |
 | `__dirname` | The module's own directory |
+| `import` / `export` | A `.mjs` file runs as a module: relative paths, `node_modules`, and a JSON file as its default export |
 | `module`, `exports` | The CommonJS module object |
 
 Each module runs once: the exports object is cached before the body runs, so two
 modules that import each other see the other's first exports.
 
-Not there yet: `import`/`export` statements, TypeScript or JSX syntax, the network,
-streams, and the `node:` prefixed modules. A file that needs one of them stops with
-an error:
+A `.js` file runs as CommonJS and a `.mjs` file runs as a module. Top-level
+`await` works. A bare name resolves from the current directory upward.
+
+Not there yet: TypeScript or JSX syntax, the `node:` modules, the network, streams,
+and `.js` files that use `import`. This repository's own files stop at the first
+`node:` module:
 
 ```text
 $ build/lined-js server/pg-worker.mjs
-SyntaxError Unexpected token '{'
-    at .../server/pg-worker.mjs:10:8
+InternalError cannot load 'node:worker_threads': the node: modules are not there yet
 ```
 
-So this runs small CommonJS scripts, not this repository's app, and not the
-toolchain. Node.js stays until the loader reads `import` and something reads
-TypeScript.
+So this runs small scripts, not this repository's app, and not the toolchain. Node.js
+stays until the `node:` modules exist and something reads TypeScript.
