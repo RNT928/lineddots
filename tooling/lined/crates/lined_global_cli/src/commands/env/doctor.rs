@@ -867,7 +867,7 @@ async fn check_current_resolution(
             print_check(" ", "Version", &style(&resolution.version).green().bright().to_string());
 
             // Check if Node.js is installed
-            let binary_path = lined_js_runtime::JsRuntime::managed(
+            let binary_path = lined_js_runtime::JsRuntime::for_version(
                 lined_js_runtime::JsRuntimeType::Node,
                 &resolution.version,
             )

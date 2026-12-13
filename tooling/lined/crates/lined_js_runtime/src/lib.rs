@@ -47,6 +47,7 @@ mod cache;
 mod dev_engines;
 mod download;
 mod error;
+mod local;
 mod pgp_verify;
 mod platform;
 mod provider;
@@ -58,6 +59,7 @@ pub use dev_engines::{
     nvmrc_version_spans, parse_node_version_content, read_node_version_file, read_nvmrc_file,
 };
 pub use error::Error;
+pub use local::{RUNTIME_BINARY_ENV_VAR, find_runtime_binary};
 pub use platform::{Arch, Os, Platform};
 pub use provider::{
     ArchiveFormat, DownloadInfo, HashVerification, JsRuntimeProvider, ShasumsSignature,
@@ -69,5 +71,5 @@ pub use providers::{
 pub use runtime::{
     JsRuntime, JsRuntimeType, ProjectNodeVersion, VersionResolution, VersionSource,
     download_runtime, download_runtime_for_project, download_runtime_with_provider,
-    ensure_managed_node_allowed, resolve_node_version, select_project_node_version,
+    ensure_managed_node_allowed, local_runtime, resolve_node_version, select_project_node_version,
 };

@@ -82,13 +82,15 @@ pub async fn execute(
         })
     } else if scope.includes_node() {
         let resolution = resolve_version(&cwd).await?;
-        let bin_path = lined_js_runtime::JsRuntime::managed(
+        let runtime = lined_js_runtime::JsRuntime::for_version(
             lined_js_runtime::JsRuntimeType::Node,
             &resolution.version,
-        )
-        .get_binary_path();
+        );
+        let bin_path = runtime.get_binary_path();
         Some(NodeInfo {
-            version: resolution.version,
+            // `for_version` reports the runtime that actually runs, which names
+            // the version of the Lined runtime binary when it is in use.
+            version: runtime.version().to_string(),
             source: resolution.source,
             source_path: resolution.source_path.map(|path| path.as_path().display().to_string()),
             project_root: resolution.project_root.map(|path| path.as_path().display().to_string()),

@@ -303,9 +303,11 @@ async fn ensure_components_installed(
     package_manager: &Option<(PackageManagerType, String, String, Option<String>)>,
 ) -> Result<(), Error> {
     if let Some((resolved_version, _)) = node {
-        let binary_path =
-            lined_js_runtime::JsRuntime::managed(lined_js_runtime::JsRuntimeType::Node, resolved_version)
-                .get_binary_path();
+        let binary_path = lined_js_runtime::JsRuntime::for_version(
+            lined_js_runtime::JsRuntimeType::Node,
+            resolved_version,
+        )
+        .get_binary_path();
 
         if !binary_path.as_path().exists() {
             eprintln!("Installing Node.js v{}...", resolved_version);

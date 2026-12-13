@@ -14,6 +14,7 @@ use crate::{
         download_file, download_text, extract_archive, lock_installation, move_to_cache,
         verify_file_hash,
     },
+    local,
     provider::{HashVerification, JsRuntimeProvider, ShasumsSignature},
     providers::NodeProvider,
 };
@@ -111,6 +112,17 @@ impl JsRuntime {
         &self.version
     }
 
+    /// The runtime that actually runs for `version`: the Lined runtime binary
+    /// when this checkout has built it, otherwise the managed install of
+    /// `version`.
+    ///
+    /// Unlike [`Self::managed`], this answers "where does the runtime run from"
+    /// and can name a binary that is already there.
+    #[must_use]
+    pub fn for_version(runtime_type: JsRuntimeType, version: &str) -> Self {
+        local_runtime().unwrap_or_else(|| Self::managed(runtime_type, version))
+    }
+
     /// Create a `JsRuntime` from a system-installed binary path.
     ///
     /// `get_bin_prefix()` returns the parent directory of `binary_path`.
@@ -131,6 +143,16 @@ impl JsRuntime {
             bin_dir_relative_path: Str::default(),
         }
     }
+}
+
+/// The Lined runtime binary that this checkout builds, as a [`JsRuntime`].
+///
+/// Returns `None` when the binary is not there (see
+/// [`crate::find_runtime_binary`]), so callers fall back to a managed install.
+#[must_use]
+pub fn local_runtime() -> Option<JsRuntime> {
+    local::find_runtime_binary()
+        .map(|binary| JsRuntime::from_system(JsRuntimeType::Node, binary))
 }
 
 /// Download and cache a JavaScript runtime
@@ -701,12 +723,20 @@ pub async fn select_project_node_version(
 /// # Note
 /// Currently only supports Node.js runtime.
 pub async fn download_runtime_for_project(project_path: &AbsolutePath) -> Result<JsRuntime, Error> {
+    // A parse error in the project's own package.json fails, with or without a
+    // local runtime. The walk skips a manifest that does not parse, so check
+    // this one explicitly.
+    read_package_json(&project_path.join("package.json")).await?;
+
+    // The Lined runtime binary replaces both the version resolution and the
+    // download below when this checkout has built it.
+    if let Some(runtime) = local_runtime() {
+        tracing::debug!("Using the Lined runtime at {:?}", runtime.get_binary_path());
+        return Ok(runtime);
+    }
+
     let provider = NodeProvider::new();
     let cache_dir = crate::cache::get_cache_dir()?;
-
-    // A parse error in the project's own package.json fails. The walk skips a
-    // manifest that does not parse, so check this one explicitly.
-    read_package_json(&project_path.join("package.json")).await?;
 
     // Select the version, walking up to inherit from ancestors
     let selected = select_project_node_version(project_path, true).await?;

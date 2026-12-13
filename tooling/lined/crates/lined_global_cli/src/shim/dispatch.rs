@@ -1364,6 +1364,12 @@ async fn cached_project_source_still_current(
 /// support it select the system Node.js before reaching this function.
 pub(crate) async fn ensure_installed(version: &str) -> Result<AbsolutePathBuf, String> {
     lined_js_runtime::ensure_managed_node_allowed().map_err(|error| error.to_string())?;
+
+    // The Lined runtime binary replaces the managed install when this checkout
+    // has built it.
+    if let Some(runtime) = lined_js_runtime::local_runtime() {
+        return Ok(runtime.get_binary_path());
+    }
     let binary_path =
         lined_js_runtime::JsRuntime::managed(lined_js_runtime::JsRuntimeType::Node, version)
             .get_binary_path();

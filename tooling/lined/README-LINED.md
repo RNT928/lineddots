@@ -71,7 +71,34 @@ resulting trees are committed again.
   Oxfmt, Rolldown, tsdown, oxc-node, `vite-task`) and `vite.config.ts`, the config file
   those tools read. Renaming a package specifier would break the install; the product
   name in prose is `Lined`.
-- Node.js download URLs (`nodejs.org`), which `lined env` installs runtimes from.
+- The engine under `engine/`, which is a fork of Node.js (MIT), not Vite+ content. Its
+  upstream licence and notices stay in `engine/LICENSE` and `NOTICE`.
+
+## The runtime: our own, built here
+
+Lined runs the project on its own runtime, built from the engine fork in `engine/`:
+
+```sh
+./engine/build.sh          # configure + make + strip, then install ../bin/lined
+```
+
+`build.sh` writes `bin/lined` (and a `bin/node` link to it, because tools spawn `node`).
+Both are build output and gitignored; the source in `engine/` is committed.
+
+When `bin/lined` is present, the toolchain runs it for the project:
+
+- `download_runtime_for_project` returns that binary instead of resolving a version or
+  downloading an archive, so `lined run dev`, `lined build` and `linedx` never fetch a
+  Node.js release.
+- The shims (`linedx`, `node`) and `lined env` name it as the runtime in use
+  (`JsRuntime::for_version`, `ensure_installed`).
+- `LINED_NODE_BINARY` points at a different local binary.
+- `LINED_NODE_DIST_MIRROR` switches back to downloaded Node.js runtimes, which is what
+  the mocked tests and any mirror-based CI use.
+
+An explicit version request (`lined env exec 20`, `lined install -g`) still installs a
+managed Node.js when that version is not in the cache, because those paths need the npm
+that ships beside it. Without `bin/lined` every path works as before.
 
 ## Building the `lined` binary
 
@@ -90,11 +117,4 @@ That compiles Rolldown and Oxc from source: a long first build and a multi-GB `t
 directory, both gitignored. `toolchain.Dockerfile` does exactly this and publishes the
 result as `ghcr.io/lineddots/lined-toolchain`, so the app image never compiles Rust.
 
-## C++ port
 
-`cpp/` holds a C++20 port of the `linedx` command layer: the argument parser, script
-detection, and the decisions the command makes before it runs anything. It has no
-dependency, and it replays `crates/lined_global_cli/src/commands/linedx_script_cases.json`,
-the same table the Rust command and the project-local bin use. `make test` in that
-directory runs the table. See `cpp/README.md` for what is not ported: running Node.js,
-`pnpm dlx`, and the binary lookups.

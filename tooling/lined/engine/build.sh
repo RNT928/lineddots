@@ -23,5 +23,8 @@ make -j"$jobs"
 mkdir -p ../bin
 cp out/Release/node ../bin/lined
 strip ../bin/lined 2>/dev/null || true
+# `lined` puts this directory on PATH for `node`, and the runtime is the only
+# Node it ships, so expose the binary under both names.
+ln -sfn lined ../bin/node
 echo "built $here/../bin/lined"
 ../bin/lined -p "process.release.name + ' ' + process.version"

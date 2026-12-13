@@ -665,7 +665,12 @@ mod tests {
     async fn test_delegate_to_local_cli_prints_node_version() {
         let lined_home = shared_vp_home();
         lined_shared::EnvConfig::with_vars_async(
-            [(env_vars::LINED_HOME, lined_home.as_os_str())],
+            [
+                (env_vars::LINED_HOME, lined_home.as_os_str()),
+                // These tests check a downloaded Node.js version, so they pin the
+                // official distribution: a built Lined runtime would replace it.
+                (env_vars::LINED_NODE_DIST_MIRROR, std::ffi::OsStr::new("https://nodejs.org/dist")),
+            ],
             |_| async {
                 use std::io::Write;
 
@@ -760,7 +765,12 @@ mod tests {
         // shared root keeps the downloaded runtime warm across tests and runs.
         let lined_home = shared_vp_home();
         lined_shared::EnvConfig::with_vars_async(
-            [(env_vars::LINED_HOME, lined_home.as_os_str())],
+            [
+                (env_vars::LINED_HOME, lined_home.as_os_str()),
+                // These tests check a downloaded Node.js version, so they pin the
+                // official distribution: a built Lined runtime would replace it.
+                (env_vars::LINED_NODE_DIST_MIRROR, std::ffi::OsStr::new("https://nodejs.org/dist")),
+            ],
             |_| async {
                 // Node 20.20.2 remains below the declared floor and shares the
                 // runtime already used by the explicit-version execution test.

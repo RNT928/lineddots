@@ -223,8 +223,10 @@ async fn execute_core_tool(cwd: AbsolutePathBuf, tool: &str) -> Result<ExitStatu
     let resolution = resolve_version(&cwd).await?;
 
     // Get the tool path
-    let runtime =
-        lined_js_runtime::JsRuntime::managed(lined_js_runtime::JsRuntimeType::Node, &resolution.version);
+    let runtime = lined_js_runtime::JsRuntime::for_version(
+        lined_js_runtime::JsRuntimeType::Node,
+        &resolution.version,
+    );
     let tool_path = if tool == "node" {
         runtime.get_binary_path()
     } else if cfg!(windows) {
@@ -236,7 +238,7 @@ async fn execute_core_tool(cwd: AbsolutePathBuf, tool: &str) -> Result<ExitStatu
     // Check if the tool exists
     if !tokio::fs::try_exists(&tool_path).await.unwrap_or(false) {
         output::error(&format!("{} not found", style(tool).for_stderr().bold()));
-        eprintln!("Node.js {} is not installed.", resolution.version);
+        eprintln!("Node.js {} is not installed.", runtime.version());
         eprintln!("Run 'lined env install {}' to install it.", resolution.version);
         return Ok(exit_status(1));
     }
@@ -249,7 +251,8 @@ async fn execute_core_tool(cwd: AbsolutePathBuf, tool: &str) -> Result<ExitStatu
     lined_shared::output::print_stdout_line(format_args!(
         "  {:<LABEL_WIDTH$}  {}",
         style("Version:").dim(),
-        style(&resolution.version).green().bright()
+        // `for_version` reports the runtime that actually runs.
+        style(runtime.version()).green().bright()
     ));
     lined_shared::output::print_stdout_line(format_args!(
         "  {:<LABEL_WIDTH$}  {}",
