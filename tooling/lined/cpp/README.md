@@ -115,6 +115,9 @@ It reads a `.js` file and runs it. It gives the file:
 | `node:fs`, `node:path`, `node:os` | The same objects, as modules with named exports |
 | `node:child_process` | `execSync`, `spawnSync` through the system shell |
 | `node:util` | `format` and `inspect` |
+| `node:url` | `URL`, `URLSearchParams`, `fileURLToPath`, `pathToFileURL` |
+| `node:module` | `createRequire`, `builtinModules`, `isBuiltin`; `require.resolve` |
+| `node:fs/promises` | `readFile`, `writeFile`, `readdir`, `mkdir`, `stat`, `rm`, `access`, with Node's error codes |
 | `process.env` | The environment the process started with |
 | `module`, `exports` | The CommonJS module object |
 
@@ -127,8 +130,18 @@ A `.js` file runs as CommonJS and a `.mjs` file runs as a module. Top-level
 `scripts/lan-url.mjs` from this repository runs on it, and prints the same lines as
 Node.js does.
 
-`tests/js/child.cjs` is run by both Node.js and `lined-js`, and the outputs are
-compared. They are identical.
+`make parity` runs the same files under Node.js and under `lined-js` and compares
+stdout, stderr and the exit code, byte for byte:
+
+| Case | What it covers |
+| --- | --- |
+| `scripts/lan-url.mjs` | `node:os` on the live interfaces |
+| `scripts/build-engine.mjs`, no `three` installed | the script's error path |
+| `scripts/build-engine.mjs`, prepared `three` tree | read, rewrite, `mkdir`, `readdir` with types, `stat`, `copyFile`, `rm` |
+| `tests/js/parity/stdlib.mjs` | `node:url`, `node:module`, `node:fs/promises`, and five error codes |
+
+`make parity` needs Node.js installed, because Node.js is the reference it
+compares against.
 
 Not there yet: TypeScript or JSX syntax, the other `node:` modules (`module`, `url`,
 `crypto`, `http`, `stream`, `zlib`, `fs/promises`, `worker_threads`, `events`, `net`,

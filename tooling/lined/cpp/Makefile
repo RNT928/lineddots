@@ -11,7 +11,7 @@ QJS_OBJECTS := $(patsubst $(QJS)/%.c,$(BUILD)/qjs/%.o,$(QJS_SOURCES))
 
 SOURCES := src/args.cpp src/bundle.cpp src/execute.cpp src/plan.cpp src/process.cpp src/script.cpp
 
-.PHONY: all test js-test clean
+.PHONY: all test js-test parity clean
 
 all: $(BUILD)/linedx-decide $(BUILD)/linedx-bundle $(BUILD)/lined-js
 
@@ -27,15 +27,18 @@ $(BUILD)/qjs/%.o: $(QJS)/%.c
 	@mkdir -p $(BUILD)/qjs
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -w -I$(QJS) -c $< -o $@
 
-$(BUILD)/lined-js: runtime/lined_js.cpp $(QJS_OBJECTS) $(QJS)/quickjs.h
+$(BUILD)/lined-js: runtime/lined_js.cpp runtime/stdlib.cpp $(QJS_OBJECTS) $(QJS)/quickjs.h
 	@mkdir -p $(BUILD)
-	$(CXX) $(CXXFLAGS) runtime/lined_js.cpp $(QJS_OBJECTS) -o $@ -lm -ldl -lpthread
+	$(CXX) $(CXXFLAGS) runtime/lined_js.cpp runtime/stdlib.cpp $(QJS_OBJECTS) -o $@ -lm -ldl -lpthread
 
 $(BUILD)/linedx_shared_cases_test: $(SOURCES) tests/shared_cases_test.cpp tests/execute_cases.cpp \
 		tests/bundle_cases.cpp tests/json.hpp include/linedx/linedx.hpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -DLINEDX_CASES_JSON='"$(abspath $(CASES))"' \
 		$(SOURCES) tests/shared_cases_test.cpp tests/execute_cases.cpp tests/bundle_cases.cpp -o $@
+
+parity: $(BUILD)/lined-js
+	tests/js/parity.sh
 
 test: $(BUILD)/linedx_shared_cases_test
 	$(BUILD)/linedx_shared_cases_test

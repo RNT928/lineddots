@@ -1,0 +1,271 @@
+// Lined's standard library, in JavaScript.
+//
+// This is our code, not the engine's: `lined-js` keeps the pieces that are
+// clearer in JavaScript here, and the file system, process and module loader in
+// `lined_js.cpp`. It is evaluated once, before any user code.
+extern const char* LINED_STDLIB_JS;
+
+const char* LINED_STDLIB_JS = R"LINED_JS(
+class URLSearchParams {
+  constructor(init) {
+    this._list = [];
+    if (typeof init === 'string') {
+      const text = init.startsWith('?') ? init.slice(1) : init;
+      if (text) {
+        for (const part of text.split('&')) {
+          if (!part) continue;
+          const eq = part.indexOf('=');
+          const name = eq < 0 ? part : part.slice(0, eq);
+          const value = eq < 0 ? '' : part.slice(eq + 1);
+          const clean = (text) => decodeURIComponent(text.replace(/\+/g, ' '));
+          this._list.push([clean(name), clean(value)]);
+        }
+      }
+    } else if (Array.isArray(init)) {
+      for (const pair of init) this.append(pair[0], pair[1]);
+    } else if (init !== null && typeof init === 'object') {
+      for (const key of Object.keys(init)) this.append(key, init[key]);
+    }
+  }
+  append(name, value) { this._list.push([String(name), String(value)]); }
+  get(name) { const hit = this._list.find(([key]) => key === name); return hit ? hit[1] : null; }
+  getAll(name) { return this._list.filter(([key]) => key === name).map(([, value]) => value); }
+  has(name) { return this._list.some(([key]) => key === name); }
+  set(name, value) {
+    const kept = this._list.filter(([key]) => key !== name);
+    kept.push([String(name), String(value)]);
+    this._list = kept;
+  }
+  delete(name) { this._list = this._list.filter(([key]) => key !== name); }
+  forEach(callback, thisArg) {
+    for (const [name, value] of this._list) callback.call(thisArg, value, name, this);
+  }
+  keys() { return this._list.map(([name]) => name)[Symbol.iterator](); }
+  values() { return this._list.map(([, value]) => value)[Symbol.iterator](); }
+  entries() { return this._list.map((pair) => [pair[0], pair[1]])[Symbol.iterator](); }
+  [Symbol.iterator]() { return this.entries(); }
+  get size() { return this._list.length; }
+  toString() {
+    const encode = (text) => encodeURIComponent(text).replace(/%20/g, '+');
+    return this._list.map(([name, value]) => `${encode(name)}=${encode(value)}`).join('&');
+  }
+}
+
+// Splits an absolute URL into its parts. Returns null when it is not absolute.
+function __lined_parse_url(input) {
+  const match = /^([a-zA-Z][a-zA-Z0-9+.-]*:)(\/\/)?([^/?#]*)?([^?#]*)(\?[^#]*)?(#.*)?$/.exec(input);
+  if (!match) return null;
+  const protocol = match[1].toLowerCase();
+  const slashes = Boolean(match[2]);
+  let authority = match[3] || '';
+  const pathname = match[4] || '';
+  const search = match[5] || '';
+  const hash = match[6] || '';
+  let username = '';
+  let password = '';
+  let host = authority;
+  const at = authority.lastIndexOf('@');
+  if (at >= 0) {
+    const userinfo = authority.slice(0, at);
+    host = authority.slice(at + 1);
+    const colon = userinfo.indexOf(':');
+    username = colon < 0 ? userinfo : userinfo.slice(0, colon);
+    password = colon < 0 ? '' : userinfo.slice(colon + 1);
+  }
+  let port = '';
+  const colon = host.lastIndexOf(':');
+  if (colon >= 0 && host.indexOf(']') < colon) {
+    port = host.slice(colon + 1);
+    host = host.slice(0, colon);
+  }
+  return { protocol, slashes, username, password, host, port, pathname, search, hash };
+}
+
+function __lined_remove_dots(path) {
+  const absolute = path.startsWith('/');
+  const out = [];
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  const joined = out.join('/');
+  if (absolute) return '/' + joined;
+  return joined;
+}
+
+class URL {
+  constructor(input, base) {
+    const text = String(input);
+    const absolute = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(text);
+    let parsed;
+    if (absolute) {
+      parsed = __lined_parse_url(text);
+    } else if (base !== undefined) {
+      const from = base instanceof URL ? base : new URL(base);
+      const raw = __lined_parse_url(from.href);
+      if (text.startsWith('//')) {
+        parsed = __lined_parse_url(from.protocol + text);
+      } else if (text.startsWith('/')) {
+        parsed = { ...raw, pathname: __lined_remove_dots(text.split('?')[0].split('#')[0]),
+                   search: '', hash: '' };
+        const q = text.indexOf('?');
+        const h = text.indexOf('#');
+        if (q >= 0) parsed.search = h > q ? text.slice(q, h) : text.slice(q);
+        if (h >= 0) parsed.hash = text.slice(h);
+      } else {
+        const basePath = raw.pathname.endsWith('/')
+          ? raw.pathname
+          : raw.pathname.slice(0, raw.pathname.lastIndexOf('/') + 1);
+        const merged = __lined_remove_dots(basePath + text.split('?')[0].split('#')[0]);
+        parsed = { ...raw, pathname: merged, search: '', hash: '' };
+        const q = text.indexOf('?');
+        const h = text.indexOf('#');
+        if (q >= 0) parsed.search = h > q ? text.slice(q, h) : text.slice(q);
+        if (h >= 0) parsed.hash = text.slice(h);
+      }
+    } else {
+      throw new TypeError('Invalid URL');
+    }
+    if (!parsed) throw new TypeError('Invalid URL');
+    this._protocol = parsed.protocol;
+    this._slashes = parsed.slashes;
+    this._username = parsed.username;
+    this._password = parsed.password;
+    this._host = parsed.host;
+    this._port = parsed.port;
+    this._pathname = parsed.pathname || (parsed.host ? '/' : '');
+    this._search = parsed.search;
+    this._hash = parsed.hash;
+  }
+  get protocol() { return this._protocol; }
+  get username() { return this._username; }
+  get password() { return this._password; }
+  get host() { return this._port ? `${this._host}:${this._port}` : this._host; }
+  get hostname() { return this._host; }
+  get port() { return this._port; }
+  get pathname() { return this._pathname; }
+  get search() { return this._search; }
+  get hash() { return this._hash; }
+  get origin() { return this._slashes ? `${this._protocol}//${this.host}` : this._protocol; }
+  get searchParams() { return new URLSearchParams(this._search); }
+  set protocol(value) { this._protocol = String(value); }
+  set hostname(value) { this._host = String(value); }
+  set port(value) { this._port = String(value); }
+  set pathname(value) { this._pathname = String(value).startsWith('/') ? String(value) : '/' + String(value); }
+  set search(value) {
+    const text = String(value);
+    this._search = text && !text.startsWith('?') ? '?' + text : text;
+  }
+  set hash(value) {
+    const text = String(value);
+    this._hash = text && !text.startsWith('#') ? '#' + text : text;
+  }
+  get href() {
+    const user = this._username
+      ? this._username + (this._password ? ':' + this._password : '') + '@'
+      : '';
+    return `${this._protocol}${this._slashes ? '//' : ''}${user}${this.host}${this._pathname}${this._search}${this._hash}`;
+  }
+  set href(value) {
+    const next = new URL(String(value));
+    this._protocol = next._protocol;
+    this._slashes = next._slashes;
+    this._username = next._username;
+    this._password = next._password;
+    this._host = next._host;
+    this._port = next._port;
+    this._pathname = next._pathname;
+    this._search = next._search;
+    this._hash = next._hash;
+  }
+  toString() { return this.href; }
+  toJSON() { return this.href; }
+}
+
+function __lined_url_text(value) {
+  return typeof value === 'string' ? value : value && value.href ? String(value.href) : String(value);
+}
+
+// `file:///a/b%20c` to `/a/b c`. Percent escapes and unicode round-trip.
+function fileURLToPath(value) {
+  let href = __lined_url_text(value);
+  if (!href.startsWith('file://')) throw new TypeError('The URL must be of scheme file');
+  let rest = href.slice('file://'.length);
+  const cut = rest.search(/[?#]/);
+  if (cut >= 0) rest = rest.slice(0, cut);
+  if (rest.startsWith('localhost/')) rest = rest.slice('localhost'.length);
+  else if (rest === 'localhost') rest = '';
+  let out = decodeURIComponent(rest);
+  if (process.platform === 'win32') {
+    if (/^\/[a-zA-Z]:/.test(out)) out = out.slice(1);
+    out = out.replace(/\//g, '\\');
+  }
+  return out;
+}
+
+// `/a/b c` to `file:///a/b%20c`.
+function pathToFileURL(value) {
+  let path = String(value);
+  if (process.platform === 'win32') path = '/' + path.replace(/\\/g, '/');
+  if (!path.startsWith('/')) path = '/' + path;
+  const encoded = path
+    .split('/')
+    .map((part) => encodeURIComponent(part).replace(/%2F/g, '/'))
+    .join('/');
+  return new URL('file://' + encoded);
+}
+
+function __lined_dirname_of(value) {
+  const text = __lined_url_text(value);
+  const file = text.startsWith('file://') ? fileURLToPath(text) : text;
+  return globalThis.path.dirname(file);
+}
+
+function __lined_module_wrap(href) {
+  // A URL or a plain path: both name the same directory for `createRequire`.
+  return __lined_dirname_of(href);
+}
+
+function createRequire(from) {
+  const dir = __lined_module_wrap(from);
+  const require = (spec) => __lined_require(spec, dir);
+  require.resolve = (spec) => __lined_resolve(spec, dir);
+  require.cache = Object.create(null);
+  return require;
+}
+
+// A directory entry, as `readdir(..., { withFileTypes: true })` returns it.
+function __lined_dirent(name, kind) {
+  return {
+    name,
+    isFile() { return kind === 'file'; },
+    isDirectory() { return kind === 'dir'; },
+    isSymbolicLink() { return kind === 'link'; },
+  };
+}
+
+function __lined_stat(size, kind, mtimeMs) {
+  return {
+    size,
+    mtimeMs,
+    isFile() { return kind === 'file'; },
+    isDirectory() { return kind === 'dir'; },
+    isSymbolicLink() { return kind === 'link'; },
+  };
+}
+
+globalThis.URL = URL;
+globalThis.URLSearchParams = URLSearchParams;
+globalThis.__lined_url = {
+  URL,
+  URLSearchParams,
+  fileURLToPath,
+  pathToFileURL,
+};
+globalThis.__lined_module = {
+  createRequire,
+  builtinModules: ['fs', 'path', 'os', 'child_process', 'util', 'url', 'module', 'fs/promises'],
+  isBuiltin: (name) => ['fs', 'path', 'os', 'child_process', 'util', 'url', 'module', 'fs/promises'].includes(name.replace(/^node:/, '')),
+};
+)LINED_JS";

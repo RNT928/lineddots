@@ -35,6 +35,9 @@
 
 #include "quickjs/quickjs.h"
 
+/// Our JavaScript standard library: `runtime/stdlib.cpp`.
+extern const char* LINED_STDLIB_JS;
+
 namespace fs = std::filesystem;
 
 namespace {
@@ -49,6 +52,7 @@ function __lined_make_require(dir) {
 )LINED";
 
 void print_exception(JSContext* ctx);
+std::optional<fs::path> resolve_spec(const std::string& spec, const fs::path& from_dir);
 
 std::string read_text(const fs::path& path) {
   std::ifstream input(path, std::ios::binary);
@@ -471,6 +475,360 @@ JSValue js_homedir(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   return JS_NewString(ctx, home != nullptr ? home : "");
 }
 
+// ---------------------------------------------------------------------------
+// File system: the sync calls, and promises over the same code
+// ---------------------------------------------------------------------------
+
+const char* error_text(const char* code) {
+  const std::string name = code;
+  if (name == "ENOENT") return "no such file or directory";
+  if (name == "EEXIST") return "file already exists";
+  if (name == "ENOTDIR") return "not a directory";
+  if (name == "EISDIR") return "illegal operation on a directory";
+  if (name == "EACCES") return "permission denied";
+  return "operation failed";
+}
+
+int32_t error_number(const char* code) {
+  const std::string name = code;
+  if (name == "ENOENT") return -2;
+  if (name == "EEXIST") return -17;
+  if (name == "ENOTDIR") return -20;
+  if (name == "EISDIR") return -21;
+  if (name == "EACCES") return -13;
+  return -1;
+}
+
+/// The shape Node.js gives: `code`, `errno`, `syscall`, `path`, and a message.
+JSValue fs_error(JSContext* ctx, const char* code, const char* syscall,
+                 const std::string& path) {
+  JSValue error = JS_NewError(ctx);
+  const std::string message = std::string(code) + ": " + error_text(code) + ", " + syscall +
+                              " '" + path + "'";
+  JS_SetPropertyStr(ctx, error, "message", JS_NewString(ctx, message.c_str()));
+  JS_SetPropertyStr(ctx, error, "code", JS_NewString(ctx, code));
+  JS_SetPropertyStr(ctx, error, "errno", JS_NewInt32(ctx, error_number(code)));
+  JS_SetPropertyStr(ctx, error, "syscall", JS_NewString(ctx, syscall));
+  JS_SetPropertyStr(ctx, error, "path", JS_NewString(ctx, path.c_str()));
+  return JS_Throw(ctx, error);
+}
+
+JSValue call_global(JSContext* ctx, const char* name, int argc, JSValueConst* argv) {
+  JSValue global = JS_GetGlobalObject(ctx);
+  JSValue function = JS_GetPropertyStr(ctx, global, name);
+  JS_FreeValue(ctx, global);
+  JSValue result = JS_Call(ctx, function, JS_UNDEFINED, argc, argv);
+  JS_FreeValue(ctx, function);
+  return result;
+}
+
+JSValue dirent_value(JSContext* ctx, const fs::path& path) {
+  std::error_code code;
+  const fs::file_status status = fs::symlink_status(path, code);
+  const char* kind = "other";
+  if (fs::is_regular_file(status)) {
+    kind = "file";
+  } else if (fs::is_directory(status)) {
+    kind = "dir";
+  } else if (fs::is_symlink(status)) {
+    kind = "link";
+  }
+  JSValue arguments[2] = {JS_NewString(ctx, path.filename().string().c_str()),
+                          JS_NewString(ctx, kind)};
+  JSValue out = call_global(ctx, "__lined_dirent", 2, arguments);
+  JS_FreeValue(ctx, arguments[0]);
+  JS_FreeValue(ctx, arguments[1]);
+  return out;
+}
+
+bool option_flag(JSContext* ctx, JSValueConst options, const char* name) {
+  if (!JS_IsObject(options)) {
+    return false;
+  }
+  JSValue value = JS_GetPropertyStr(ctx, options, name);
+  const bool on = JS_ToBool(ctx, value) > 0;
+  JS_FreeValue(ctx, value);
+  return on;
+}
+
+std::string option_text(JSContext* ctx, JSValueConst options, const char* name) {
+  if (JS_IsString(options)) {
+    return to_text(ctx, options);
+  }
+  if (!JS_IsObject(options)) {
+    return "";
+  }
+  JSValue value = JS_GetPropertyStr(ctx, options, name);
+  std::string text;
+  if (JS_IsString(value)) {
+    text = to_text(ctx, value);
+  }
+  JS_FreeValue(ctx, value);
+  return text;
+}
+
+JSValue js_fs_read(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "readFileSync needs a path");
+  }
+  const std::string path = to_text(ctx, argv[0]);
+  std::error_code code;
+  if (fs::is_directory(path, code)) {
+    return fs_error(ctx, "EISDIR", "open", path);
+  }
+  std::ifstream input(path, std::ios::binary);
+  if (!input) {
+    return fs_error(ctx, "ENOENT", "open", path);
+  }
+  std::ostringstream text;
+  text << input.rdbuf();
+  const std::string data = text.str();
+  return JS_NewStringLen(ctx, data.data(), data.size());
+}
+
+JSValue js_fs_write(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 2) {
+    return JS_ThrowTypeError(ctx, "writeFileSync needs a path and data");
+  }
+  const std::string path = to_text(ctx, argv[0]);
+  const std::string data = to_text(ctx, argv[1]);
+  std::string flag = option_text(ctx, argc > 2 ? argv[2] : JS_UNDEFINED, "flag");
+  if (flag.empty() && argc > 2 && JS_IsString(argv[2])) {
+    flag = "";
+  }
+  std::error_code code;
+  if (fs::is_directory(path, code)) {
+    return fs_error(ctx, "EISDIR", "open", path);
+  }
+  std::ofstream output(path,
+                       flag == "a" ? (std::ios::binary | std::ios::app) : std::ios::binary);
+  if (!output) {
+    return fs_error(ctx, "ENOENT", "open", path);
+  }
+  output << data;
+  output.close();
+  return JS_UNDEFINED;
+}
+
+JSValue js_fs_readdir(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "readdirSync needs a path");
+  }
+  const std::string path = to_text(ctx, argv[0]);
+  std::error_code code;
+  if (!fs::exists(path, code)) {
+    return fs_error(ctx, "ENOENT", "scandir", path);
+  }
+  if (!fs::is_directory(path, code)) {
+    return fs_error(ctx, "ENOTDIR", "scandir", path);
+  }
+  const bool with_types = argc > 1 && option_flag(ctx, argv[1], "withFileTypes");
+  JSValue out = JS_NewArray(ctx);
+  uint32_t index = 0;
+  std::vector<fs::path> entries;
+  for (const fs::directory_entry& entry : fs::directory_iterator(path, code)) {
+    entries.push_back(entry.path());
+  }
+  std::sort(entries.begin(), entries.end());
+  for (const fs::path& entry : entries) {
+    JS_SetPropertyUint32(ctx, out, index++,
+                         with_types ? dirent_value(ctx, entry)
+                                    : JS_NewString(ctx, entry.filename().string().c_str()));
+  }
+  return out;
+}
+
+JSValue js_fs_mkdir(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "mkdirSync needs a path");
+  }
+  const std::string path = to_text(ctx, argv[0]);
+  const bool recursive = argc > 1 && option_flag(ctx, argv[1], "recursive");
+  std::error_code code;
+  if (recursive) {
+    fs::create_directories(path, code);
+    if (code) {
+      return fs_error(ctx, "ENOENT", "mkdir", path);
+    }
+    return JS_UNDEFINED;
+  }
+  if (fs::exists(path, code)) {
+    return fs_error(ctx, "EEXIST", "mkdir", path);
+  }
+  fs::create_directory(path, code);
+  if (code) {
+    return fs_error(ctx, "ENOENT", "mkdir", path);
+  }
+  return JS_UNDEFINED;
+}
+
+JSValue js_fs_stat(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "statSync needs a path");
+  }
+  const std::string path = to_text(ctx, argv[0]);
+  std::error_code code;
+  if (!fs::exists(path, code)) {
+    return fs_error(ctx, "ENOENT", "stat", path);
+  }
+  const fs::file_status status = fs::status(path, code);
+  const char* kind = "other";
+  if (fs::is_regular_file(status)) {
+    kind = "file";
+  } else if (fs::is_directory(status)) {
+    kind = "dir";
+  }
+  const uintmax_t size = fs::file_size(path, code);
+  JSValue arguments[3] = {JS_NewFloat64(ctx, code ? 0 : static_cast<double>(size)),
+                          JS_NewString(ctx, kind), JS_NewFloat64(ctx, 0)};
+  JSValue out = call_global(ctx, "__lined_stat", 3, arguments);
+  for (JSValue& argument : arguments) {
+    JS_FreeValue(ctx, argument);
+  }
+  return out;
+}
+
+JSValue js_fs_rm(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "rmSync needs a path");
+  }
+  const std::string path = to_text(ctx, argv[0]);
+  const bool recursive = argc > 1 && option_flag(ctx, argv[1], "recursive");
+  const bool force = argc > 1 && option_flag(ctx, argv[1], "force");
+  std::error_code code;
+  if (!fs::exists(path, code)) {
+    if (force) {
+      return JS_UNDEFINED;
+    }
+    // Node.js reports `lstat` for a path that is not there.
+    return fs_error(ctx, "ENOENT", "lstat", path);
+  }
+  if (fs::is_directory(path, code) && !recursive) {
+    return fs_error(ctx, "EISDIR", "rm", path);
+  }
+  fs::remove_all(path, code);
+  if (code) {
+    return fs_error(ctx, "EACCES", "rm", path);
+  }
+  return JS_UNDEFINED;
+}
+
+JSValue js_fs_access(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "accessSync needs a path");
+  }
+  const std::string path = to_text(ctx, argv[0]);
+  std::error_code code;
+  if (!fs::exists(path, code)) {
+    return fs_error(ctx, "ENOENT", "access", path);
+  }
+  return JS_UNDEFINED;
+}
+
+JSValue js_fs_copy(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 2) {
+    return JS_ThrowTypeError(ctx, "copyFileSync needs a source and a destination");
+  }
+  const std::string from = to_text(ctx, argv[0]);
+  const std::string to = to_text(ctx, argv[1]);
+  std::error_code code;
+  if (!fs::exists(from, code)) {
+    return fs_error(ctx, "ENOENT", "copyfile", from);
+  }
+  fs::copy_file(from, to, fs::copy_options::overwrite_existing, code);
+  if (code) {
+    return fs_error(ctx, "ENOENT", "copyfile", from);
+  }
+  return JS_UNDEFINED;
+}
+
+JSValue js_fs_realpath(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "realpathSync needs a path");
+  }
+  const std::string path = to_text(ctx, argv[0]);
+  std::error_code code;
+  if (!fs::exists(path, code)) {
+    return fs_error(ctx, "ENOENT", "realpath", path);
+  }
+  const fs::path real = fs::weakly_canonical(path, code);
+  return JS_NewString(ctx, real.string().c_str());
+}
+
+JSValue js_fs_unlink(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "unlinkSync needs a path");
+  }
+  const std::string path = to_text(ctx, argv[0]);
+  std::error_code code;
+  if (!fs::exists(path, code)) {
+    return fs_error(ctx, "ENOENT", "unlink", path);
+  }
+  fs::remove(path, code);
+  return JS_UNDEFINED;
+}
+
+/// Runs one of the file calls and returns a promise: what Node.js gives here.
+JSValue promised(JSContext* ctx, JSValue (*call)(JSContext*, JSValueConst, int, JSValueConst*),
+                 int argc, JSValueConst* argv) {
+  JSValue result = call(ctx, JS_UNDEFINED, argc, argv);
+  JSValue resolving[2];
+  JSValue promise = JS_NewPromiseCapability(ctx, resolving);
+  if (JS_IsException(result)) {
+    JSValue reason = JS_GetException(ctx);
+    JS_FreeValue(ctx, result);
+    JSValue ignored = JS_Call(ctx, resolving[1], JS_UNDEFINED, 1, &reason);
+    JS_FreeValue(ctx, ignored);
+    JS_FreeValue(ctx, reason);
+  } else {
+    JSValue ignored = JS_Call(ctx, resolving[0], JS_UNDEFINED, 1, &result);
+    JS_FreeValue(ctx, ignored);
+    JS_FreeValue(ctx, result);
+  }
+  JS_FreeValue(ctx, resolving[0]);
+  JS_FreeValue(ctx, resolving[1]);
+  return promise;
+}
+
+JSValue js_fsp_read(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  return promised(ctx, js_fs_read, argc, argv);
+}
+JSValue js_fsp_write(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  return promised(ctx, js_fs_write, argc, argv);
+}
+JSValue js_fsp_readdir(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  return promised(ctx, js_fs_readdir, argc, argv);
+}
+JSValue js_fsp_mkdir(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  return promised(ctx, js_fs_mkdir, argc, argv);
+}
+JSValue js_fsp_stat(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  return promised(ctx, js_fs_stat, argc, argv);
+}
+JSValue js_fsp_rm(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  return promised(ctx, js_fs_rm, argc, argv);
+}
+JSValue js_fsp_access(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  return promised(ctx, js_fs_access, argc, argv);
+}
+
+// ---------------------------------------------------------------------------
+// `require.resolve`
+// ---------------------------------------------------------------------------
+
+JSValue js_resolve(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 2) {
+    return JS_ThrowTypeError(ctx, "resolve needs a specifier and a directory");
+  }
+  const std::string spec = to_text(ctx, argv[0]);
+  const std::string dir = to_text(ctx, argv[1]);
+  const std::optional<fs::path> found = resolve_spec(spec, dir);
+  if (!found.has_value()) {
+    return JS_ThrowInternalError(ctx, "Cannot find module '%s'", spec.c_str());
+  }
+  return JS_NewString(ctx, found->string().c_str());
+}
+
 JSValue js_exit(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   int32_t code = 0;
   if (argc > 0) {
@@ -528,6 +886,26 @@ JSValue js_path_basename(JSContext* ctx, JSValueConst, int argc, JSValueConst* a
     }
   }
   return JS_NewString(ctx, name.c_str());
+}
+
+JSValue js_path_normalize(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 1) {
+    return JS_ThrowTypeError(ctx, "path.normalize needs a path");
+  }
+  const std::string text = fs::path(to_text(ctx, argv[0])).lexically_normal().string();
+  return JS_NewString(ctx, text.empty() ? "." : text.c_str());
+}
+
+JSValue js_path_relative(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 2) {
+    return JS_ThrowTypeError(ctx, "path.relative needs two paths");
+  }
+  std::error_code code;
+  const fs::path from = fs::absolute(to_text(ctx, argv[0]), code).lexically_normal();
+  const fs::path to = fs::absolute(to_text(ctx, argv[1]), code).lexically_normal();
+  fs::path relative = to.lexically_relative(from);
+  const std::string text = relative.empty() || relative == "." ? "" : relative.string();
+  return JS_NewString(ctx, text.c_str());
 }
 
 JSValue js_path_extname(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -760,7 +1138,7 @@ std::optional<std::string> builtin_exports(const std::string& name) {
     return "readFileSync writeFileSync existsSync";
   }
   if (name == "path") {
-    return "join dirname basename extname resolve isAbsolute sep delimiter";
+    return "join dirname basename extname normalize relative resolve isAbsolute sep delimiter";
   }
   if (name == "os") {
     return "networkInterfaces hostname platform tmpdir homedir";
@@ -771,10 +1149,43 @@ std::optional<std::string> builtin_exports(const std::string& name) {
   if (name == "util") {
     return "format inspect";
   }
+  if (name == "url") {
+    return "URL URLSearchParams fileURLToPath pathToFileURL";
+  }
+  if (name == "module") {
+    return "createRequire builtinModules isBuiltin";
+  }
+  if (name == "fs/promises") {
+    return "readFile writeFile readdir mkdir stat rm access";
+  }
   return std::nullopt;
 }
 
 /// `node:fs` and the rest become a small module over the global object.
+/// A `file://` URL for a path, with the escapes a URL needs.
+std::string file_url(const fs::path& path) {
+  std::string out = "file://";
+  for (const char character : path.string()) {
+    if (character == ' ') {
+      out += "%20";
+    } else if (character == '%') {
+      out += "%25";
+    } else if (character == '#') {
+      out += "%23";
+    } else if (character == '?') {
+      out += "%3F";
+    } else {
+      out += character;
+    }
+  }
+  return out;
+}
+
+/// The engine does not fill `import.meta.url`; the module name does.
+std::string module_prologue(const std::string& url) {
+  return "import.meta.url = \"" + url + "\";\n";
+}
+
 std::string builtin_module_source(const std::string& name, const std::string& names) {
   std::string source =
       "const __b = globalThis.__lined_builtins[\"" + name + "\"];\nexport default __b;\n";
@@ -820,6 +1231,8 @@ JSModuleDef* load_module_source(JSContext* ctx, const char* name, void*) {
     source = read_text(filename);
     if (found->extension() == ".json") {
       source = "export default " + source + ";";
+    } else {
+      source = module_prologue(file_url(*found)) + source;
     }
   }
   JSValue compiled = JS_Eval(ctx, source.c_str(), source.size(), filename.c_str(),
@@ -842,10 +1255,24 @@ void on_rejection(JSContext* ctx, JSValueConst, JSValueConst reason, bool handle
   }
 }
 
+bool module_failed = false;
+
+JSValue js_report_rejection(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  module_failed = true;
+  if (argc > 0) {
+    JSValue text = JS_ToString(ctx, argv[0]);
+    const char* message = JS_ToCString(ctx, text);
+    std::cerr << (message != nullptr ? message : "uncaught error") << "\n";
+    JS_FreeCString(ctx, message);
+    JS_FreeValue(ctx, text);
+  }
+  return JS_UNDEFINED;
+}
+
 /// Runs a `.mjs` entry as a module, then drains the job queue so top-level
 /// `await` finishes its work.
 int run_module_entry(JSContext* ctx, JSRuntime* rt, const fs::path& entry) {
-  const std::string source = read_text(entry);
+  const std::string source = module_prologue(file_url(entry)) + read_text(entry);
   JSValue compiled =
       JS_Eval(ctx, source.c_str(), source.size(), entry.string().c_str(),
               JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
@@ -860,14 +1287,20 @@ int run_module_entry(JSContext* ctx, JSRuntime* rt, const fs::path& entry) {
     return 1;
   }
 
-  bool rejected = false;
-  JS_SetHostPromiseRejectionTracker(rt, on_rejection, &rejected);
+  // Catch a failure of the module itself: a rejected entry promise must end the
+  // run, not disappear with the queue.
+  JSValue catch_function = JS_GetPropertyStr(ctx, promise, "catch");
+  JSValue handler = JS_NewCFunction(ctx, js_report_rejection, "catch", 1);
+  JSValue chained = JS_Call(ctx, catch_function, promise, 1, &handler);
+  JS_FreeValue(ctx, chained);
+  JS_FreeValue(ctx, handler);
+  JS_FreeValue(ctx, catch_function);
+
   JSContext* job_context = nullptr;
   while (JS_ExecutePendingJob(rt, &job_context) > 0) {
   }
-  JS_SetHostPromiseRejectionTracker(rt, nullptr, nullptr);
   JS_FreeValue(ctx, promise);
-  return rejected ? 1 : 0;
+  return module_failed ? 1 : 0;
 }
 
 /// `require(spec, dir)`: resolve from the module's directory and load it.
@@ -878,10 +1311,15 @@ JSValue js_require(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   const std::string spec = to_text(ctx, argv[0]);
   const std::string dir = to_text(ctx, argv[1]);
   // The modules we ship ourselves: the same objects as the globals.
-  if (spec == "fs" || spec == "path" || spec == "os" || spec == "child_process" ||
-      spec == "util") {
+  std::string builtin_name = spec;
+  if (builtin_name.rfind("node:", 0) == 0) {
+    builtin_name = builtin_name.substr(5);
+  }
+  if (builtin_exports(builtin_name).has_value()) {
     JSValue global = JS_GetGlobalObject(ctx);
-    JSValue builtin = JS_GetPropertyStr(ctx, global, spec.c_str());
+    JSValue builtins = JS_GetPropertyStr(ctx, global, "__lined_builtins");
+    JSValue builtin = JS_GetPropertyStr(ctx, builtins, builtin_name.c_str());
+    JS_FreeValue(ctx, builtins);
     JS_FreeValue(ctx, global);
     return builtin;
   }
@@ -982,7 +1420,9 @@ void print_exception(JSContext* ctx) {
     JS_FreeValue(ctx, stack);
   }
   if (text.empty()) {
-    text = to_text(ctx, exception);
+    JSValue printed = JS_ToString(ctx, exception);
+    text = to_text(ctx, printed);
+    JS_FreeValue(ctx, printed);
   }
   std::cerr << text << "\n";
   JS_FreeValue(ctx, exception);
@@ -1045,6 +1485,11 @@ int main(int argc, char** argv) {
                          JS_NewString(ctx, argv[index]));
   }
   JS_SetPropertyStr(ctx, process, "argv", arguments);
+#ifdef _WIN32
+  JS_SetPropertyStr(ctx, process, "pid", JS_NewInt32(ctx, static_cast<int32_t>(_getpid())));
+#else
+  JS_SetPropertyStr(ctx, process, "pid", JS_NewInt32(ctx, static_cast<int32_t>(getpid())));
+#endif
   JSValue environment = JS_NewObject(ctx);
 #ifdef _WIN32
   for (char** entry = _environ; entry != nullptr && *entry != nullptr; ++entry) {
@@ -1075,13 +1520,51 @@ int main(int argc, char** argv) {
                     JS_NewCFunction(ctx, js_write_file, "writeFileSync", 2));
   JS_SetPropertyStr(ctx, file_system, "existsSync",
                     JS_NewCFunction(ctx, js_exists, "existsSync", 1));
+  JS_SetPropertyStr(ctx, file_system, "readFileSync",
+                    JS_NewCFunction(ctx, js_fs_read, "readFileSync", 1));
+  JS_SetPropertyStr(ctx, file_system, "writeFileSync",
+                    JS_NewCFunction(ctx, js_fs_write, "writeFileSync", 2));
+  JS_SetPropertyStr(ctx, file_system, "readdirSync",
+                    JS_NewCFunction(ctx, js_fs_readdir, "readdirSync", 1));
+  JS_SetPropertyStr(ctx, file_system, "mkdirSync",
+                    JS_NewCFunction(ctx, js_fs_mkdir, "mkdirSync", 1));
+  JS_SetPropertyStr(ctx, file_system, "statSync",
+                    JS_NewCFunction(ctx, js_fs_stat, "statSync", 1));
+  JS_SetPropertyStr(ctx, file_system, "rmSync", JS_NewCFunction(ctx, js_fs_rm, "rmSync", 1));
+  JS_SetPropertyStr(ctx, file_system, "accessSync",
+                    JS_NewCFunction(ctx, js_fs_access, "accessSync", 1));
+  JS_SetPropertyStr(ctx, file_system, "copyFileSync",
+                    JS_NewCFunction(ctx, js_fs_copy, "copyFileSync", 2));
+  JS_SetPropertyStr(ctx, file_system, "realpathSync",
+                    JS_NewCFunction(ctx, js_fs_realpath, "realpathSync", 1));
+  JS_SetPropertyStr(ctx, file_system, "unlinkSync",
+                    JS_NewCFunction(ctx, js_fs_unlink, "unlinkSync", 1));
   JS_SetPropertyStr(ctx, global, "fs", file_system);
+
+  JSValue fs_promises = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, fs_promises, "readFile",
+                    JS_NewCFunction(ctx, js_fsp_read, "readFile", 1));
+  JS_SetPropertyStr(ctx, fs_promises, "writeFile",
+                    JS_NewCFunction(ctx, js_fsp_write, "writeFile", 2));
+  JS_SetPropertyStr(ctx, fs_promises, "readdir",
+                    JS_NewCFunction(ctx, js_fsp_readdir, "readdir", 1));
+  JS_SetPropertyStr(ctx, fs_promises, "mkdir",
+                    JS_NewCFunction(ctx, js_fsp_mkdir, "mkdir", 1));
+  JS_SetPropertyStr(ctx, fs_promises, "stat",
+                    JS_NewCFunction(ctx, js_fsp_stat, "stat", 1));
+  JS_SetPropertyStr(ctx, fs_promises, "rm", JS_NewCFunction(ctx, js_fsp_rm, "rm", 1));
+  JS_SetPropertyStr(ctx, fs_promises, "access",
+                    JS_NewCFunction(ctx, js_fsp_access, "access", 1));
+  JS_SetPropertyStr(ctx, global, "fs_promises", fs_promises);
 
   JSValue path = JS_NewObject(ctx);
   JS_SetPropertyStr(ctx, path, "join", JS_NewCFunction(ctx, js_path_join, "join", 1));
   JS_SetPropertyStr(ctx, path, "dirname", JS_NewCFunction(ctx, js_path_dirname, "dirname", 1));
   JS_SetPropertyStr(ctx, path, "basename", JS_NewCFunction(ctx, js_path_basename, "basename", 1));
   JS_SetPropertyStr(ctx, path, "extname", JS_NewCFunction(ctx, js_path_extname, "extname", 1));
+  JS_SetPropertyStr(ctx, path, "normalize",
+                    JS_NewCFunction(ctx, js_path_normalize, "normalize", 1));
+  JS_SetPropertyStr(ctx, path, "relative", JS_NewCFunction(ctx, js_path_relative, "relative", 2));
   JS_SetPropertyStr(ctx, path, "resolve", JS_NewCFunction(ctx, js_path_resolve, "resolve", 1));
   JS_SetPropertyStr(ctx, path, "isAbsolute",
                     JS_NewCFunction(ctx, js_path_is_absolute, "isAbsolute", 1));
@@ -1120,6 +1603,10 @@ int main(int argc, char** argv) {
     JSValue value = JS_GetPropertyStr(ctx, global_now, name);
     JS_SetPropertyStr(ctx, builtins, name, value);
   }
+  {
+    JSValue promises = JS_GetPropertyStr(ctx, global_now, "fs_promises");
+    JS_SetPropertyStr(ctx, builtins, "fs/promises", promises);
+  }
   JS_FreeValue(ctx, global_now);
   JS_SetPropertyStr(ctx, global, "__lined_builtins", builtins);
 
@@ -1133,15 +1620,40 @@ int main(int argc, char** argv) {
 
   JS_SetPropertyStr(ctx, global, "__lined_require",
                     JS_NewCFunction(ctx, js_require, "__lined_require", 2));
+  JS_SetPropertyStr(ctx, global, "__lined_resolve",
+                    JS_NewCFunction(ctx, js_resolve, "__lined_resolve", 2));
   JS_FreeValue(ctx, global);
 
   JSValue prelude = JS_Eval(ctx, kPrelude, std::strlen(kPrelude), "<lined>", JS_EVAL_TYPE_GLOBAL);
-  int status = 0;
   if (JS_IsException(prelude)) {
     print_exception(ctx);
+  }
+  JSValue standard = JS_IsException(prelude)
+                         ? JS_EXCEPTION
+                         : JS_Eval(ctx, LINED_STDLIB_JS, std::strlen(LINED_STDLIB_JS),
+                                   "<lined-stdlib>", JS_EVAL_TYPE_GLOBAL);
+  int status = 0;
+  if (JS_IsException(prelude) || JS_IsException(standard)) {
+    if (JS_IsException(standard)) {
+      print_exception(ctx);
+    }
     status = 1;
   } else {
     JS_FreeValue(ctx, prelude);
+    JS_FreeValue(ctx, standard);
+    // `node:url` and `node:module` are written in JavaScript: add them to the
+    // built-in table now that they exist.
+    JSValue global_now = JS_GetGlobalObject(ctx);
+    JSValue builtins_now = JS_GetPropertyStr(ctx, global_now, "__lined_builtins");
+    for (const char* name : {"url", "module"}) {
+      const std::string key = std::string("__lined_") + name;
+      JS_SetPropertyStr(ctx, builtins_now, name,
+                        JS_GetPropertyStr(ctx, global_now, key.c_str()));
+    }
+    JS_FreeValue(ctx, builtins_now);
+    JS_FreeValue(ctx, global_now);
+  }
+  if (status == 0) {
     if (entry.extension() == ".mjs") {
       status = run_module_entry(ctx, runtime, entry);
     } else {
