@@ -20,4 +20,4 @@ Disallow: /customgunlab
 Sitemap: https://lineddots.up.railway.app/sitemap.xml
 
 # Agentic Resource Discovery: the same manifest the page Link header names.
-Agentmap: https://lineddots.up.railway.app/.well-known/ai-catalog.json
+Agentmap: https://lineddots.win/.well-known/ai-catalog.json

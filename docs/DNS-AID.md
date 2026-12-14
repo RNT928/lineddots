@@ -9,20 +9,20 @@ Nothing in this repository can publish a DNS record: it belongs to the Cloudflar
 zone for the domain, not to the containers. This page holds the exact records and
 the two ways to add them.
 
-## Records for `lined.win`
+## Records for `lineddots.win`
 
 ```dns
-; The A2A agent: JSON-RPC over HTTPS at lined.win/a2a
-_a2a._agents.lined.win.     3600 IN HTTPS 1 lined.win. alpn="a2a" port=443 mandatory=alpn,port
+; The A2A agent: JSON-RPC over HTTPS at lineddots.win/a2a
+_a2a._agents.lineddots.win.     3600 IN HTTPS 1 lineddots.win. alpn="a2a" port=443 mandatory=alpn,port
 
 ; The discovery entry point: the site itself
-_index._agents.lined.win.   3600 IN HTTPS 1 lined.win. alpn="h2" port=443 mandatory=alpn,port
+_index._agents.lineddots.win.   3600 IN HTTPS 1 lineddots.win. alpn="h2" port=443 mandatory=alpn,port
 
 ; Where the ARD capability manifest lives
-_catalog._agents.lined.win. 3600 IN TXT "url=https://lined.win/.well-known/ai-catalog.json"
+_catalog._agents.lineddots.win. 3600 IN TXT "url=https://lineddots.win/.well-known/ai-catalog.json"
 
 ; The MCP server card and the MCP endpoint
-_mcp._agents.lined.win.     3600 IN HTTPS 1 lined.win. alpn="h2" port=443 mandatory=alpn,port
+_mcp._agents.lineddots.win.     3600 IN HTTPS 1 lineddots.win. alpn="h2" port=443 mandatory=alpn,port
 ```
 
 - `HTTPS` is the record type for an HTTPS endpoint (RFC 9460); `SVCB` works the
@@ -48,10 +48,10 @@ cannot vouch for them.
 
 | Type | Name | Content |
 | --- | --- | --- |
-| HTTPS | `_a2a._agents` | priority `1`, target `lined.win`, port `443`, ALPN `a2a` |
-| HTTPS | `_index._agents` | priority `1`, target `lined.win`, port `443`, ALPN `h2` |
-| TXT | `_catalog._agents` | `url=https://lined.win/.well-known/ai-catalog.json` |
-| HTTPS | `_mcp._agents` | priority `1`, target `lined.win`, port `443`, ALPN `h2` |
+| HTTPS | `_a2a._agents` | priority `1`, target `lineddots.win`, port `443`, ALPN `a2a` |
+| HTTPS | `_index._agents` | priority `1`, target `lineddots.win`, port `443`, ALPN `h2` |
+| TXT | `_catalog._agents` | `url=https://lineddots.win/.well-known/ai-catalog.json` |
+| HTTPS | `_mcp._agents` | priority `1`, target `lineddots.win`, port `443`, ALPN `h2` |
 
 The dashboard's HTTPS record form takes the parameters as fields; the names above
 include the `_agents` part, the zone name is added for you.
@@ -64,7 +64,7 @@ repository and out of shell history:
 ```sh
 export CF_API_TOKEN=...      # Zone:DNS:Edit
 export CF_ZONE=...           # the zone id from the dashboard overview
-export CF_HOST=lined.win
+export CF_HOST=lineddots.win
 
 add() { # type name content
   curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE/dns_records" \
@@ -87,10 +87,10 @@ If the zone already holds a record with that name, the API answers
 ```sh
 # DoH, the same resolver a scanner uses
 curl -sS -H 'accept: application/dns-json' \
-  'https://cloudflare-dns.com/dns-query?name=_a2a._agents.lined.win&type=HTTPS'
+  'https://cloudflare-dns.com/dns-query?name=_a2a._agents.lineddots.win&type=HTTPS'
 ```
 
 The answer holds `"type": 65` (HTTPS) and the `alpn` and `port` parameters. Ask
-for `_catalog._agents.lined.win` with `type=TXT` to see the manifest URL. With
+for `_catalog._agents.lineddots.win` with `type=TXT` to see the manifest URL. With
 DNSSEC on, the same query with `&do=1` carries the `AD` flag when the resolver
 validates the answer.

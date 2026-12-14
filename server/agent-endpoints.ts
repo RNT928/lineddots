@@ -83,13 +83,13 @@ const tools: Tool[] = [
     run: () => ({
       name: 'Lined',
       kind: 'browser railgun FPS',
-      site: 'https://lined.win',
+      site: 'https://lineddots.win',
       documents: {
-        api: 'https://lined.win/api.md',
-        openapi: 'https://lined.win/openapi.json',
-        apiCatalog: 'https://lined.win/.well-known/api-catalog',
-        agentAuth: 'https://lined.win/auth.md',
-        robots: 'https://lined.win/robots.txt',
+        api: 'https://lineddots.win/api.md',
+        openapi: 'https://lineddots.win/openapi.json',
+        apiCatalog: 'https://lineddots.win/.well-known/api-catalog',
+        agentAuth: 'https://lineddots.win/auth.md',
+        robots: 'https://lineddots.win/robots.txt',
       },
       readsWithoutAnAccount: ['pages as Markdown (Accept: text/markdown)', 'health', 'live count', 'leaderboard', 'replays'],
       accountRule:
@@ -115,7 +115,7 @@ const skills: Skill[] = [
     description: 'How to read the Lined site and its public API as an agent, and what needs a person.',
     markdown: `# Lined site guide
 
-Lined is a browser railgun FPS at <https://lined.win>. Read this before you crawl it.
+Lined is a browser railgun FPS at <https://lineddots.win>. Read this before you crawl it.
 
 ## Read pages as Markdown
 
@@ -125,10 +125,10 @@ token estimate. Without that header the answer stays HTML.
 
 ## Public reads
 
-- \`GET https://lined.win/api/health\` — up, and whether the build is present.
-- \`GET https://lined.win/api/live\` — players online now.
-- \`GET https://player.lined.win/api/leaderboard?sort=kills&window=all&limit=10\`
-- \`GET https://replays.lined.win/api/replays/<id>\` — one shared replay.
+- \`GET https://lineddots.win/api/health\` — up, and whether the build is present.
+- \`GET https://lineddots.win/api/live\` — players online now.
+- \`GET https://lineddots.win/api/leaderboard?sort=kills&window=all&limit=10\`
+- \`GET https://lineddots.win/api/replays/<id>\` — one shared replay.
 
 None of them needs a cookie or a token.
 
@@ -140,9 +140,9 @@ proof of work. A plain HTTP client cannot pass it. Do not try to automate
 
 ## Rules the site states
 
-- \`https://lined.win/robots.txt\` allows search and disallows \`/admin\` and \`/api/\`,
+- \`https://lineddots.win/robots.txt\` allows search and disallows \`/admin\` and \`/api/\`,
   and its Content Signals say \`search=yes, ai-input=no, ai-train=no\`.
-- \`https://lined.win/auth.md\` has the credential rules.
+- \`https://lineddots.win/auth.md\` has the credential rules.
 
 ## Limits
 
@@ -157,7 +157,7 @@ proof of work. A plain HTTP client cannot pass it. Do not try to automate
 ## With HTTP
 
 \`\`\`
-GET https://player.lined.win/api/leaderboard?sort=kills&window=all&limit=10
+GET https://lineddots.win/api/leaderboard?sort=kills&window=all&limit=10
 \`\`\`
 
 - \`sort\`: \`kills\`, \`wins\` or \`accuracy\`.
@@ -169,7 +169,7 @@ caller with no session.
 
 ## With MCP
 
-\`POST https://lined.win/mcp\` with \`tools/call\`, tool \`get_leaderboard\`, and the
+\`POST https://lineddots.win/mcp\` with \`tools/call\`, tool \`get_leaderboard\`, and the
 same three arguments. The result carries the same rows as text.
 
 ## Reading a row
@@ -235,7 +235,7 @@ const mcp = (req: Request, res: Response): void => {
         serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
         instructions:
           'Read-only access to Lined: leaderboards, recent matches and a short site description. ' +
-          'Nothing here writes. See https://lined.win/api.md.',
+          'Nothing here writes. See https://lineddots.win/api.md.',
       });
     case 'notifications/initialized':
     case 'notifications/cancelled':
