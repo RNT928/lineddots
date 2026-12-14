@@ -14,7 +14,7 @@
 // them as extra servers, and the anchor stays the site's `/api`, which is where
 // a person starts.
 
-import { Router, type Request } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 
 // LINED_WEB_ORIGINS is the stack's public page origin; the first entry is the
 // site. Without it (single container), the origin the request arrived on is
@@ -180,6 +180,25 @@ function openapi(origin: string): Record<string, unknown> {
     },
   };
 }
+
+// Every page response carries the discovery links (RFC 8288, and RFC 9727 §3):
+// the catalog itself, the OpenAPI document, the human API page, and the agent
+// auth page. Relative references resolve against the page URL, so no deployment
+// setting is needed. Assets (a path with a file extension) stay untouched.
+const DISCOVERY_LINKS = [
+  '</.well-known/api-catalog>; rel="api-catalog"',
+  `</openapi.json>; rel="service-desc"; type="${OPENAPI_TYPE}"`,
+  '</api.md>; rel="service-doc"; type="text/markdown"',
+  '</auth.md>; rel="describedby"; type="text/markdown"',
+].join(', ');
+
+export const discoveryLinkHeaders: RequestHandler = (req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const last = req.path.split('/').pop() ?? '';
+  if (last.includes('.')) return next();
+  res.setHeader('Link', DISCOVERY_LINKS);
+  next();
+};
 
 export const apiCatalogRouter = Router();
 

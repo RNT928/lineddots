@@ -47,7 +47,7 @@ import { allowCors, allowedOrigin, clientIp, pageOrigins, protectApi } from './s
 import { attackGate, attackRouter, startAttackAutoDetector } from './attack-mode';
 import { markdownNegotiation } from './markdown';
 import { createProviderRouter } from './provider';
-import { apiCatalogRouter } from './api-catalog';
+import { apiCatalogRouter, discoveryLinkHeaders } from './api-catalog';
 import { attachChatWs, chatRouter } from './chat';
 import { startVerdictSweeper, verdictRouter } from './verdict';
 import { CDN, setCdnCache } from './cdn';
@@ -346,7 +346,11 @@ if (RUN_WEB) {
 
 // Agent discovery: the RFC 9727 API catalog and the OpenAPI document it points
 // at. JSON, so it answers before the page gate and the Markdown negotiation.
-if (RUN_WEB) app.use(apiCatalogRouter);
+// Page responses also carry the discovery links in a Link header.
+if (RUN_WEB) {
+  app.use(discoveryLinkHeaders);
+  app.use(apiCatalogRouter);
+}
 
 // The site container owns every page route.
 if (RUN_WEB) {
