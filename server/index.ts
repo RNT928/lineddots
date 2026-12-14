@@ -55,19 +55,32 @@ const CHAT_WS_PATH = '/ws/chat';
 // Which parts of the system this process runs. `all` (the default) is the
 // single-container server: site, API, game socket and chat in one process.
 // docker-compose.yml splits them into containers, one list each:
-//   site    → web,api,game   pages + shell + API + the matches it hosts
-//   auth    → auth           sign in, register, 2FA, passkeys, email, robot check
-//   chat    → chat           /api/chat and /ws/chat
-//   replays → replays        /api/replays and /api/match-replays (big files)
-//   game    → game           /api/node/room and /ws/lined, placed by the site
+//   site       → web,api,game   pages + shell + core API + its own matches
+//   auth       → auth           sign in, register, 2FA, passkeys, email, robot
+//   player     → player         stats, profile, season, shop, leaderboard, ranked
+//   economy    → economy        inventory, cases, inbox, market, trades
+//   moderation → moderation     verdict queue, anti-cheat reports, telemetry, feedback
+//   chat       → chat           /api/chat and /ws/chat
+//   replays    → replays        /api/replays and /api/match-replays (big files)
+//   game       → game           /api/node/room and /ws/lined, placed by the site
 const SERVICES = new Set(
   (process.env.LINED_SERVICES ?? 'all')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
 );
-type Part = 'web' | 'api' | 'game' | 'chat' | 'replays' | 'auth';
-const PARTS: readonly Part[] = ['web', 'api', 'game', 'chat', 'replays', 'auth'];
+type Part = 'web' | 'api' | 'game' | 'chat' | 'replays' | 'auth' | 'player' | 'economy' | 'moderation';
+const PARTS: readonly Part[] = [
+  'web',
+  'api',
+  'game',
+  'chat',
+  'replays',
+  'auth',
+  'player',
+  'economy',
+  'moderation',
+];
 const runs = (part: Part): boolean => SERVICES.has('all') || SERVICES.has(part);
 const RUN_WEB = runs('web');
 const RUN_API = runs('api');
@@ -75,9 +88,12 @@ const RUN_GAME = runs('game');
 const RUN_CHAT = runs('chat');
 const RUN_REPLAYS = runs('replays');
 const RUN_AUTH = runs('auth');
-if (!RUN_WEB && !RUN_API && !RUN_GAME && !RUN_CHAT && !RUN_REPLAYS && !RUN_AUTH) {
+const RUN_PLAYER = runs('player');
+const RUN_ECONOMY = runs('economy');
+const RUN_MODERATION = runs('moderation');
+if (PARTS.every((part) => !runs(part))) {
   throw new Error(
-    `LINED_SERVICES=${[...SERVICES].join(',')} starts nothing: use web, api, game, chat, replays, auth or all`,
+    `LINED_SERVICES=${[...SERVICES].join(',')} starts nothing: use ${PARTS.join(', ')} or all`,
   );
 }
 
@@ -89,6 +105,9 @@ const CHAT_ORIGIN = trimOrigin(process.env.LINED_CHAT_ORIGIN);
 const GAME_ORIGIN = trimOrigin(process.env.LINED_GAME_ORIGIN);
 const REPLAYS_ORIGIN = trimOrigin(process.env.LINED_REPLAYS_ORIGIN);
 const AUTH_ORIGIN = trimOrigin(process.env.LINED_AUTH_ORIGIN);
+const PLAYER_ORIGIN = trimOrigin(process.env.LINED_PLAYER_ORIGIN);
+const ECONOMY_ORIGIN = trimOrigin(process.env.LINED_ECONOMY_ORIGIN);
+const MODERATION_ORIGIN = trimOrigin(process.env.LINED_MODERATION_ORIGIN);
 
 // Process-level safety net: a single uncaught throw (a `ws` internal error, a
 // timer callback, an unexpected exception) must NOT take the whole server — and
@@ -138,6 +157,9 @@ const CONNECT_ORIGINS = [
       GAME_ORIGIN,
       REPLAYS_ORIGIN,
       AUTH_ORIGIN,
+      PLAYER_ORIGIN,
+      ECONOMY_ORIGIN,
+      MODERATION_ORIGIN,
     ].filter(Boolean),
   ),
 ];
@@ -182,7 +204,7 @@ app.use(cookieParser());
 // Pages of the split deployment reach this container from their own origin
 // (LINED_WEB_ORIGINS): CORS headers and the JSON preflight go first.
 app.use(allowCors);
-if (RUN_API || RUN_GAME || RUN_CHAT || RUN_REPLAYS || RUN_AUTH) app.use('/api', protectApi);
+if (PARTS.some((part) => part !== 'web' && runs(part))) app.use('/api', protectApi);
 app.use(express.json({ limit: '16kb', inflate: false }));
 if (RUN_WEB) {
   // Under-attack challenge endpoints + the browser-side solver (server/attack-mode.ts).
@@ -224,16 +246,24 @@ if (RUN_API) {
   app.use('/api', releaseRouter);
   app.use('/api', subscriptionRouter);
   app.use('/api', friendsRouter);
+  app.use('/api/admin', adminRouter);
+}
+// The player's own data: career stats, profile, season, shop, leaderboard, ranked
+// and the weekly challenge. Reads and writes the store, no live socket state.
+if (RUN_PLAYER) {
   app.use('/api', statsRouter);
   app.use('/api', leaderboardRouter);
   app.use('/api', rankedRouter);
   app.use('/api', challengeRouter);
-  app.use('/api', feedbackRouter);
-  app.use('/api', telemetryRouter);
-  app.use('/api', guardReportRouter);
-  app.use('/api', economyRouter);
+}
+// Credits and items: inventory, cases, inbox, market, trades.
+if (RUN_ECONOMY) app.use('/api', economyRouter);
+// Trust and safety: the verdict queue, anti-cheat reports, telemetry, feedback.
+if (RUN_MODERATION) {
   app.use('/api', verdictRouter);
-  app.use('/api/admin', adminRouter);
+  app.use('/api', guardReportRouter);
+  app.use('/api', telemetryRouter);
+  app.use('/api', feedbackRouter);
 }
 // Sign in, register, 2FA, passkeys, email links and the robot check. They share
 // one process because a login ticket and a robot ticket live in memory: the
@@ -312,6 +342,9 @@ if (RUN_WEB) {
         ...(GAME_ORIGIN ? { game: GAME_ORIGIN } : {}),
         ...(REPLAYS_ORIGIN ? { replays: REPLAYS_ORIGIN } : {}),
         ...(AUTH_ORIGIN ? { auth: AUTH_ORIGIN } : {}),
+        ...(PLAYER_ORIGIN ? { player: PLAYER_ORIGIN } : {}),
+        ...(ECONOMY_ORIGIN ? { economy: ECONOMY_ORIGIN } : {}),
+        ...(MODERATION_ORIGIN ? { moderation: MODERATION_ORIGIN } : {}),
       })};`,
     );
   });
@@ -569,10 +602,8 @@ const wsHeartbeat = setInterval(() => {
   }
 }, 15_000);
 wsHeartbeat.unref();
-if (RUN_API) {
-  startTradeSweep(); // expire stale trade offers (48 h)
-  startVerdictSweeper(); // close due anti-cheat review cases and grade the votes
-}
+if (RUN_ECONOMY) startTradeSweep(); // expire stale trade offers (48 h)
+if (RUN_MODERATION) startVerdictSweeper(); // close due review cases and grade the votes
 
 server.listen(port, host, () => {
   const parts = PARTS.filter((part) => runs(part));

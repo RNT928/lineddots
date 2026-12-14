@@ -1,17 +1,20 @@
 // Portal builds host the client separately from the authoritative game server.
 // The regular website keeps using relative, same-origin URLs.
 //
-// The split deployment (docker-compose.yml) goes further: the site, the chat and
-// the matches can each answer on their own subdomain behind their own Cloudflare
-// tunnel. The site container serves /lined-endpoints.js, which this module reads
-// at startup, so one build runs against any set of subdomains. With nothing set
-// every URL stays same-origin, exactly as before.
+// The split deployment (docker-compose.yml) goes further: each part of the
+// system answers on its own subdomain behind its own Cloudflare tunnel. The site
+// container serves /lined-endpoints.js, which this module reads at startup, so
+// one build runs against any set of subdomains. With nothing set every URL stays
+// same-origin, exactly as before.
 type Endpoints = {
   api?: string;
   game?: string;
   chat?: string;
   replays?: string;
   auth?: string;
+  player?: string;
+  economy?: string;
+  moderation?: string;
 };
 
 const runtimeEndpoints: Endpoints =
@@ -30,10 +33,53 @@ export const chatOrigin = origin(runtimeEndpoints.chat) || backendOrigin;
 // moves, so they can have their own origin (and their own tunnel).
 export const replaysOrigin = origin(runtimeEndpoints.replays) || backendOrigin;
 
-// Where signing in, registering, 2FA, passkeys and the email links answer. They
-// can have their own origin (and their own tunnel); the session cookie still
-// belongs to COOKIE_DOMAIN, so the site stays signed in.
+// Where signing in, registering, 2FA, passkeys and the email links answer.
 export const authOrigin = origin(runtimeEndpoints.auth) || backendOrigin;
+
+// The player's own data: stats, profile, season, shop, leaderboard, ranked.
+export const playerOrigin = origin(runtimeEndpoints.player) || backendOrigin;
+
+// Credits and items: inventory, cases, inbox, market, trades.
+export const economyOrigin = origin(runtimeEndpoints.economy) || backendOrigin;
+
+// Trust and safety: verdict queue, anti-cheat reports, telemetry, feedback.
+export const moderationOrigin = origin(runtimeEndpoints.moderation) || backendOrigin;
+
+// Which origin answers which path. One table, so a call site only names the path
+// and the split deployment is a configuration change, not a code change.
+const ROUTES: { root: string; origin: string }[] = [
+  { root: '/api/auth', origin: authOrigin },
+  { root: '/api/chat', origin: chatOrigin },
+  { root: '/api/replays', origin: replaysOrigin },
+  { root: '/api/match-replays', origin: replaysOrigin },
+  { root: '/api/stats', origin: playerOrigin },
+  { root: '/api/profile', origin: playerOrigin },
+  { root: '/api/season', origin: playerOrigin },
+  { root: '/api/equip', origin: playerOrigin },
+  { root: '/api/shop', origin: playerOrigin },
+  { root: '/api/challenges', origin: playerOrigin },
+  { root: '/api/challenge', origin: playerOrigin },
+  { root: '/api/leaderboard', origin: playerOrigin },
+  { root: '/api/ranked', origin: playerOrigin },
+  { root: '/api/inventory', origin: economyOrigin },
+  { root: '/api/cases', origin: economyOrigin },
+  { root: '/api/inbox', origin: economyOrigin },
+  { root: '/api/codes', origin: economyOrigin },
+  { root: '/api/market', origin: economyOrigin },
+  { root: '/api/trades', origin: economyOrigin },
+  { root: '/api/players', origin: economyOrigin },
+  { root: '/api/verdict', origin: moderationOrigin },
+  { root: '/api/anticheat', origin: moderationOrigin },
+  { root: '/api/telemetry', origin: moderationOrigin },
+  { root: '/api/feedback', origin: moderationOrigin },
+];
+
+function originFor(path: string): string {
+  for (const route of ROUTES) {
+    if (path === route.root || path.startsWith(`${route.root}/`)) return route.origin;
+  }
+  return backendOrigin;
+}
 
 function apiRequest(path: string, options: RequestInit | undefined, base: string): Promise<Response> {
   return fetch(`${base}${path}`, {
@@ -44,14 +90,7 @@ function apiRequest(path: string, options: RequestInit | undefined, base: string
 
 export function apiFetch(path: string, options?: RequestInit): Promise<Response> {
   if (!path.startsWith('/api/')) throw new Error('Expected an API path');
-  return apiRequest(path, options, backendOrigin);
-}
-
-// The chat's HTTP endpoints (history, posting, servers): /api/chat/*. They live
-// with the chat container, which may be a different origin from the API.
-export function chatApiFetch(path: string, options?: RequestInit): Promise<Response> {
-  if (!path.startsWith('/api/chat/')) throw new Error('Expected a chat API path');
-  return apiRequest(path, options, chatOrigin);
+  return apiRequest(path, options, originFor(path));
 }
 
 // The account endpoints: /api/auth/*, which is sign in, register, logout,
@@ -60,12 +99,17 @@ export function authApiFetch(path: string, options?: RequestInit): Promise<Respo
   if (path !== '/api/auth' && !path.startsWith('/api/auth/')) {
     throw new Error('Expected an auth API path');
   }
-  return apiRequest(path, options, authOrigin);
+  return apiFetch(path, options);
+}
+
+// The chat's HTTP endpoints (history, posting, servers): /api/chat/*.
+export function chatApiFetch(path: string, options?: RequestInit): Promise<Response> {
+  if (!path.startsWith('/api/chat/')) throw new Error('Expected a chat API path');
+  return apiFetch(path, options);
 }
 
 // The replay endpoints: /api/replays and /api/match-replays, both the uploads
-// and the downloads. They follow the replays origin, which may be its own
-// container.
+// and the downloads.
 export function replayApiFetch(path: string, options?: RequestInit): Promise<Response> {
   const isReplay =
     path === '/api/replays' ||
@@ -73,7 +117,7 @@ export function replayApiFetch(path: string, options?: RequestInit): Promise<Res
     path === '/api/match-replays' ||
     path.startsWith('/api/match-replays/');
   if (!isReplay) throw new Error('Expected a replay API path');
-  return apiRequest(path, options, replaysOrigin);
+  return apiFetch(path, options);
 }
 
 // The game socket at a given public origin. A room listed by another node

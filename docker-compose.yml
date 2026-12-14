@@ -6,8 +6,11 @@
 # no public IP.
 #
 #   container   subdomain             tunnel token            runs
-#   site        lined.win             SITE_TUNNEL_TOKEN       pages, API, its own matches
+#   site        lined.win             SITE_TUNNEL_TOKEN       pages, core API, its own matches
 #   auth        auth.lined.win        AUTH_TUNNEL_TOKEN       sign in, register, 2FA, passkeys, email
+#   player      player.lined.win      PLAYER_TUNNEL_TOKEN     stats, profile, season, shop, ranked
+#   economy     economy.lined.win     ECONOMY_TUNNEL_TOKEN    inventory, cases, inbox, market, trades
+#   moderation  moderation.lined.win  MODERATION_TUNNEL_TOKEN verdict, anti-cheat, telemetry, feedback
 #   chat        chat.lined.win        CHAT_TUNNEL_TOKEN       /api/chat, /ws/chat
 #   replays     replays.lined.win     REPLAYS_TUNNEL_TOKEN    /api/replays, /api/match-replays
 #   game        server1.lined.win     GAME_TUNNEL_TOKEN       /api/node/room, /ws/lined
@@ -45,9 +48,12 @@ x-tailed: &lined-env
   LINED_NODE_SECRET: ${LINED_NODE_SECRET:?set LINED_NODE_SECRET (16+ chars)}
   # The site's page origin, so a split container accepts its CORS and socket.
   LINED_WEB_ORIGINS: ${LINED_WEB_ORIGINS:?set LINED_WEB_ORIGINS, e.g. https://lined.win}
-  # The page's domain for passkeys, and the origin sign-in answers on.
+  # The page's domain for passkeys, and the origin each part answers on.
   LINED_RP_ID: ${LINED_RP_ID:?set LINED_RP_ID, e.g. lined.win}
   LINED_AUTH_ORIGIN: ${LINED_AUTH_ORIGIN:?set LINED_AUTH_ORIGIN, e.g. https://auth.lined.win}
+  LINED_PLAYER_ORIGIN: ${LINED_PLAYER_ORIGIN:?set LINED_PLAYER_ORIGIN, e.g. https://player.lined.win}
+  LINED_ECONOMY_ORIGIN: ${LINED_ECONOMY_ORIGIN:?set LINED_ECONOMY_ORIGIN, e.g. https://economy.lined.win}
+  LINED_MODERATION_ORIGIN: ${LINED_MODERATION_ORIGIN:?set LINED_MODERATION_ORIGIN, e.g. https://moderation.lined.win}
   # Every public origin of the stack; the page may open a socket on any of them.
   LINED_NETWORK_ORIGINS: ${LINED_NETWORK_ORIGINS:?set LINED_NETWORK_ORIGINS}
   # The container's public port for its tunnel. Fixed: a platform-injected PORT
@@ -128,6 +134,81 @@ services:
       TUNNEL_TOKEN: ${AUTH_TUNNEL_TOKEN:?set AUTH_TUNNEL_TOKEN}
     volumes:
       - lined-auth-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # The player's own data. Reads and writes the store; holds no live socket
+  # state, so it can restart or scale on its own.
+  player:
+    image: lined-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      site:
+        condition: service_started
+    environment:
+      <<: *lined-env
+      LINED_SERVICES: player
+      TUNNEL_TOKEN: ${PLAYER_TUNNEL_TOKEN:?set PLAYER_TUNNEL_TOKEN}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # Credits and items: inventory, cases, inbox, market, trades. Same shape as
+  # `player`: the store is the only state.
+  economy:
+    image: lined-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      site:
+        condition: service_started
+    environment:
+      <<: *lined-env
+      LINED_SERVICES: economy
+      TUNNEL_TOKEN: ${ECONOMY_TUNNEL_TOKEN:?set ECONOMY_TUNNEL_TOKEN}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # Trust and safety: the verdict review queue, anti-cheat reports, telemetry and
+  # feedback. The queue's sweeper runs here, once, not on every container.
+  moderation:
+    image: lined-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      site:
+        condition: service_started
+    environment:
+      <<: *lined-env
+      LINED_SERVICES: moderation
+      TUNNEL_TOKEN: ${MODERATION_TUNNEL_TOKEN:?set MODERATION_TUNNEL_TOKEN}
     healthcheck:
       test:
         - CMD
