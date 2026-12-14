@@ -22,16 +22,18 @@
 # on the compose network as `db:5432`, and the tunnel is for a human with psql,
 # a backup job or a migration. The password still guards every remote login.
 #
-# Three images, published to GitHub Container Registry by the Image and
-# Containers workflows. Several services reuse one image, which is why the
-# package list is shorter than this file:
-#   ghcr.io/lineddots/lineddots  Dockerfile       site, auth, player, economy,
-#                                                 moderation, chat, replays
-#   ghcr.io/lineddots/lined-game game.Dockerfile  game, game2 (no client, no dist/)
-#   ghcr.io/lineddots/lined-db   db.Dockerfile    db (PostgreSQL + a tunnel)
+# Four images, published to GitHub Container Registry by the Image and
+# Containers workflows:
+#   ghcr.io/lineddots/lineddots     Dockerfile           site, auth, player,
+#                                                        economy, moderation,
+#                                                        chat, replays (they share
+#                                                        the client build)
+#   ghcr.io/lineddots/lined-provider provider.Dockerfile provider (no client)
+#   ghcr.io/lineddots/lined-game     game.Dockerfile     game, game2 (no client)
+#   ghcr.io/lineddots/lined-db       db.Dockerfile       db (PostgreSQL + a tunnel)
 # `docker compose up --build` builds them locally under these names; plain
-# `docker compose up` pulls them. Point LINED_APP_IMAGE / LINED_GAME_IMAGE /
-# LINED_DB_IMAGE somewhere else to use your own registry.
+# `docker compose up` pulls them. Point LINED_APP_IMAGE / LINED_PROVIDER_IMAGE /
+# LINED_GAME_IMAGE / LINED_DB_IMAGE somewhere else to use your own registry.
 #
 # Use:
 #   cp .env.stack.example .env
@@ -231,7 +233,10 @@ services:
   # per device. It sits behind a Cloudflare Access application (Service Auth), and
   # verifies the Access JWT itself. See docs/POSTURE-PROVIDER.md.
   provider:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
+    build:
+      context: .
+      dockerfile: provider.Dockerfile
+    image: ${LINED_PROVIDER_IMAGE:-ghcr.io/lineddots/lined-provider:latest}
     restart: unless-stopped
     depends_on:
       db:

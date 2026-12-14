@@ -22,28 +22,31 @@ Nothing publishes a port. Each container dials out to Cloudflare, and Cloudflare
 sends the traffic back in, so the host needs no open inbound port and no public
 IP.
 
-Three images, one build each:
+Four images:
 
 | Image | Dockerfile | Containers |
 | --- | --- | --- |
-| `ghcr.io/lineddots/lineddots` | [`Dockerfile`](../Dockerfile) | site, auth, player, economy, moderation, provider, chat, replays (they share the client build) |
+| `ghcr.io/lineddots/lineddots` | [`Dockerfile`](../Dockerfile) | site, auth, player, economy, moderation, chat, replays (they share the client build) |
+| `ghcr.io/lineddots/lined-provider` | [`provider.Dockerfile`](../provider.Dockerfile) | provider — the Cloudflare posture poll, no client, no `dist/` |
 | `ghcr.io/lineddots/lined-game` | [`game.Dockerfile`](../game.Dockerfile) | game, game2 — the match server only, no client, no `dist/` |
 | `ghcr.io/lineddots/lined-db` | [`db.Dockerfile`](../db.Dockerfile) | db — PostgreSQL plus its tunnel connector |
 
-GitHub's **Packages** list shows published images, not running containers. Three
-images cover eleven containers, because eight services run the same app image, so
+GitHub's **Packages** list shows published images, not running containers. Four
+images cover eleven containers, because seven services run the same app image, so
 the list stays short on purpose. The workflows publish them:
 
 | Package | Workflow | Rebuilds when |
 | --- | --- | --- |
 | `lined-toolchain` | [`toolchain.yml`](../.github/workflows/toolchain.yml) | `tooling/lined` or `toolchain.Dockerfile` changes |
 | `lineddots` | [`image.yml`](../.github/workflows/image.yml) | any push to `master`, or a new toolchain |
+| `lined-provider` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-game` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-db` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 
-`docker compose up --build` builds the three app images locally under those
-same names; `docker compose up` pulls them instead. Set `LINED_APP_IMAGE`,
-`LINED_GAME_IMAGE` or `LINED_DB_IMAGE` to use another registry.
+`docker compose up --build` builds the images locally under those same names;
+`docker compose up` pulls them instead. Set `LINED_APP_IMAGE`,
+`LINED_PROVIDER_IMAGE`, `LINED_GAME_IMAGE` or `LINED_DB_IMAGE` to use another
+registry.
 
 ## 1. One container serves one part
 
