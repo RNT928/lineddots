@@ -32,6 +32,7 @@ import { startTradeSweep } from './trades';
 import { authRouter, accountId, adminUsernamesFromEnv } from './auth';
 // Account email: confirm an address, reset a forgotten password (server/mail.ts).
 import { mailRouter } from './mail-routes';
+import { mailboxRouter } from './mailbox';
 // Authenticator-app second factor and passkeys (the routes live with the crypto).
 import { authFactorsRouter } from './auth-factors';
 // Lined Plus: the Stripe subscription, its webhook and the customer portal.
@@ -299,6 +300,9 @@ if (RUN_AUTH) {
   app.use('/api', authRouter);
   app.use('/api', authFactorsRouter);
   app.use('/api', mailRouter);
+  // Player mailboxes: claim an address, read, send. Same container as auth
+  // because every call either needs the session or the inbound mail secret.
+  app.use('/api', mailboxRouter);
   app.use('/api', robotRouter);
 }
 // Cloudflare One service provider: the device posture endpoint Cloudflare polls.

@@ -49,6 +49,7 @@ export const moderationOrigin = origin(runtimeEndpoints.moderation) || backendOr
 // and the split deployment is a configuration change, not a code change.
 const ROUTES: { root: string; origin: string }[] = [
   { root: '/api/auth', origin: authOrigin },
+  { root: '/api/mail', origin: authOrigin },
   { root: '/api/chat', origin: chatOrigin },
   { root: '/api/replays', origin: replaysOrigin },
   { root: '/api/match-replays', origin: replaysOrigin },

@@ -4150,3 +4150,151 @@ export function revokeOAuthToken(jti: string, expiresAt: number): void {
 export function isOAuthTokenRevoked(jti: string): boolean {
   return !!revokedStmt.get(jti);
 }
+
+// ── Player mailboxes ─────────────────────────────────────────────────────────
+// A player can own one address on the mail domain, and every message lives in
+// one folder of one owner: 'inbox' for what arrived, 'sent' for what the owner
+// sent. A local delivery writes two rows (the sender's copy and the recipient's),
+// so a delete or a read on one side never touches the other.
+sqlite.exec(`
+CREATE TABLE IF NOT EXISTS lined_mail_addresses (
+  user_id    TEXT PRIMARY KEY,
+  address    TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lined_mail (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id   TEXT NOT NULL,
+  folder     TEXT NOT NULL,
+  peer       TEXT NOT NULL,
+  from_addr  TEXT NOT NULL,
+  to_addr    TEXT NOT NULL,
+  subject    TEXT NOT NULL,
+  body       TEXT NOT NULL,
+  read_at    INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mail_owner ON lined_mail(owner_id, folder, id DESC);
+`);
+
+export type MailAddressRow = { address: string; createdAt: number };
+export type MailRow = {
+  id: number;
+  folder: string;
+  peer: string;
+  fromAddr: string;
+  toAddr: string;
+  subject: string;
+  body: string;
+  readAt: number | null;
+  createdAt: number;
+};
+
+const insertAddressStmt = sqlite.prepare(
+  `INSERT OR IGNORE INTO lined_mail_addresses (user_id, address, created_at) VALUES (?, ?, ?)`,
+);
+const addressForUserStmt = sqlite.prepare(
+  `SELECT address, created_at FROM lined_mail_addresses WHERE user_id = ?`,
+);
+const addressOwnerStmt = sqlite.prepare(
+  `SELECT user_id FROM lined_mail_addresses WHERE address = ?`,
+);
+const insertMailStmt = sqlite.prepare(
+  `INSERT INTO lined_mail (owner_id, folder, peer, from_addr, to_addr, subject, body, read_at, created_at)
+   VALUES (@ownerId, @folder, @peer, @fromAddr, @toAddr, @subject, @body, NULL, @createdAt)`,
+);
+const listMailStmt = sqlite.prepare(
+  `SELECT id, folder, peer, from_addr, to_addr, subject, body, read_at, created_at
+     FROM lined_mail WHERE owner_id = ? AND folder = ? AND id < ?
+     ORDER BY id DESC LIMIT ?`,
+);
+const getMailStmt = sqlite.prepare(
+  `SELECT id, folder, peer, from_addr, to_addr, subject, body, read_at, created_at
+     FROM lined_mail WHERE owner_id = ? AND id = ?`,
+);
+const markMailReadStmt = sqlite.prepare(
+  `UPDATE lined_mail SET read_at = ? WHERE owner_id = ? AND id = ? AND read_at IS NULL`,
+);
+const deleteMailStmt = sqlite.prepare(`DELETE FROM lined_mail WHERE owner_id = ? AND id = ?`);
+const unreadMailStmt = sqlite.prepare(
+  `SELECT COUNT(*) AS n FROM lined_mail WHERE owner_id = ? AND folder = 'inbox' AND read_at IS NULL`,
+);
+
+const toMailRow = (row: Record<string, unknown>): MailRow => ({
+  id: row.id as number,
+  folder: String(row.folder),
+  peer: String(row.peer),
+  fromAddr: String(row.from_addr),
+  toAddr: String(row.to_addr),
+  subject: String(row.subject),
+  body: String(row.body),
+  readAt: row.read_at === null || row.read_at === undefined ? null : Number(row.read_at),
+  createdAt: Number(row.created_at),
+});
+
+// True when the address was free and now belongs to this user. A player owns at
+// most one address: the primary key on user_id enforces it here too.
+export function createMailAddress(userId: string, address: string, now: number = Date.now()): boolean {
+  return insertAddressStmt.run(userId, address, now).changes > 0;
+}
+
+export function mailAddressFor(userId: string): MailAddressRow | undefined {
+  const row = addressForUserStmt.get(userId) as { address: string; created_at: number } | undefined;
+  return row ? { address: row.address, createdAt: Number(row.created_at) } : undefined;
+}
+
+export function mailUserIdFor(address: string): string | undefined {
+  const row = addressOwnerStmt.get(address) as { user_id: string } | undefined;
+  return row?.user_id;
+}
+
+export function insertMail(mail: {
+  ownerId: string;
+  folder: 'inbox' | 'sent';
+  peer: string;
+  fromAddr: string;
+  toAddr: string;
+  subject: string;
+  body: string;
+  createdAt?: number;
+}): number {
+  const info = insertMailStmt.run({
+    ownerId: mail.ownerId,
+    folder: mail.folder,
+    peer: mail.peer,
+    fromAddr: mail.fromAddr,
+    toAddr: mail.toAddr,
+    subject: mail.subject,
+    body: mail.body,
+    createdAt: mail.createdAt ?? Date.now(),
+  });
+  return Number(info.lastInsertRowid);
+}
+
+// Newest first, paged by id: `before` is the id the next page starts under.
+export function listMail(
+  userId: string,
+  folder: 'inbox' | 'sent',
+  opts: { before?: number; limit?: number } = {},
+): MailRow[] {
+  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
+  const before = opts.before && opts.before > 0 ? opts.before : Number.MAX_SAFE_INTEGER;
+  return (listMailStmt.all(userId, folder, before, limit) as Record<string, unknown>[]).map(toMailRow);
+}
+
+export function getMail(userId: string, id: number): MailRow | undefined {
+  const row = getMailStmt.get(userId, id) as Record<string, unknown> | undefined;
+  return row ? toMailRow(row) : undefined;
+}
+
+export function markMailRead(userId: string, id: number, now: number = Date.now()): boolean {
+  return markMailReadStmt.run(now, userId, id).changes > 0;
+}
+
+export function deleteMail(userId: string, id: number): boolean {
+  return deleteMailStmt.run(userId, id).changes > 0;
+}
+
+export function unreadMailCount(userId: string): number {
+  return Number((unreadMailStmt.get(userId) as { n: number }).n);
+}

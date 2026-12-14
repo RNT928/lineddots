@@ -27,6 +27,9 @@ const MapEditor = lazy(() => import('./MapEditor'));
 // Public rewatch page for a shared replay link. Lazy like the game client it
 // pulls in (the viewer imports the whole Three.js scene).
 const SharedReplay = lazy(() => import('./pages/SharedReplay'));
+// Player mailbox (/mail). Own chunk: a player who never opens their mail never
+// downloads it.
+const MailPage = lazy(() => import('./mail/MailPage'));
 
 // Full-screen fallback while a route chunk downloads. Same deck ground as the
 // pages either side of it (no flash), the crosshair mark from the favicon /
@@ -162,6 +165,14 @@ createRoot(document.getElementById('root')!).render(
         element={
           <Suspense fallback={<Loading />}>
             <AdminDashboard />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/mail"
+        element={
+          <Suspense fallback={<Loading />}>
+            <MailPage />
           </Suspense>
         }
       />
