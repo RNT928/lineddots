@@ -89,6 +89,7 @@ const tools: Tool[] = [
         openapi: 'https://lineddots.win/openapi.json',
         apiCatalog: 'https://lineddots.win/.well-known/api-catalog',
         agentAuth: 'https://lineddots.win/auth.md',
+        oauthMetadata: 'https://lineddots.win/.well-known/oauth-authorization-server',
         robots: 'https://lineddots.win/robots.txt',
       },
       readsWithoutAnAccount: ['pages as Markdown (Accept: text/markdown)', 'health', 'live count', 'leaderboard', 'replays'],
@@ -431,6 +432,15 @@ agentEndpointsRouter.get('/.well-known/ai-catalog.json', (req, res) => {
           'who is the best Lined player this week',
           'show me the last Lined match result',
         ],
+      },
+      {
+        identifier: `urn:air:${host}:auth:lined-oauth`,
+        displayName: 'Lined OAuth authorization server',
+        description:
+          'Authorization-code + PKCE tokens, so an agent can read a Lined account that a person approved.',
+        type: 'application/oauth-authorization-server+json',
+        url: `${origin}/.well-known/oauth-authorization-server`,
+        representativeQueries: ['how does an agent sign in to Lined', 'get an access token for the Lined API'],
       },
       {
         identifier: `urn:air:${host}:api:lined`,

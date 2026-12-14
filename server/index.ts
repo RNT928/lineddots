@@ -29,7 +29,7 @@ import { mountSeoPages, NOT_FOUND_HTML } from './seo-pages';
 import { mountTicketPages } from './tickets';
 import { economyRouter } from './economy-routes';
 import { startTradeSweep } from './trades';
-import { authRouter, adminUsernamesFromEnv } from './auth';
+import { authRouter, accountId, adminUsernamesFromEnv } from './auth';
 // Account email: confirm an address, reset a forgotten password (server/mail.ts).
 import { mailRouter } from './mail-routes';
 // Authenticator-app second factor and passkeys (the routes live with the crypto).
@@ -49,6 +49,7 @@ import { markdownNegotiation } from './markdown';
 import { createProviderRouter } from './provider';
 import { apiCatalogRouter, discoveryLinkHeaders } from './api-catalog';
 import { agentEndpointsRouter } from './agent-endpoints';
+import { createOAuthRouter } from './oauth';
 import { attachChatWs, chatRouter } from './chat';
 import { startVerdictSweeper, verdictRouter } from './verdict';
 import { CDN, setCdnCache } from './cdn';
@@ -354,6 +355,9 @@ if (RUN_WEB) {
   // MCP, A2A, the skills index and the ARD manifest, plus the two JSON-RPC
   // endpoints those documents point at.
   app.use(agentEndpointsRouter);
+  // OAuth 2.0 for agents: discovery metadata, registration, consent, token. The
+  // consent step reads the site's own session cookie, so it lives here.
+  app.use(createOAuthRouter({ accountId }));
 }
 
 // The site container owns every page route.

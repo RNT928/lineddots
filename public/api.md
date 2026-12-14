@@ -30,6 +30,10 @@ stays the default for a browser.
 
 ## Writes need a session
 
+An OAuth bearer token is accepted on `GET` and `HEAD` only: an agent reads as the
+account that approved it, and cannot write. The rest of this section is about the
+browser session.
+
 The session is the `igsession` cookie, set by `/api/auth/login` on sign-in. It is
 `HttpOnly`, `SameSite=Lax`, `Secure` in production, and lasts 30 days.
 
@@ -73,6 +77,9 @@ press-and-hold plus a proof of work, which a plain HTTP client cannot pass. See
 | OpenAPI 3.1 | `https://lineddots.win/openapi.json` |
 | API catalog (RFC 9727) | `https://lineddots.win/.well-known/api-catalog` |
 | Agent auth | `https://lineddots.win/auth.md` |
+| OAuth server metadata (RFC 8414) | `https://lineddots.win/.well-known/oauth-authorization-server` |
+| OAuth protected resource (RFC 9728) | `https://lineddots.win/.well-known/oauth-protected-resource` |
+| Signing keys | `https://lineddots.win/.well-known/jwks.json` |
 | MCP server card | `https://lineddots.win/.well-known/mcp/server-card.json` |
 | MCP endpoint | `POST https://lineddots.win/mcp` |
 | A2A agent card | `https://lineddots.win/.well-known/agent-card.json` |

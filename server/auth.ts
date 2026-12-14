@@ -27,6 +27,7 @@ import { normalizeEmail, sendVerifyEmail } from './mail';
 import { containsProfanity, isReservedName } from './profanity';
 import { clientIp, RateLimiter, requestOrigin } from './security';
 import { consumeRobotTicket, robotError } from './robot';
+import { verifyAccessToken } from './oauth';
 
 // Usernames designated as admins via the ADMIN_USERNAMES env var (comma- or
 // space-separated, case-insensitive). Only existing accounts are promoted at
@@ -151,6 +152,15 @@ export function accountId(req: Request): string {
   for (const token of sessionTokens(req)) {
     const id = userIdFromSession(token);
     if (id) return id;
+  }
+  // An OAuth access token reads as the account that granted it, and only on a
+  // safe method: an agent may read what the player can read, never write.
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    const header = req.get('authorization') ?? '';
+    if (header.slice(0, 7).toLowerCase() === 'bearer ') {
+      const claims = verifyAccessToken(header.slice(7).trim());
+      if (claims) return claims.sub;
+    }
   }
   return '';
 }

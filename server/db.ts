@@ -4020,3 +4020,109 @@ export function getWeeklyChallengeMe(
 // Economy v3: tables + the one-time reset/onboarding migration (idempotent). Last, so
 // every table/statement above exists first.
 initEconomy({ logEvent, isAdmin: isAdminId });
+
+// ── OAuth clients and authorization codes (server/oauth.ts) ──────────────────
+// An agent registers a client (RFC 7591) with the redirect URI it will use. A
+// signed-in person then approves it once, and the server hands back a code that
+// the agent trades for a short-lived bearer token. Nothing here holds a secret:
+// these are public clients that must use PKCE, so the code is useless without
+// the verifier the same client generated.
+sqlite.exec(`
+CREATE TABLE IF NOT EXISTS lined_oauth_clients (
+  client_id     TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  redirect_uris TEXT NOT NULL,
+  created_at    INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lined_oauth_codes (
+  code_hash    TEXT PRIMARY KEY,
+  client_id    TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  scope        TEXT NOT NULL,
+  challenge    TEXT NOT NULL,
+  expires_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_codes_expiry ON lined_oauth_codes(expires_at);
+`);
+
+export type OAuthClient = { clientId: string; name: string; redirectUris: string[]; createdAt: number };
+
+const insertOAuthClientStmt = sqlite.prepare(
+  `INSERT INTO lined_oauth_clients (client_id, name, redirect_uris, created_at) VALUES (?, ?, ?, ?)`,
+);
+const oauthClientStmt = sqlite.prepare(
+  `SELECT client_id, name, redirect_uris, created_at FROM lined_oauth_clients WHERE client_id = ?`,
+);
+const oauthClientCountStmt = sqlite.prepare(`SELECT COUNT(*) AS n FROM lined_oauth_clients`);
+
+export function createOAuthClient(client: OAuthClient): void {
+  insertOAuthClientStmt.run(client.clientId, client.name, JSON.stringify(client.redirectUris), client.createdAt);
+}
+
+export function getOAuthClient(clientId: string): OAuthClient | undefined {
+  const row = oauthClientStmt.get(clientId) as
+    | { client_id: string; name: string; redirect_uris: string; created_at: number }
+    | undefined;
+  if (!row) return undefined;
+  let uris: string[] = [];
+  try {
+    const parsed = JSON.parse(row.redirect_uris) as unknown;
+    if (Array.isArray(parsed)) uris = parsed.filter((u): u is string => typeof u === 'string');
+  } catch {
+    uris = [];
+  }
+  return { clientId: row.client_id, name: row.name, redirectUris: uris, createdAt: row.created_at };
+}
+
+export function oauthClientCount(): number {
+  return (oauthClientCountStmt.get() as { n: number }).n;
+}
+
+const insertOAuthCodeStmt = sqlite.prepare(
+  `INSERT INTO lined_oauth_codes (code_hash, client_id, user_id, redirect_uri, scope, challenge, expires_at)
+   VALUES (@codeHash, @clientId, @userId, @redirectUri, @scope, @challenge, @expiresAt)`,
+);
+const readOAuthCodeStmt = sqlite.prepare(
+  `SELECT client_id, user_id, redirect_uri, scope, challenge, expires_at FROM lined_oauth_codes WHERE code_hash = ?`,
+);
+const deleteOAuthCodeStmt = sqlite.prepare(`DELETE FROM lined_oauth_codes WHERE code_hash = ?`);
+const pruneOAuthCodesStmt = sqlite.prepare(`DELETE FROM lined_oauth_codes WHERE expires_at <= ?`);
+pruneOAuthCodesStmt.run(Date.now());
+
+export type OAuthCode = {
+  codeHash: string;
+  clientId: string;
+  userId: string;
+  redirectUri: string;
+  scope: string;
+  challenge: string;
+  expiresAt: number;
+};
+
+export function putOAuthCode(code: OAuthCode): void {
+  pruneOAuthCodesStmt.run(Date.now());
+  insertOAuthCodeStmt.run(code);
+}
+
+// Read a code without consuming it: a wrong PKCE verifier must not burn it, or
+// a retry with the right one could never succeed. The caller deletes it once the
+// verifier checks out, and the delete is what makes it single-use.
+export function peekOAuthCode(codeHash: string, now: number): Omit<OAuthCode, 'codeHash' | 'expiresAt'> | undefined {
+  const row = readOAuthCodeStmt.get(codeHash) as
+    | { client_id: string; user_id: string; redirect_uri: string; scope: string; challenge: string; expires_at: number }
+    | undefined;
+  if (!row || row.expires_at <= now) return undefined;
+  return {
+    clientId: row.client_id,
+    userId: row.user_id,
+    redirectUri: row.redirect_uri,
+    scope: row.scope,
+    challenge: row.challenge,
+  };
+}
+
+// True when this call removed the row: the one caller that wins redeems the code.
+export function deleteOAuthCode(codeHash: string): boolean {
+  return deleteOAuthCodeStmt.run(codeHash).changes > 0;
+}

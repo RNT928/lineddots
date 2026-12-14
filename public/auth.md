@@ -25,12 +25,14 @@ server. Everything below says what is true today, and where a limit comes from.
 
 Read requests need no cookie, no token and no `Origin` header.
 
-## How authentication works
+## Two ways to authenticate
 
-One method: the **session cookie** `igsession`.
+### 1. A browser session cookie
 
-- It is set by the auth service, `https://lineddots.win`, on a successful
-  sign-in. `COOKIE_DOMAIN` can make it valid on every subdomain of the domain.
+The cookie `igsession`.
+
+- It is set on a successful sign-in. `COOKIE_DOMAIN` can make it valid on every
+  subdomain of the domain.
 - It is `HttpOnly` and `SameSite=Lax`, `Secure` when `NODE_ENV=production`, and
   lasts 30 days. An account keeps its 8 newest sessions and drops older ones.
 - Send it back as `Cookie: igsession=<value>`.
@@ -41,9 +43,69 @@ One method: the **session cookie** `igsession`.
 - `GET https://lineddots.win/api/auth/me` says which account the cookie holds,
   or `{"user":null}`.
 
-There are no API keys, no bearer tokens and no OAuth scopes. Lined therefore
-publishes no OAuth Protected Resource Metadata and no Authorization Server
-metadata, so there is no `agent_auth` block to advertise.
+### 2. An OAuth 2.0 bearer token (for agents)
+
+Lined runs its own authorization server. Discovery:
+
+| Document | URL |
+| --- | --- |
+| Authorization server metadata (RFC 8414) | `/.well-known/oauth-authorization-server` |
+| Protected resource metadata (RFC 9728) | `/.well-known/oauth-protected-resource` |
+| Signing keys | `/.well-known/jwks.json` |
+
+Only the authorization-code flow with PKCE exists. A person must approve the
+request in a browser, because sign-in and account creation sit behind the robot
+gate. What a token can do is **read**: it works on `GET` and `HEAD` only, as the
+account that granted it. It cannot write, spend or post.
+
+**Step 1: register a client.**
+
+```
+POST /oauth/register
+Content-Type: application/json
+
+{"client_name": "My agent", "redirect_uris": ["https://agent.example/callback"]}
+```
+
+The answer is `201` with a `client_id`. There is no client secret: this is a
+public client, and PKCE protects the code.
+
+**Step 2: send the person to the consent page.**
+
+```
+/oauth/authorize?response_type=code&client_id=<id>
+  &redirect_uri=https://agent.example/callback
+  &code_challenge=<BASE64URL(SHA256(verifier))>&code_challenge_method=S256
+  &scope=lined.read&state=<opaque>
+```
+
+Without a session the page answers `401` and asks the person to sign in first.
+With one, it shows the client name and asks to allow or deny. A denial redirects
+with `error=access_denied`. An approval redirects to your `redirect_uri` with
+`code` and your `state`. The code lives 60 seconds and works once.
+
+**Step 3: trade the code for a token.**
+
+```
+POST /oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&code=<code>&redirect_uri=<same uri>
+&client_id=<id>&code_verifier=<verifier>
+```
+
+The answer is `{access_token, token_type:"Bearer", expires_in:3600, scope}`. The
+token is a signed JWT; `/.well-known/jwks.json` has the public key (`RS256`).
+
+**Step 4: use it.**
+
+```
+GET /api/auth/me
+Authorization: Bearer <access_token>
+```
+
+A wrong `code_verifier` does not spend the code, so a retry with the right one
+works. There is no refresh token: ask for a new grant when the hour ends.
 
 ## Registration
 
@@ -68,6 +130,9 @@ optional. Errors are `bad_username`, `bad_password`, `bad_email`, `taken`,
 An address is optional, but a confirmed address helps: the stack can publish a
 Cloudflare Zero Trust posture score of 100 only for a verified address, and 50
 for an unverified one. Confirmation arrives as a link by email.
+
+Registration and sign-in both need that robot ticket, which is why the OAuth flow
+above needs a person at a browser for its consent step.
 
 ## Sign in
 
