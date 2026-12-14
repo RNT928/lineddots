@@ -144,6 +144,7 @@ function derive(prev: HudSnapshot, next: HudState): HudSnapshot {
     vote: keepVote(prev.vote, next.vote),
     pom: keepShallow(prev.pom, next.pom),
     training: keepShallow(prev.training, next.training),
+    story: keepShallow(prev.story, next.story),
     ability: keepShallow(prev.ability, next.ability) ?? next.ability,
     netDebug: keepShallow(prev.netDebug, next.netDebug),
     chat: keepChat(prev.chat, next.chat),

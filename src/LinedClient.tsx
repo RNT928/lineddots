@@ -80,6 +80,9 @@ import { GlobalChatPanel, OnlinePlayersPanel, OpenLobbies, ServerStatusChip } fr
 import { FriendsPanel, PartyInviteToast } from './panels/Friends';
 import { dismissPartyInvite, fetchFriends, type FriendsData } from './panels/friends-api';
 import { CreateMatchModal, CreateOnlineModal, InviteModal } from './lobby/CreateMatch';
+import { StoryMode } from './story/StoryMode';
+import { StoryObjective, StoryResults } from './story/StoryHud';
+import { storyLevelById } from './game/story/campaign';
 import { DisconnectedOverlay, JoinErrorOverlay, OnboardingModal, WaitingForOpponents } from './lobby/Overlays';
 import {
   AIR_JUMPS,
@@ -152,6 +155,7 @@ export type MatchConfig =
       difficulty: BotDifficulty;
       training?: boolean; // endless practice — no frag-limit match end
       gameMode?: GameMode; // ffa (default) / duel / tdm / bomb for Solo vs Bots
+      storyLevel?: string; // campaign mission id (story mode); never reports stats
       bombSide?: 'attack' | 'defend'; // Bomb Defusal: the side you play
       challenge?: boolean; // weekly-challenge run (8p FFA speedrun vs easy bots → weekly board, not career)
     }
@@ -321,14 +325,18 @@ function applyMatchConfig(game: Game, config: MatchConfig) {
     game.setMultiplayer({ enabled: true, url: config.serverUrl, roomId: config.roomId });
   } else {
     game.setMultiplayer({ enabled: false, url: '' });
+    // Story mode: the mission table owns the goal, markers and boss; the map
+    // and bot count come from the same local match config every solo run uses.
+    const story = config.storyLevel ? storyLevelById(config.storyLevel) : null;
     game.setTraining(config.training ?? false);
+    game.setStory(story);
     game.setBotDifficulty(config.difficulty);
     // Bomb Defusal is a fixed 5v5 (you + 9 bots); the side must be chosen
     // before the rosters are split.
     const bomb = config.gameMode === 'bomb';
     if (bomb) game.setBombSide(config.bombSide === 'defend' ? 1 : 0);
-    game.setBotCount(bomb ? 9 : config.botCount);
-    game.setBotsEnabled(true);
+    game.setBotCount(story ? story.botCount : bomb ? 9 : config.botCount);
+    game.setBotsEnabled(story ? story.botCount > 0 : true);
     game.setBotMode(config.gameMode ?? 'ffa'); // after the bots exist (sets teams in TDM/bomb)
     // Weekly challenge: a fixed-map FFA speedrun whose whole run is recorded for a
     // rewatchable replay (and a dedicated frag cap). Marks the run on the engine.
@@ -408,6 +416,7 @@ const INITIAL_HUD: HudState = {
   eliminated: false,
   localGgTier: 0,
   training: null,
+  story: null,
   pom: null,
   chat: { open: false, lines: [] },
   voice: { enabled: false, supported: true, talking: false, muted: false, error: null, peers: [] },
@@ -710,6 +719,8 @@ function GameView({
     shallowEqual,
   );
   const [endProgression, setEndProgression] = useState<ProgressionResp | null>(null);
+  const storyHud = useStoreSlice(hudStore, (s) => s.story, shallowEqual);
+  const storyLevel = config.mode === 'local' ? storyLevelById(config.storyLevel) : null;
   const statsPending = useRef<Promise<ProgressionResp | null> | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   // Already in this room in another tab: retrying would hit the same refusal.
@@ -726,7 +737,7 @@ function GameView({
   // Only offline (vs-bots) matches are self-reported via POST /api/stats — the
   // server records online matches itself and pushes the rewards over the socket.
   // The training range and spectating never count as a match.
-  const reportsOwnStats = config.mode === 'local' && !config.training;
+  const reportsOwnStats = config.mode === 'local' && !config.training && !config.storyLevel;
   // The results headline: FFA shows a Q3 placement, TDM/duel Victory/Defeat.
   const modeTag = gameRef.current?.getMatchModeTag();
   const resultsMode: 'ffa' | 'tdm' | 'duel' =
@@ -953,6 +964,14 @@ function GameView({
       document.exitPointerLock();
     }
   }, [disconnected]);
+  // A mission result takes over the screen: hand the cursor back so the card's
+  // buttons work without the player pressing Esc.
+  const storyDone = !!storyHud?.result;
+  useEffect(() => {
+    if (storyDone && typeof document !== 'undefined' && document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+  }, [storyDone]);
 
   // ── Loading screen ────────────────────────────────────────────────────
   // Online handshake, all from HudState: socket open → the join ack
@@ -1014,6 +1033,8 @@ function GameView({
         mode: config.mode === 'local' ? (config.gameMode ?? 'ffa') : 'ffa',
         training: config.mode === 'local' && config.training,
         challenge: isChallenge,
+        story: config.mode === 'local' && !!config.storyLevel,
+        storyName: storyLevel?.name,
       };
   const loadShot = useLevelshot(loadGone ? null : loadMapId, settings.lowSpec);
 
@@ -1177,7 +1198,31 @@ function GameView({
       {disconnected && !waiting && (
         <DisconnectedOverlay error={hud.netStatus === 'error'} onLeave={leave} />
       )}
-      {!hud.locked && !hud.matchOver && !hud.vote && !onlineResults && !joinError && !waiting && !hud.pom && !rankedResult && (
+      {storyHud && !storyHud.result && <StoryObjective hud={storyHud} />}
+      {storyDone && storyHud?.result && (
+        <StoryResults
+          level={storyLevel}
+          result={storyHud.result}
+          onReturn={() => {
+            exitFullscreen();
+            try {
+              sessionStorage.setItem('lined-story-return', '1');
+            } catch {
+              /* private mode — the menu still has the Story door */
+            }
+            onExit(null);
+          }}
+          onRetry={() => {
+            exitFullscreen();
+            onPlayAgain();
+          }}
+          onMenu={() => {
+            exitFullscreen();
+            onExit(null);
+          }}
+        />
+      )}
+      {!hud.locked && !hud.matchOver && !hud.vote && !onlineResults && !joinError && !waiting && !hud.pom && !rankedResult && !storyDone && (
         <ClickToPlay
           onPlay={requestPlay}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -3685,6 +3730,17 @@ function Lobby({
   lastProgression?: ProgressionResp | null;
 }) {
   const [soloOpen, setSoloOpen] = useState(false);
+  // A finished mission asks the menu to reopen the campaign hub.
+  const [storyOpen, setStoryOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const flag = sessionStorage.getItem('lined-story-return');
+      if (flag) sessionStorage.removeItem('lined-story-return');
+      return flag === '1';
+    } catch {
+      return false;
+    }
+  });
   const [createOnlineOpen, setCreateOnlineOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [challengesOpen, setChallengesOpen] = useState(false);
@@ -4171,7 +4227,10 @@ function Lobby({
                 >
                   Ranked duel
                 </MenuItem>
-                <MenuItem onClick={() => setSoloOpen(true)} accent='emerald' sub='Offline, your rules' delay={5}>
+                <MenuItem onClick={() => setStoryOpen(true)} accent='cyan' sub='Single-player campaign' delay={5}>
+                  Story mode
+                </MenuItem>
+                <MenuItem onClick={() => setSoloOpen(true)} accent='emerald' sub='Offline, your rules' delay={6}>
                   Solo vs bots
                 </MenuItem>
                 <MenuItem
@@ -4353,6 +4412,21 @@ function Lobby({
           </span>
         </footer>
       </div>
+      {storyOpen && (
+        <StoryMode
+          onClose={() => setStoryOpen(false)}
+          onStartLevel={(level) => {
+            setStoryOpen(false);
+            onStart({
+              mode: 'local',
+              mapId: level.mapId,
+              botCount: level.botCount,
+              difficulty: level.difficulty,
+              storyLevel: level.id,
+            });
+          }}
+        />
+      )}
       {soloOpen && (
         <CreateMatchModal
           settings={settings}

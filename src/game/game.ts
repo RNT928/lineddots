@@ -266,6 +266,8 @@ import type {
   ToastEntry,
 } from './types';
 import { Railgun, type RailTarget } from './weapon';
+import { StoryRun } from './story/run';
+import type { StoryLevel } from './story/types';
 import { VoiceChat } from './voice';
 
 export type HudListener = (state: HudState) => void;
@@ -472,6 +474,7 @@ export class Game {
   private matchFirstBloodAwarded = false; // First Blood fires on the first kill of the match/round
   private training = false; // endless practice — never hit the frag limit
   private trainingRange: TrainingRange | null = null; // target-practice range (training mode)
+  private storyRun: StoryRun | null = null; // single-player campaign mission (story mode)
   private localRespawnInvuln = 0; // seconds of post-respawn grace vs bots
   private localHp = PLAYER_MAX_HP; // authoritative online (server `damage`), local vs bots
   // ── Loadout (1 primary gun · 2 secondary gun · 3 melee · 4 utility) ──────
@@ -1208,6 +1211,24 @@ export class Game {
 
   setTraining(on: boolean) {
     this.training = on;
+  }
+
+  // Single-player campaign: one authored mission (or null to clear it). The
+  // mission owns its markers, gates, records and boss cores; the engine keeps
+  // movement, combat and the HUD push exactly as they are in a normal match.
+  // Local only — a story level never opens a socket or reports stats.
+  setStory(level: StoryLevel | null) {
+    this.storyRun?.dispose(this.scene);
+    this.storyRun = null;
+    if (!level) {
+      this.emitHud();
+      return;
+    }
+    this.storyRun = new StoryRun(this.scene, level);
+    // No frag-limit match end and no warmup countdown: the mission's own goal
+    // and clock are the whole rule set.
+    this.matchOver = false;
+    this.emitHud();
   }
 
   setBotsEnabled(enabled: boolean) {
@@ -3064,6 +3085,8 @@ export class Game {
     this.effects.dispose(this.scene);
     this.trainingRange?.dispose(this.scene);
     this.trainingRange = null;
+    this.storyRun?.dispose(this.scene);
+    this.storyRun = null;
     if (this.bombProps) {
       this.scene.remove(this.bombProps);
       disposeGroup(this.bombProps);
@@ -3161,7 +3184,7 @@ export class Game {
       // countdown during which neither side can frag, plus first-spawn grace so
       // the cold open isn't a free kill for whoever the bots target first.
       // Bomb Defusal replaces it with its own round freeze + round state.
-      if (!this.training && !this.net) {
+      if (!this.training && !this.net && !this.storyRun) {
         if (this.botMode === 'bomb') this.beginBombMatch();
         else this.beginLocalWarmup();
       }
@@ -3200,6 +3223,7 @@ export class Game {
   // The 3-2-1 pre-match countdown — offline (localWarmupUntil) OR online
   // (server resumeAt). During it nobody can move OR fire; bots stay put too.
   private get inCountdown(): boolean {
+    if (this.storyRun) return false; // a mission starts on its first frame
     if (this.botMode === 'bomb') return this.bombPhase === 'freeze' || this.bombPhase === 'roundOver';
     return this.warmupMsLeft() > 0;
   }
@@ -4147,6 +4171,15 @@ export class Game {
     if (this.trainingRange) {
       const tp = this.trainingRange.update(dt, { pos: this.player.pos, onGround: this.player.onGround });
       if (tp) this.trainingTeleport(tp);
+    }
+    if (this.storyRun) {
+      this.storyRun.update(dt, {
+        pos: this.player.pos,
+        onGround: this.player.onGround,
+        kills: this.playerFrags,
+        deaths: this.playerDeaths,
+        active: this.locked,
+      });
     }
     if (this.localRespawnInvuln > 0) {
       this.localRespawnInvuln = Math.max(0, this.localRespawnInvuln - dt);
@@ -5462,6 +5495,8 @@ export class Game {
     }
     // Training-range targets are raycast just like bots (collateral allowed).
     if (this.trainingRange) targets.push(...this.trainingRange.targets());
+    // Story targets: relay spines and the boss's exposed cores.
+    if (this.storyRun) targets.push(...this.storyRun.targets());
 
     const fireStats = WEAPONS[fireWeapon];
     // The shotgun is a real spread: every pellet gets its own cast + beam. The
@@ -5569,6 +5604,31 @@ export class Game {
         this.fireKillFeedback(headshot);
       } else this.trainingRange.registerMiss();
       this.emitHud();
+    }
+
+    // Story mode: relays and boss cores resolve exactly like training targets
+    // (a rail through two counts both), with the same kill feedback.
+    if (this.storyRun) {
+      let storyHit = false;
+      for (const hit of result.hits) {
+        if (hit.target.kind !== 'target') continue;
+        const killed = this.storyRun.onHit(hit.target.id, hit.headshot);
+        if (!killed) continue;
+        storyHit = true;
+        this.spawnKillEffect(killed.pos, killed.headshot, this.killEffectStyle);
+      }
+      if (storyHit) {
+        this.audio.killConfirm(false, 0.6);
+        this.audio.hitConfirm(false, 0.5);
+        this.hitMarker = {
+          id: this.nextEventId++,
+          kind: 'kill',
+          remaining: HIT_MARKER_KILL_DURATION_SEC,
+          total: HIT_MARKER_KILL_DURATION_SEC,
+        };
+        this.fireKillFeedback(false);
+        this.emitHud();
+      }
     }
 
     // Hand the shot to the server for authoritative, lag-compensated hit
@@ -5984,7 +6044,7 @@ export class Game {
     // Multiplayer match-end is server-authoritative (it triggers the map vote),
     // training is endless — only local/bot matches end client-side. Bomb rounds
     // own their own win condition (see updateBomb/endBombRound).
-    if (this.matchOver || this.training || this.net) return;
+    if (this.matchOver || this.training || this.net || this.storyRun) return;
     if (this.botMode === 'bomb') return;
     // TDM: first TEAM to the team frag limit wins.
     if (this.botMode === 'tdm' && this.localTeam != null) {
@@ -6938,6 +6998,7 @@ export class Game {
         !!this.net.clientId &&
         !this.net.modeState.lms.aliveIds.includes(this.net.clientId),
       training: this.trainingRange ? this.trainingRange.hud() : null,
+      story: this.storyRun ? this.storyRun.hud() : null,
       pom: this.pom ? { ...this.pom } : null,
       chat: { open: this.chatOpen, lines: this.chatLines.map((l) => ({ ...l })) },
       voice: this.buildVoiceHud(),
