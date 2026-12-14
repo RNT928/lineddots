@@ -112,12 +112,13 @@ that app image on pushes to `master`, and again after each toolchain rebuild).
 The project config is [`lined.config.ts`](lined.config.ts); `lined` also carries
 the runtime the server uses (`lined env which node`).
 
-The `vite` specifier that [`lined.config.ts`](lined.config.ts) and the
-React/Tailwind plugins import is Lined's own build tool: `@lined/core` in
-[`tooling/lined`](tooling/lined), which the toolchain builds from the vendored
-Vite sources. That is the whole Vite surface in this repo. Core is not on npm
-and its `dist/` is build output, so [`scripts/link-core.mjs`](scripts/link-core.mjs)
-links the built copy in place of `node_modules/vite` before `dev`, `build` and
+[`lined.config.ts`](lined.config.ts) imports `defineConfig` from `@lined/core`:
+Lined's own build tool in [`tooling/lined`](tooling/lined), built by the
+toolchain from the vendored Vite sources. The React and Tailwind plugins still
+import `vite`, and that name points at the same tree; it is the only Vite name
+left here. Core is not on npm and its `dist/` is build output, so
+[`scripts/link-core.mjs`](scripts/link-core.mjs) links the built copy as both
+`node_modules/@lined/core` and `node_modules/vite` before `dev`, `build` and
 `typecheck` run. The [`Dockerfile`](Dockerfile) gets it from the toolchain
 image, so the reproducible path on a clean checkout is that image:
 

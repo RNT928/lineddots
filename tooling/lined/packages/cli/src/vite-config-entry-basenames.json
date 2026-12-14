@@ -1,4 +1,10 @@
 [
+  "lined.config.ts",
+  "lined.config.mts",
+  "lined.config.cts",
+  "lined.config.js",
+  "lined.config.mjs",
+  "lined.config.cjs",
   "vite.config.ts",
   "vite.config.mts",
   "vite.config.cts",

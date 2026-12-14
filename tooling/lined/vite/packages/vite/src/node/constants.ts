@@ -94,6 +94,14 @@ export const ESBUILD_BASELINE_WIDELY_AVAILABLE_TARGET: string[] = [
 ]
 
 export const DEFAULT_CONFIG_FILES: string[] = [
+  // Lined's own name comes first: a project that has both files means the
+  // `lined.config.*` one, and an older project keeps working on `vite.config.*`.
+  'lined.config.js',
+  'lined.config.mjs',
+  'lined.config.ts',
+  'lined.config.cjs',
+  'lined.config.mts',
+  'lined.config.cts',
   'vite.config.js',
   'vite.config.mjs',
   'vite.config.ts',

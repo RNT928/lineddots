@@ -117,7 +117,7 @@ function ensureViteConfigPath(projectPath: string): string {
   if (existing) {
     return existing;
   }
-  const viteConfigPath = path.join(projectPath, 'vite.config.ts');
+  const viteConfigPath = path.join(projectPath, 'lined.config.ts');
   fs.writeFileSync(
     viteConfigPath,
     `import { defineConfig } from '${LINED_NAME}';

@@ -9,10 +9,11 @@ Roadmap: `docs/ROADMAP.md`.
   `lined run <task>` (or `linedr <task>`) runs the `package.json` scripts; `lined install`
   installs (`--frozen-lockfile` in CI/Docker).
 - Dev and build run on `lined`, this repo's toolchain (vendored in
-  `tooling/lined`; its upstream provenance is in `NOTICE`). The `vite` specifier
-  that `lined.config.ts` and the plugins import is `@lined/core` from that
-  toolchain. Its `dist/` is build output and is not committed, so on a clean
-  checkout `scripts/link-core.mjs` links it into `node_modules/vite` first —
+  `tooling/lined`; its upstream provenance is in `NOTICE`). `lined.config.ts`
+  imports `@lined/core`; the React and Tailwind plugins import `vite`, and both
+  names resolve to the same tree. Its `dist/` is build output and is not
+  committed, so on a clean checkout `scripts/link-core.mjs` links it into
+  `node_modules` first —
   build it through the Dockerfile / toolchain image (README “Toolchain”) instead
   of expecting `lined run build` to work.
 - `lined run typecheck && lined run lint` — must pass before any commit. `lined run build`

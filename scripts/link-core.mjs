@@ -1,10 +1,11 @@
-// Point the `vite` specifier at Lined's own build tool.
+// Point the build-tool specifiers at Lined's own build tool.
 //
-// `lined.config.ts` imports `defineConfig` from `vite`, and the React and
-// Tailwind plugins import `vite` too. That package is not upstream Vite: it is
-// `@lined/core` in `tooling/lined`, built by the toolchain from the vendored
-// Vite sources. Core is not published to npm and its `dist/` is build output,
-// so link the built copy in place of `node_modules/vite` before a task runs.
+// `lined.config.ts` imports `defineConfig` from `@lined/core`. The React and
+// Tailwind plugins still import `vite`, so `node_modules/vite` is linked too.
+// That package is not upstream Vite: it is `@lined/core` in `tooling/lined`,
+// built by the toolchain from the vendored Vite sources. Core is not published
+// to npm and its `dist/` is build output, so link the built copy before a task
+// runs.
 //
 // Order of the locations: `LINED_CORE_DIR`, the toolchain image, then the
 // toolchain's own workspace (after `pnpm bootstrap-cli`).
@@ -12,7 +13,9 @@ import { existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-const link = join(root, 'node_modules', 'vite');
+// `@lined/core` is what our config imports; `vite` is what the third-party
+// plugins import. Both point at the same built tree.
+const LINKS = ['vite', '@lined/core'];
 const candidates = [
   process.env.LINED_CORE_DIR,
   '/toolchain/packages/core',
@@ -43,7 +46,10 @@ if (!existsSync(join(root, 'node_modules'))) {
   process.exit(0);
 }
 
-mkdirSync(join(root, 'node_modules'), { recursive: true });
-rmSync(link, { recursive: true, force: true });
-symlinkSync(relative(dirname(link), core), link, 'dir');
-console.log(`linked node_modules/vite -> ${core}`);
+for (const name of LINKS) {
+  const link = join(root, 'node_modules', name);
+  mkdirSync(dirname(link), { recursive: true });
+  rmSync(link, { recursive: true, force: true });
+  symlinkSync(relative(dirname(link), core), link, 'dir');
+  console.log(`linked node_modules/${name} -> ${core}`);
+}

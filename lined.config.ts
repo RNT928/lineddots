@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig } from '@lined/core';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 

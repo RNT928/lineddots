@@ -23,7 +23,14 @@ export function coreAliasVersion(spec: string | undefined): string | undefined {
 export const LINED_CORE_VERSION = corePkg.version;
 
 // Mirrors Vite's DEFAULT_CONFIG_FILES order so readers and writers target the same file.
+// `lined.config.*` comes first; `vite.config.*` stays for projects written earlier.
 export const VITE_CONFIG_FILES = [
+  'lined.config.js',
+  'lined.config.mjs',
+  'lined.config.ts',
+  'lined.config.cjs',
+  'lined.config.mts',
+  'lined.config.cts',
   'vite.config.js',
   'vite.config.mjs',
   'vite.config.ts',

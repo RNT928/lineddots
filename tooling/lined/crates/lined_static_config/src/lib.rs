@@ -112,6 +112,13 @@ impl FieldMap {
 /// module resolution involved, so `oxc_resolver` is not needed here:
 /// <https://github.com/vitejs/vite/blob/25227bbdc7de0ed07cf7bdc9a1a733e3a9a132bc/packages/vite/src/node/config.ts#L2231-L2237>
 const CONFIG_FILE_NAMES: &[&str] = &[
+    // Lined's own name is tried first; `vite.config.*` stays for older projects.
+    "lined.config.js",
+    "lined.config.mjs",
+    "lined.config.ts",
+    "lined.config.cjs",
+    "lined.config.mts",
+    "lined.config.cts",
     "vite.config.js",
     "vite.config.mjs",
     "vite.config.ts",
