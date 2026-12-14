@@ -1,22 +1,29 @@
 # The split stack: one container per part, one tunnel per container
 
-`docker-compose.yml` runs Lined as six containers on one host. Five are public,
-and each one has its own Cloudflare tunnel and its own subdomain. The sixth is
-the database, and it is internal only.
+`docker-compose.yml` runs Lined as six containers on one host. Each one has its
+own Cloudflare tunnel and its own subdomain.
 
 ```
-browser
+browser / admin
   │  lined.win           ── tunnel ── site      pages, shell, /api, its own matches
   │  chat.lined.win      ── tunnel ── chat      /api/chat, /ws/chat
   │  replays.lined.win   ── tunnel ── replays   /api/replays, /api/match-replays
   │  server1.lined.win   ── tunnel ── game      /api/node/room, /ws/lined
   │  server2.lined.win   ── tunnel ── game2     /api/node/room, /ws/lined
-  └  (nothing)                         db        PostgreSQL, compose network only
+  └  db.lined.win (TCP)  ── tunnel ── db        PostgreSQL
 ```
 
 Nothing publishes a port. Each container dials out to Cloudflare, and Cloudflare
 sends the traffic back in, so the host needs no open inbound port and no public
 IP.
+
+Three images, one build each:
+
+| Image | Dockerfile | Containers |
+| --- | --- | --- |
+| `lined-app` | [`Dockerfile`](../Dockerfile) | site, chat, replays (they share the client build) |
+| `lined-game` | [`game.Dockerfile`](../game.Dockerfile) | game, game2 — the match server only, no client, no `dist/` |
+| `lined-db` | [`db.Dockerfile`](../db.Dockerfile) | db — PostgreSQL plus its tunnel connector |
 
 ## 1. One container serves one part
 
@@ -30,7 +37,7 @@ the stack serves "all" — that is the point of the split.
 | chat | `chat` | `/api/chat/*`, `/ws/chat` | everything else |
 | replays | `replays` | `/api/replays`, `/api/match-replays` (upload and download) | everything else |
 | game, game2 | `game` | `/api/node/room`, `/ws/lined` | pages, API, chat, replays |
-| db | — | PostgreSQL | — |
+| db | — | PostgreSQL on `db:5432` and on `db.lined.win` | — |
 
 A container refuses the sockets and the routes of a part it does not run. Ask
 the chat container for `/ws/lined` and it closes the socket; ask it for `/api/stats`
@@ -93,19 +100,40 @@ Per container:
 
 1. Cloudflare → **Networks → Tunnels → Create a tunnel**, copy the token.
 2. Put the token in `.env` (`SITE_TUNNEL_TOKEN`, `CHAT_TUNNEL_TOKEN`,
-   `REPLAYS_TUNNEL_TOKEN`, `GAME_TUNNEL_TOKEN`, `GAME2_TUNNEL_TOKEN`).
+   `REPLAYS_TUNNEL_TOKEN`, `GAME_TUNNEL_TOKEN`, `GAME2_TUNNEL_TOKEN`,
+   `DB_TUNNEL_TOKEN`).
 3. Add one **public hostname** to that tunnel: the hostname from the table
-   above, service `HTTP` → `localhost:8787`.
+   above. The five web containers use `HTTP` → `localhost:8787`; the database
+   uses `TCP` → `localhost:5432`.
 4. Keep the proxy on (orange cloud). Do not add your own A/AAAA records.
 5. WebSockets pass through a proxied record with no extra setting.
 
-| Hostname | Type | Content | Proxy |
-| --- | --- | --- | --- |
-| `lined.win` | CNAME | `<tunnel-site>.cfargotunnel.com` | Proxied |
-| `chat.lined.win` | CNAME | `<tunnel-chat>.cfargotunnel.com` | Proxied |
-| `replays.lined.win` | CNAME | `<tunnel-replays>.cfargotunnel.com` | Proxied |
-| `server1.lined.win` | CNAME | `<tunnel-game>.cfargotunnel.com` | Proxied |
-| `server2.lined.win` | CNAME | `<tunnel-game2>.cfargotunnel.com` | Proxied |
+| Hostname | Type | Content | Service | Proxy |
+| --- | --- | --- | --- | --- |
+| `lined.win` | CNAME | `<tunnel-site>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `chat.lined.win` | CNAME | `<tunnel-chat>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `replays.lined.win` | CNAME | `<tunnel-replays>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `server1.lined.win` | CNAME | `<tunnel-game>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `server2.lined.win` | CNAME | `<tunnel-game2>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `db.lined.win` | CNAME | `<tunnel-db>.cfargotunnel.com` | TCP `localhost:5432` | Proxied |
+
+### Reaching the database
+
+The store is not a web service, so it has no browser URL. A client opens a local
+port through the tunnel and then speaks PostgreSQL to that port:
+
+```
+cloudflared access tcp --hostname db.lined.win --url 127.0.0.1:5432
+psql "postgres://lined:<password>@127.0.0.1:5432/lined"
+```
+
+- The app containers never use the tunnel: they dial `db:5432` on the compose
+  network.
+- The hostname is only useful with `cloudflared access`, and PostgreSQL asks for
+  the password from every remote client. Use a long password, and rotate it if
+  it ever leaves your machine.
+- If you do not want a public hostname for the store, leave `DB_TUNNEL_TOKEN`
+  empty: the container then runs plain PostgreSQL on the compose network.
 
 ## 5. Start it
 
@@ -131,6 +159,8 @@ Delete a service and its tunnel token; the rest keep running.
 - Drop `replays`: clear `LINED_REPLAYS_ORIGIN` and the site serves them again.
 - Drop `chat`: clear `LINED_CHAT_ORIGIN` and set `LINED_SERVICES=web,api,game,chat`
   on the site.
+- Drop the database's public hostname: leave `DB_TUNNEL_TOKEN` empty. The `db`
+  container keeps its own `db.Dockerfile`; only its tunnel stops.
 
 ## 6. What stays on the site, and why
 
@@ -146,8 +176,10 @@ Delete a service and its tunnel token; the rest keep running.
   players (or the invite code) on one machine, and they stay where the lobby is.
   The site is also the fallback when no game container answers, so a game
   container outage degrades to one machine instead of a dead lobby.
-- **The database has no tunnel.** It has no public hostname and no port on the
-  host. Only the app containers reach it, on the compose network.
+- **The database keeps its tunnel optional.** The app containers reach it as
+  `db:5432` on the compose network; `db.lined.win` exists for a human with
+  `cloudflared access` and `psql`. It is a TCP hostname, behind the password, and
+  it publishes no port on the host.
 
 ## 7. Check it
 
@@ -165,3 +197,6 @@ Delete a service and its tunnel token; the rest keep running.
   match joins on that hostname.
 - `/admin → Operate → Servers` lists both game containers with their players and
   the time of their last beat.
+- `docker compose exec db pg_isready -U lined` → `accepting connections`. With
+  `DB_TUNNEL_TOKEN` set, `cloudflared access tcp --hostname db.lined.win --url
+  127.0.0.1:5432` opens the same store from your machine.

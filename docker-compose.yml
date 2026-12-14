@@ -11,13 +11,16 @@
 #   replays     replays.lined.win     REPLAYS_TUNNEL_TOKEN    /api/replays, /api/match-replays
 #   game        server1.lined.win     GAME_TUNNEL_TOKEN       /api/node/room, /ws/lined
 #   game2       server2.lined.win     GAME2_TUNNEL_TOKEN      the same, a second match server
-#   db          (none)                —                       PostgreSQL, compose network only
+#   db          db.lined.win (TCP)    DB_TUNNEL_TOKEN         PostgreSQL
 #
-# The database gets no tunnel on purpose: a public Postgres port is a break-in
-# waiting to happen. Only the app containers talk to it.
+# The database's hostname is a TCP hostname: the app containers reach the store
+# on the compose network as `db:5432`, and the tunnel is for a human with psql,
+# a backup job or a migration. The password still guards every remote login.
 #
-# One image, many roles: LINED_SERVICES decides which parts a container starts
-# (server/index.ts). `all`, the default, is the single-container server.
+# Three images:
+#   lined-app   Dockerfile       the site, the chat and the replays containers
+#   lined-game  game.Dockerfile  a match server: no client build, no dist/
+#   lined-db    db.Dockerfile    PostgreSQL + its tunnel connector
 #
 # Use:
 #   cp .env.stack.example .env
@@ -29,7 +32,8 @@
 #
 # Six containers too many? Delete a service and the tunnel token that goes with
 # it; the rest still run. Drop `replays` and its files go back to the site
-# container (LINED_REPLAYS_ORIGIN empty = same origin).
+# container (LINED_REPLAYS_ORIGIN empty = same origin). Drop the db tunnel by
+# leaving DB_TUNNEL_TOKEN empty.
 
 name: lined
 
@@ -52,12 +56,17 @@ x-tailed: &lined-env
 
 services:
   db:
-    image: postgres:17-alpine
+    build:
+      context: .
+      dockerfile: db.Dockerfile
+    image: lined-db
     restart: unless-stopped
     environment:
       POSTGRES_USER: lined
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: lined
+      # Optional: without it the store is reachable on the compose network only.
+      TUNNEL_TOKEN: ${DB_TUNNEL_TOKEN:-}
     volumes:
       - lined-db:/var/lib/postgresql/data
     healthcheck:
@@ -154,7 +163,10 @@ services:
       retries: 3
 
   game:
-    image: lined-app
+    build:
+      context: .
+      dockerfile: game.Dockerfile
+    image: lined-game
     restart: unless-stopped
     depends_on:
       db:
@@ -185,12 +197,13 @@ services:
   # A second match server. Delete it if you run one region; it needs its own
   # tunnel, its own subdomain and its entry in LINED_NETWORK_ORIGINS.
   game2:
-    image: lined-app
+    image: lined-game
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
-      site:
+      # `game` builds lined-game, so wait for it: the image must exist first.
+      game:
         condition: service_started
     environment:
       <<: *lined-env
