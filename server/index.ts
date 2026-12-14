@@ -45,6 +45,7 @@ import { attachLinedWs, createRoomForNode } from './lined-game';
 import { nodeSecretMatches, startNodeHeartbeat } from './nodes';
 import { allowCors, allowedOrigin, clientIp, pageOrigins, protectApi } from './security';
 import { attackGate, attackRouter, startAttackAutoDetector } from './attack-mode';
+import { markdownNegotiation } from './markdown';
 import { attachChatWs, chatRouter } from './chat';
 import { startVerdictSweeper, verdictRouter } from './verdict';
 import { CDN, setCdnCache } from './cdn';
@@ -317,6 +318,9 @@ if (RUN_WEB) {
 
 // The site container owns every page route.
 if (RUN_WEB) {
+  // Markdown for agents: a page asked for with `Accept: text/markdown` answers as
+  // Markdown, and every page response says `Vary: Accept`. Before any page route.
+  app.use(markdownNegotiation);
   // Under-attack mode gates every page route registered after this point — the
   // content/support/profile pages and the SPA shell — before they render.
   app.use(attackGate);

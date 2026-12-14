@@ -184,6 +184,12 @@ lined run start    # NODE_ENV=production linedx server/index.ts
 lined run serve
 ```
 
+Agents read the pages as text: any page route asked for with
+`Accept: text/markdown` answers with Markdown instead of HTML (YAML frontmatter,
+the page body, then any JSON-LD), with `Vary: Accept` and an estimated
+`x-markdown-tokens` count. A browser sends no such header, so it keeps getting
+HTML. See [`server/markdown.ts`](server/markdown.ts).
+
 In production the **single game server** (default port `8787`) serves the built
 client from `dist/`, the APIs under `/api`, and the game socket at
 `/ws/lined` — all on one port. Put any TLS terminator / reverse proxy /
