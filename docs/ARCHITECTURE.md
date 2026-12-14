@@ -451,9 +451,9 @@ on top of that, none of which requires an email address:
   The link is `/?verify=` / `/?reset=` and the page posts the token back, so a
   mail scanner that opens the URL cannot spend it. Delivery is Resend's HTTPS
   API (`RESEND_API_KEY`), which needs no SMTP port and so works on hosts that
-  block outbound mail ports, e.g. Railway Free/Hobby. It also needs `MAIL_FROM`
-  on a domain verified in Resend; without either the message is logged and
-  dropped.
+  block outbound mail ports, e.g. Railway Free/Hobby. The sender defaults to
+  `Lined <no-reply@MAIL_DOMAIN>`; `MAIL_FROM` overrides it. Without the key the
+  message is logged and dropped.
 - **Second factors** (`server/auth-factors.ts`, `lined_totp`, `lined_passkeys`,
   `lined_login_tickets`, `lined_webauthn_challenges`). Both are optional and both
   leave the recovery code working. **Authenticator app (TOTP, RFC 6238):**

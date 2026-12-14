@@ -4,9 +4,10 @@
 // fetch — no SDK and no SMTP port, so it works where outbound mail ports are
 // blocked (Railway Free/Hobby blocks 25, 465 and 587).
 //
-// MAIL_FROM must be an address on a domain verified in the Resend dashboard,
-// and RESEND_API_KEY must be a key with sending access. Without either, the
-// message is logged and dropped, so local dev needs no account.
+// RESEND_API_KEY must be a key with sending access; that is the only variable a
+// send needs. MAIL_FROM overrides the sender, which otherwise defaults to
+// `Lined <no-reply@MAIL_DOMAIN>`. Without a key the message is logged and
+// dropped, so local dev needs no account.
 //
 // Links point at the SPA with a token in the query string (/play/?verify=… ,
 // /play/?reset=…). The page posts the token back, so a link scanner that fetches the
@@ -21,11 +22,19 @@ type OutgoingMail = { from: string; to: string; subject: string; text: string; h
 const VERIFY_TTL_MS = 24 * 60 * 60_000;
 const RESET_TTL_MS = 30 * 60_000;
 
-// The address the mail claims to come from, e.g. `Lined <no-reply@example.com>`.
-const mailFrom = (): string => (process.env.MAIL_FROM ?? '').trim();
+// The mail domain. One place, so the default sender and the mailbox addresses
+// never disagree.
+export const mailDomain = (): string =>
+  (process.env.MAIL_DOMAIN ?? 'lineddots.win').trim().toLowerCase().replace(/^@/, '');
+
+// The address the mail claims to come from. MAIL_FROM overrides it, for a
+// deployment on another domain or a sender with a real name; without it the
+// default is the no-reply address on the mail domain, so a send needs only the
+// API key.
+const mailFrom = (): string => (process.env.MAIL_FROM ?? '').trim() || `Lined <no-reply@${mailDomain()}>`;
 const resendKey = (): string => (process.env.RESEND_API_KEY ?? '').trim();
-// A send needs both a sender address and the API key; there is no fallback.
-export const mailConfigured = (): boolean => mailFrom().length > 0 && resendKey().length > 0;
+// A send needs the API key. The sender address has a default.
+export const mailConfigured = (): boolean => resendKey().length > 0;
 
 // Lowercased, trimmed address, or null when it does not look like one. One
 // definition shared by registration, the account sheet and the reset form.
@@ -48,7 +57,7 @@ export async function sendMail(mail: {
   const from = mailFrom();
   const key = resendKey();
   if (!from || !key) {
-    console.warn(`[mail] MAIL_FROM or RESEND_API_KEY is not set — not sent: "${mail.subject}" -> ${mail.to}`);
+    console.warn(`[mail] RESEND_API_KEY is not set — not sent: "${mail.subject}" -> ${mail.to}`);
     return { ok: false, error: 'not_configured' };
   }
   const message: OutgoingMail = { from, to: mail.to, subject: mail.subject, text: mail.text, html: mail.html };
@@ -62,7 +71,8 @@ export async function sendMail(mail: {
 }
 
 // Resend's HTTPS API: works on any host, including ones that block every SMTP
-// port. `MAIL_FROM` must use a domain verified in the Resend dashboard.
+// port. The sender must be on a domain verified in the Resend dashboard, which
+// `MAIL_FROM` or the default on `MAIL_DOMAIN` should be.
 async function resendSend(apiKey: string, message: OutgoingMail): Promise<void> {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',

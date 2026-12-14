@@ -29,12 +29,20 @@ Code: `server/mailbox.ts` (routes), the mailbox helpers at the end of
 
 ## Outside mail out
 
-Set the same two variables account mail needs:
+Only one variable is needed:
 
 ```
-MAIL_FROM="Lined <no-reply@lineddots.win>"   # a domain verified at Resend
 RESEND_API_KEY=re_...
 ```
+
+Mail leaves from `Lined <no-reply@<MAIL_DOMAIN>>` by default. Set `MAIL_FROM`
+to use another sender:
+
+```
+MAIL_FROM="Lined <no-reply@lineddots.win>"
+```
+
+Either way, the sender's domain must be verified at Resend.
 
 Without them, sending to an outside address answers `503 mail_not_configured`
 and the page says "Sending outside Lined is not set up yet." Nothing is lost: the

@@ -27,15 +27,10 @@ import {
   markMailRead,
   unreadMailCount,
 } from './db';
-import { mailConfigured, normalizeEmail, sendMail } from './mail';
+import { mailConfigured, mailDomain, normalizeEmail, sendMail } from './mail';
 import { clientIp, RateLimiter } from './security';
 
 export const mailboxRouter = Router();
-
-// The domain players get addresses on. Override with MAIL_DOMAIN when the
-// deployment serves a different one; the default matches the site.
-const mailDomain = (): string =>
-  (process.env.MAIL_DOMAIN ?? 'lineddots.win').trim().toLowerCase().replace(/^@/, '');
 
 // Name the team keeps for itself, and the ones a mail system must never hand to
 // a player: bounces, abuse reports and password resets go to some of these.
