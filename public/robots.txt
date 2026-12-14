@@ -1,5 +1,11 @@
 # Lined — https://lineddots.up.railway.app
 User-agent: *
+# Content Signals (https://contentsignals.org): our preference for what automated
+# systems may do with this content.
+#   search   = build a search index, show links and short excerpts — yes.
+#   ai-input = feed the pages into a model for answers or retrieval — no.
+#   ai-train = train or fine-tune a model on the pages — no.
+Content-Signal: ai-train=no, search=yes, ai-input=no
 Allow: /
 Disallow: /admin
 Disallow: /api/
