@@ -1,0 +1,120 @@
+name: Containers
+
+# Publishes the two images the app image does not cover. The app image itself
+# (ghcr.io/lineddots/lineddots) comes from image.yml; these have their own
+# Dockerfiles, so they are built and pushed here:
+#
+#   ghcr.io/lineddots/lined-game   game.Dockerfile — a match server, no client
+#   ghcr.io/lineddots/lined-db     db.Dockerfile   — PostgreSQL + tunnel
+#
+# GitHub's "Packages" list shows published images, not running containers: the
+# compose stack runs one container per service, and several services reuse one
+# image. See docs/CONTAINERS.md for the mapping.
+#
+# The game image starts FROM the published toolchain image, so it is built only
+# once that image exists; a push that changes the toolchain waits for the
+# Toolchain workflow and then runs again (same rule as image.yml).
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - 'design/**'
+      - 'docs/**'
+      - '**/*.md'
+  workflow_run:
+    workflows: [Toolchain]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: containers-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TOOLCHAIN_IMAGE: ghcr.io/lineddots/lined-toolchain
+
+jobs:
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: lined-game
+            file: game.Dockerfile
+            scope: game
+          - name: lined-db
+            file: db.Dockerfile
+            scope: db
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # A push that changes tooling/lined also starts toolchain.yml, which is
+      # still compiling: the toolchain :latest tag would be the old one. Leave
+      # the build to the workflow_run trigger, exactly as image.yml does.
+      - name: Detect a toolchain change
+        id: toolchain
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files="$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --paginate --jq '.files[].filename' || true)"
+          if grep -qE '^(tooling/lined/|toolchain\.Dockerfile$|\.dockerignore$)' <<<"$files"; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "This push changes the toolchain; this build runs from workflow_run."
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to GitHub Container Registry
+        if: steps.toolchain.outputs.changed != 'true'
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Set up buildx
+        if: steps.toolchain.outputs.changed != 'true'
+        run: docker buildx create --name lined --driver docker-container --use
+
+      # The game image compiles nothing, but it starts FROM the toolchain image.
+      # If that tag is missing, say so instead of failing with a pull error.
+      - name: Check the toolchain image
+        if: steps.toolchain.outputs.changed != 'true' && matrix.name == 'lined-game'
+        run: |
+          set -euo pipefail
+          if docker manifest inspect "$TOOLCHAIN_IMAGE:latest" >/dev/null 2>&1; then
+            echo "$TOOLCHAIN_IMAGE:latest exists."
+            exit 0
+          fi
+          echo "::error title=toolchain image missing::$TOOLCHAIN_IMAGE:latest is not published yet. Run the Toolchain workflow, then re-run this one."
+          exit 1
+
+      - name: Build and push
+        if: steps.toolchain.outputs.changed != 'true'
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}"
+          docker buildx build \
+            --progress=plain \
+            --platform linux/amd64 \
+            --file "${{ matrix.file }}" \
+            --build-arg "TOOLCHAIN_IMAGE=$TOOLCHAIN_IMAGE:latest" \
+            --tag "$image:latest" \
+            --tag "$image:sha-${GITHUB_SHA::12}" \
+            --cache-from "type=gha,scope=${{ matrix.scope }}" \
+            --cache-to "type=gha,scope=${{ matrix.scope }},mode=max" \
+            --push \
+            .

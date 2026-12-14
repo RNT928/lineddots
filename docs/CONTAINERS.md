@@ -25,9 +25,24 @@ Three images, one build each:
 
 | Image | Dockerfile | Containers |
 | --- | --- | --- |
-| `lined-app` | [`Dockerfile`](../Dockerfile) | site, auth, player, economy, moderation, chat, replays (they share the client build) |
-| `lined-game` | [`game.Dockerfile`](../game.Dockerfile) | game, game2 — the match server only, no client, no `dist/` |
-| `lined-db` | [`db.Dockerfile`](../db.Dockerfile) | db — PostgreSQL plus its tunnel connector |
+| `ghcr.io/lineddots/lineddots` | [`Dockerfile`](../Dockerfile) | site, auth, player, economy, moderation, chat, replays (they share the client build) |
+| `ghcr.io/lineddots/lined-game` | [`game.Dockerfile`](../game.Dockerfile) | game, game2 — the match server only, no client, no `dist/` |
+| `ghcr.io/lineddots/lined-db` | [`db.Dockerfile`](../db.Dockerfile) | db — PostgreSQL plus its tunnel connector |
+
+GitHub's **Packages** list shows published images, not running containers. Three
+images cover ten containers, because seven services run the same app image, so
+the list stays short on purpose. The workflows publish them:
+
+| Package | Workflow | Rebuilds when |
+| --- | --- | --- |
+| `lined-toolchain` | [`toolchain.yml`](../.github/workflows/toolchain.yml) | `tooling/lined` or `toolchain.Dockerfile` changes |
+| `lineddots` | [`image.yml`](../.github/workflows/image.yml) | any push to `master`, or a new toolchain |
+| `lined-game` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
+| `lined-db` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
+
+`docker compose up --build` builds the three app images locally under those
+same names; `docker compose up` pulls them instead. Set `LINED_APP_IMAGE`,
+`LINED_GAME_IMAGE` or `LINED_DB_IMAGE` to use another registry.
 
 ## 1. One container serves one part
 
@@ -172,6 +187,13 @@ cp .env.stack.example .env      # fill in the tokens, the secrets and the domain
 docker compose up -d --build
 docker compose ps               # every service healthy
 docker compose logs -f site     # "Lined server ready … (web + api + game)"
+```
+
+The images are in GitHub Container Registry. If the package stays private, log in
+once before pulling (`docker compose pull` instead of `--build`):
+
+```
+echo "<a token with read:packages>" | docker login ghcr.io -u <your-user> --password-stdin
 ```
 
 The image is the same for every app container: compose builds it once (`site`)
