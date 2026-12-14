@@ -1,6 +1,6 @@
 # The split stack: one container per part, one tunnel per container
 
-`docker-compose.yml` runs Lined as ten containers on one host. Each one has its
+`docker-compose.yml` runs Lined as eleven containers on one host. Each one has its
 own Cloudflare tunnel and its own subdomain.
 
 ```
@@ -10,6 +10,7 @@ browser / admin
   │  player.lined.win    ── tunnel ── player      stats, profile, shop, ranked
   │  economy.lined.win   ── tunnel ── economy     inventory, cases, market, trades
   │  moderation.lined.win ─ tunnel ── moderation  verdict, reports, telemetry
+  │  posture.lined.win   ── tunnel ── provider    Cloudflare One posture score
   │  chat.lined.win      ── tunnel ── chat        /api/chat, /ws/chat
   │  replays.lined.win   ── tunnel ── replays   /api/replays, /api/match-replays
   │  server1.lined.win   ── tunnel ── game      /api/node/room, /ws/lined
@@ -25,12 +26,12 @@ Three images, one build each:
 
 | Image | Dockerfile | Containers |
 | --- | --- | --- |
-| `ghcr.io/lineddots/lineddots` | [`Dockerfile`](../Dockerfile) | site, auth, player, economy, moderation, chat, replays (they share the client build) |
+| `ghcr.io/lineddots/lineddots` | [`Dockerfile`](../Dockerfile) | site, auth, player, economy, moderation, provider, chat, replays (they share the client build) |
 | `ghcr.io/lineddots/lined-game` | [`game.Dockerfile`](../game.Dockerfile) | game, game2 — the match server only, no client, no `dist/` |
 | `ghcr.io/lineddots/lined-db` | [`db.Dockerfile`](../db.Dockerfile) | db — PostgreSQL plus its tunnel connector |
 
 GitHub's **Packages** list shows published images, not running containers. Three
-images cover ten containers, because seven services run the same app image, so
+images cover eleven containers, because eight services run the same app image, so
 the list stays short on purpose. The workflows publish them:
 
 | Package | Workflow | Rebuilds when |
@@ -57,6 +58,7 @@ the stack serves "all" — that is the point of the split.
 | player | `player` | `/api/stats`, `/api/profile`, `/api/season`, `/api/equip`, `/api/shop`, `/api/challenges`, `/api/challenge`, `/api/leaderboard`, `/api/ranked` | everything else |
 | economy | `economy` | `/api/inventory`, `/api/cases`, `/api/inbox`, `/api/codes`, `/api/market`, `/api/trades`, `/api/players/:name/inventory` | everything else |
 | moderation | `moderation` | `/api/verdict`, `/api/anticheat/*`, `/api/telemetry`, `/api/feedback` | everything else |
+| provider | `provider` | `POST /` and `POST /posture`: the Cloudflare One posture poll ([docs](POSTURE-PROVIDER.md)) | everything else |
 | chat | `chat` | `/api/chat/*`, `/ws/chat` | everything else |
 | replays | `replays` | `/api/replays`, `/api/match-replays` (upload and download) | everything else |
 | game, game2 | `game` | `/api/node/room`, `/ws/lined` | pages, API, chat, replays |
@@ -85,6 +87,7 @@ and it answers 404.
 | Career stats, profile, season, shop, equip, weekly challenge, leaderboard, ranked | player |
 | Inventory, cases, inbox, credits, market, trades | economy |
 | Verdict review queue, anti-cheat reports, telemetry, feedback | moderation |
+| Cloudflare One device posture score for a device's Lined account | provider |
 | Under-attack mode and its proof-of-work gate | site |
 | The store: accounts, stats, rooms, chat, replays | db |
 
@@ -156,6 +159,7 @@ Per container:
 | `player.lined.win` | CNAME | `<tunnel-player>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `economy.lined.win` | CNAME | `<tunnel-economy>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `moderation.lined.win` | CNAME | `<tunnel-moderation>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `posture.lined.win` | CNAME | `<tunnel-provider>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `chat.lined.win` | CNAME | `<tunnel-chat>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `replays.lined.win` | CNAME | `<tunnel-replays>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `server1.lined.win` | CNAME | `<tunnel-game>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
@@ -252,6 +256,7 @@ Delete a service and its tunnel token; the rest keep running.
 - `https://lined.win/api/health` → `{"ok":true,"build":true}`.
 - `https://auth.lined.win/api/health`, `https://player.lined.win/api/health`,
   `https://economy.lined.win/api/health`, `https://moderation.lined.win/api/health`,
+  `https://posture.lined.win/api/health`,
   `https://chat.lined.win/api/health`, `https://replays.lined.win/api/health`,
   `https://server1.lined.win/api/health`, `https://server2.lined.win/api/health`
   → all `ok`.
@@ -268,6 +273,9 @@ Delete a service and its tunnel token; the rest keep running.
   match joins on that hostname.
 - `/admin → Operate → Servers` lists both game containers with their players and
   the time of their last beat.
+- `https://posture.lined.win/` → the provider's score table. A `POST` with a
+  signed-in Lined address scores `100`. Full setup in
+  [POSTURE-PROVIDER.md](POSTURE-PROVIDER.md).
 - `docker compose exec db pg_isready -U lined` → `accepting connections`. With
   `DB_TUNNEL_TOKEN` set, `cloudflared access tcp --hostname db.lined.win --url
   127.0.0.1:5432` opens the same store from your machine.

@@ -46,6 +46,7 @@ import { nodeSecretMatches, startNodeHeartbeat } from './nodes';
 import { allowCors, allowedOrigin, clientIp, pageOrigins, protectApi } from './security';
 import { attackGate, attackRouter, startAttackAutoDetector } from './attack-mode';
 import { markdownNegotiation } from './markdown';
+import { createProviderRouter } from './provider';
 import { attachChatWs, chatRouter } from './chat';
 import { startVerdictSweeper, verdictRouter } from './verdict';
 import { CDN, setCdnCache } from './cdn';
@@ -61,6 +62,7 @@ const CHAT_WS_PATH = '/ws/chat';
 //   player     → player         stats, profile, season, shop, leaderboard, ranked
 //   economy    → economy        inventory, cases, inbox, market, trades
 //   moderation → moderation     verdict queue, anti-cheat reports, telemetry, feedback
+//   provider   → provider       Cloudflare One custom device posture endpoint (POST /)
 //   chat       → chat           /api/chat and /ws/chat
 //   replays    → replays        /api/replays and /api/match-replays (big files)
 //   game       → game           /api/node/room and /ws/lined, placed by the site
@@ -70,7 +72,17 @@ const SERVICES = new Set(
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
 );
-type Part = 'web' | 'api' | 'game' | 'chat' | 'replays' | 'auth' | 'player' | 'economy' | 'moderation';
+type Part =
+  | 'web'
+  | 'api'
+  | 'game'
+  | 'chat'
+  | 'replays'
+  | 'auth'
+  | 'player'
+  | 'economy'
+  | 'moderation'
+  | 'provider';
 const PARTS: readonly Part[] = [
   'web',
   'api',
@@ -81,6 +93,7 @@ const PARTS: readonly Part[] = [
   'player',
   'economy',
   'moderation',
+  'provider',
 ];
 const runs = (part: Part): boolean => SERVICES.has('all') || SERVICES.has(part);
 const RUN_WEB = runs('web');
@@ -92,6 +105,7 @@ const RUN_AUTH = runs('auth');
 const RUN_PLAYER = runs('player');
 const RUN_ECONOMY = runs('economy');
 const RUN_MODERATION = runs('moderation');
+const RUN_PROVIDER = runs('provider');
 if (PARTS.every((part) => !runs(part))) {
   throw new Error(
     `LINED_SERVICES=${[...SERVICES].join(',')} starts nothing: use ${PARTS.join(', ')} or all`,
@@ -206,7 +220,16 @@ app.use(cookieParser());
 // (LINED_WEB_ORIGINS): CORS headers and the JSON preflight go first.
 app.use(allowCors);
 if (PARTS.some((part) => part !== 'web' && runs(part))) app.use('/api', protectApi);
-app.use(express.json({ limit: '16kb', inflate: false }));
+// The posture endpoint takes up to 1,000 devices, so it parses its own body.
+const jsonBody = express.json({ limit: '16kb', inflate: false });
+const providerPath = (pathname: string): boolean => pathname === '/' || pathname === '/posture';
+app.use((req, res, next) => {
+  if (RUN_PROVIDER && providerPath(req.path)) {
+    next();
+    return;
+  }
+  jsonBody(req, res, next);
+});
 if (RUN_WEB) {
   // Under-attack challenge endpoints + the browser-side solver (server/attack-mode.ts).
   app.use(attackRouter);
@@ -275,6 +298,10 @@ if (RUN_AUTH) {
   app.use('/api', mailRouter);
   app.use('/api', robotRouter);
 }
+// Cloudflare One service provider: the device posture endpoint Cloudflare polls.
+// It answers at this container's root when the container serves nothing else,
+// and at /posture when the site shares the process.
+if (RUN_PROVIDER) app.use(createProviderRouter({ root: !RUN_WEB }));
 // Community chat: its own container in the split deployment, local with `all`.
 if (RUN_CHAT) app.use('/api', chatRouter);
 // Replays are the big uploads and downloads, so they get their own container

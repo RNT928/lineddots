@@ -11,6 +11,7 @@
 #   player      player.lined.win      PLAYER_TUNNEL_TOKEN     stats, profile, season, shop, ranked
 #   economy     economy.lined.win     ECONOMY_TUNNEL_TOKEN    inventory, cases, inbox, market, trades
 #   moderation  moderation.lined.win  MODERATION_TUNNEL_TOKEN verdict, anti-cheat, telemetry, feedback
+#   provider    posture.lined.win     PROVIDER_TUNNEL_TOKEN   Cloudflare One posture endpoint
 #   chat        chat.lined.win        CHAT_TUNNEL_TOKEN       /api/chat, /ws/chat
 #   replays     replays.lined.win     REPLAYS_TUNNEL_TOKEN    /api/replays, /api/match-replays
 #   game        server1.lined.win     GAME_TUNNEL_TOKEN       /api/node/room, /ws/lined
@@ -215,6 +216,36 @@ services:
       <<: *lined-env
       LINED_SERVICES: moderation
       TUNNEL_TOKEN: ${MODERATION_TUNNEL_TOKEN:?set MODERATION_TUNNEL_TOKEN}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # The Cloudflare One service provider: Cloudflare polls it for a posture score
+  # per device. It sits behind a Cloudflare Access application (Service Auth), and
+  # verifies the Access JWT itself. See docs/POSTURE-PROVIDER.md.
+  provider:
+    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      site:
+        condition: service_started
+    environment:
+      <<: *lined-env
+      LINED_SERVICES: provider
+      # From Cloudflare Zero Trust: the team domain and the Access app's audience
+      # tag. Without both, the provider refuses every poll.
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
+      TUNNEL_TOKEN: ${PROVIDER_TUNNEL_TOKEN:?set PROVIDER_TUNNEL_TOKEN}
     healthcheck:
       test:
         - CMD
