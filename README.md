@@ -191,10 +191,11 @@ CDN in front of it; the WebSocket rides the same origin. See
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the Railway + Cloudflare setup
 the live site runs on.
 
-To split the system across containers — site, chat and a match server, each on
-its own subdomain behind its own Cloudflare tunnel, with PostgreSQL as a
-fourth, internal service — run [`docker-compose.yml`](docker-compose.yml) and
-follow [`docs/CONTAINERS.md`](docs/CONTAINERS.md).
+To split the system across containers — site, chat, replays and two match
+servers, each on its own subdomain behind its own Cloudflare tunnel, with
+PostgreSQL as a sixth, internal service — run
+[`docker-compose.yml`](docker-compose.yml) and follow
+[`docs/CONTAINERS.md`](docs/CONTAINERS.md).
 
 ### Native Windows app (`.exe`)
 

@@ -1,4 +1,4 @@
-import { apiFetch } from '../backend';
+import { apiFetch, replayApiFetch } from '../backend';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Settings } from '../app-types';
@@ -110,12 +110,17 @@ export function ReplayViewerOverlay({
     let viewer: ReplayViewer | null = null;
     (async () => {
       try {
+        // A shared replay or a stored match replay may live on the replays
+        // container; the weekly challenge replay is an API route on the site.
+        const shared = !!(shareId || matchReplayId);
         const source = shareId
           ? `/api/replays/${encodeURIComponent(shareId)}`
           : matchReplayId
             ? `/api/match-replays/${encodeURIComponent(matchReplayId)}`
             : `/api/challenge/weekly/replay?player=${encodeURIComponent(playerId ?? '')}`;
-        const res = await apiFetch(source, { credentials: 'same-origin' });
+        const res = shared
+          ? await replayApiFetch(source)
+          : await apiFetch(source, { credentials: 'same-origin' });
         if (!res.ok) throw new Error('unavailable');
         const buf = await res.arrayBuffer();
         // Keep the bytes: sharing and downloading are both "hand these back".

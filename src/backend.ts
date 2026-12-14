@@ -6,7 +6,7 @@
 // tunnel. The site container serves /lined-endpoints.js, which this module reads
 // at startup, so one build runs against any set of subdomains. With nothing set
 // every URL stays same-origin, exactly as before.
-type Endpoints = { api?: string; game?: string; chat?: string };
+type Endpoints = { api?: string; game?: string; chat?: string; replays?: string };
 
 const runtimeEndpoints: Endpoints =
   (globalThis as { __LINED_ENDPOINTS__?: Endpoints }).__LINED_ENDPOINTS__ ?? {};
@@ -19,6 +19,10 @@ export const backendOrigin =
 
 // Where the community chat answers. Empty = this origin.
 export const chatOrigin = origin(runtimeEndpoints.chat) || backendOrigin;
+
+// Where replays are stored and served. They are the biggest files the site
+// moves, so they can have their own origin (and their own tunnel).
+export const replaysOrigin = origin(runtimeEndpoints.replays) || backendOrigin;
 
 function apiRequest(path: string, options: RequestInit | undefined, base: string): Promise<Response> {
   return fetch(`${base}${path}`, {
@@ -37,6 +41,19 @@ export function apiFetch(path: string, options?: RequestInit): Promise<Response>
 export function chatApiFetch(path: string, options?: RequestInit): Promise<Response> {
   if (!path.startsWith('/api/chat/')) throw new Error('Expected a chat API path');
   return apiRequest(path, options, chatOrigin);
+}
+
+// The replay endpoints: /api/replays and /api/match-replays, both the uploads
+// and the downloads. They follow the replays origin, which may be its own
+// container.
+export function replayApiFetch(path: string, options?: RequestInit): Promise<Response> {
+  const isReplay =
+    path === '/api/replays' ||
+    path.startsWith('/api/replays/') ||
+    path === '/api/match-replays' ||
+    path.startsWith('/api/match-replays/');
+  if (!isReplay) throw new Error('Expected a replay API path');
+  return apiRequest(path, options, replaysOrigin);
 }
 
 // The game socket at a given public origin. A room listed by another node

@@ -1,4 +1,4 @@
-import { apiFetch, gameServerUrl, gameServerUrlAt } from './backend';
+import { apiFetch, gameServerUrl, gameServerUrlAt, replayApiFetch } from './backend';
 import { trackStep } from './telemetry';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { memo } from 'react';
@@ -3624,7 +3624,7 @@ async function submitMatchStats(
 // upload failed (the results screen then shows it as unavailable).
 async function uploadMatchReplay(replay: Uint8Array): Promise<string | null> {
   try {
-    const res = await apiFetch('/api/match-replays', {
+    const res = await replayApiFetch('/api/match-replays', {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       credentials: 'same-origin',

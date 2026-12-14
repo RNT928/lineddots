@@ -55,25 +55,27 @@ const CHAT_WS_PATH = '/ws/chat';
 // Which parts of the system this process runs. `all` (the default) is the
 // single-container server: site, API, game socket and chat in one process.
 // docker-compose.yml splits them into containers, one list each:
-//   site → web,api,game   pages + shell + API + the matches it hosts
-//   chat → chat           /api/chat and /ws/chat
-//   game → game           /api/node/room and /ws/lined, placed by the site
+//   site    → web,api,game   pages + shell + API + the matches it hosts
+//   chat    → chat           /api/chat and /ws/chat
+//   replays → replays        /api/replays and /api/match-replays (big files)
+//   game    → game           /api/node/room and /ws/lined, placed by the site
 const SERVICES = new Set(
   (process.env.LINED_SERVICES ?? 'all')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
 );
-type Part = 'web' | 'api' | 'game' | 'chat';
-const PARTS: readonly Part[] = ['web', 'api', 'game', 'chat'];
+type Part = 'web' | 'api' | 'game' | 'chat' | 'replays';
+const PARTS: readonly Part[] = ['web', 'api', 'game', 'chat', 'replays'];
 const runs = (part: Part): boolean => SERVICES.has('all') || SERVICES.has(part);
 const RUN_WEB = runs('web');
 const RUN_API = runs('api');
 const RUN_GAME = runs('game');
 const RUN_CHAT = runs('chat');
-if (!RUN_WEB && !RUN_API && !RUN_GAME && !RUN_CHAT) {
+const RUN_REPLAYS = runs('replays');
+if (!RUN_WEB && !RUN_API && !RUN_GAME && !RUN_CHAT && !RUN_REPLAYS) {
   throw new Error(
-    `LINED_SERVICES=${[...SERVICES].join(',')} starts nothing: use web, api, game, chat or all`,
+    `LINED_SERVICES=${[...SERVICES].join(',')} starts nothing: use web, api, game, chat, replays or all`,
   );
 }
 
@@ -83,6 +85,7 @@ if (!RUN_WEB && !RUN_API && !RUN_GAME && !RUN_CHAT) {
 const trimOrigin = (value: string | undefined): string => (value ?? '').trim().replace(/\/+$/, '');
 const CHAT_ORIGIN = trimOrigin(process.env.LINED_CHAT_ORIGIN);
 const GAME_ORIGIN = trimOrigin(process.env.LINED_GAME_ORIGIN);
+const REPLAYS_ORIGIN = trimOrigin(process.env.LINED_REPLAYS_ORIGIN);
 
 // Process-level safety net: a single uncaught throw (a `ws` internal error, a
 // timer callback, an unexpected exception) must NOT take the whole server — and
@@ -124,7 +127,9 @@ const NETWORK_ORIGINS = (process.env.LINED_NETWORK_ORIGINS ?? '')
 // LINED_GAME_ORIGIN, and the site's own LINED_WEB_ORIGINS): the page opens those
 // sockets, so connect-src has to name them.
 const CONNECT_ORIGINS = [
-  ...new Set([...NETWORK_ORIGINS, ...pageOrigins, CHAT_ORIGIN, GAME_ORIGIN].filter(Boolean)),
+  ...new Set(
+    [...NETWORK_ORIGINS, ...pageOrigins, CHAT_ORIGIN, GAME_ORIGIN, REPLAYS_ORIGIN].filter(Boolean),
+  ),
 ];
 const networkSources = CONNECT_ORIGINS.flatMap((o) => {
   const secure = o.startsWith('https:');
@@ -167,7 +172,7 @@ app.use(cookieParser());
 // Pages of the split deployment reach this container from their own origin
 // (LINED_WEB_ORIGINS): CORS headers and the JSON preflight go first.
 app.use(allowCors);
-if (RUN_API || RUN_GAME || RUN_CHAT) app.use('/api', protectApi);
+if (RUN_API || RUN_GAME || RUN_CHAT || RUN_REPLAYS) app.use('/api', protectApi);
 app.use(express.json({ limit: '16kb', inflate: false }));
 if (RUN_WEB) {
   // Under-attack challenge endpoints + the browser-side solver (server/attack-mode.ts).
@@ -217,8 +222,6 @@ if (RUN_API) {
   app.use('/api', leaderboardRouter);
   app.use('/api', rankedRouter);
   app.use('/api', challengeRouter);
-  app.use('/api', replaysRouter);
-  app.use('/api', matchReplaysRouter);
   app.use('/api', feedbackRouter);
   app.use('/api', telemetryRouter);
   app.use('/api', guardReportRouter);
@@ -228,6 +231,12 @@ if (RUN_API) {
 }
 // Community chat: its own container in the split deployment, local with `all`.
 if (RUN_CHAT) app.use('/api', chatRouter);
+// Replays are the big uploads and downloads, so they get their own container
+// (and their own tunnel): the game socket never queues behind a 12 MB file.
+if (RUN_REPLAYS) {
+  app.use('/api', replaysRouter);
+  app.use('/api', matchReplaysRouter);
+}
 
 // Main server → game server: create a placed match (docs/MULTI-SERVER.md). Only
 // a caller holding LINED_NODE_SECRET may use it. The answer names the room the
@@ -286,6 +295,7 @@ if (RUN_WEB) {
       `self.__LINED_ENDPOINTS__=${JSON.stringify({
         ...(CHAT_ORIGIN ? { chat: CHAT_ORIGIN } : {}),
         ...(GAME_ORIGIN ? { game: GAME_ORIGIN } : {}),
+        ...(REPLAYS_ORIGIN ? { replays: REPLAYS_ORIGIN } : {}),
       })};`,
     );
   });

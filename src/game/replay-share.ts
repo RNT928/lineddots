@@ -2,7 +2,7 @@
 // that link, or save the file. The bytes are what the viewer already fetched, so
 // sharing never re-records anything.
 
-import { apiFetch } from '../backend';
+import { replayApiFetch } from '../backend';
 
 export function replayShareUrl(id: string): string {
   return `${window.location.origin}/r/${encodeURIComponent(id)}`;
@@ -11,7 +11,7 @@ export function replayShareUrl(id: string): string {
 // Upload for sharing. Throws 'login' when the server needs an account (the link
 // itself is public — only publishing one is account-gated).
 export async function uploadReplayForShare(bytes: Uint8Array): Promise<string> {
-  const res = await apiFetch('/api/replays', {
+  const res = await replayApiFetch('/api/replays', {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream' },
     body: bytes.slice().buffer as ArrayBuffer,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { apiFetch } from '../backend';
+import { apiFetch, replayApiFetch } from '../backend';
 import { GITHUB_URL } from '../links';
 import type { ReplayViewer } from '../game/replay-viewer';
 import './download.css';
@@ -67,7 +67,7 @@ function ReplayBanner({ shareId }: { shareId: string }) {
     (async () => {
       try {
         const [res, codec, { ReplayViewer: Viewer }] = await Promise.all([
-          apiFetch(`/api/replays/${encodeURIComponent(shareId)}`),
+          replayApiFetch(`/api/replays/${encodeURIComponent(shareId)}`),
           import('../game/replay-codec'),
           import('../game/replay-viewer'),
         ]);

@@ -8,23 +8,28 @@
 #   container   subdomain             tunnel token            runs
 #   site        lined.win             SITE_TUNNEL_TOKEN       pages, API, its own matches
 #   chat        chat.lined.win        CHAT_TUNNEL_TOKEN       /api/chat, /ws/chat
+#   replays     replays.lined.win     REPLAYS_TUNNEL_TOKEN    /api/replays, /api/match-replays
 #   game        server1.lined.win     GAME_TUNNEL_TOKEN       /api/node/room, /ws/lined
-#   db          (none)                —                       PostgreSQL, reachable on the
-#                                                             compose network only
+#   game2       server2.lined.win     GAME2_TUNNEL_TOKEN      the same, a second match server
+#   db          (none)                —                       PostgreSQL, compose network only
 #
 # The database gets no tunnel on purpose: a public Postgres port is a break-in
-# waiting to happen. Only the three app containers talk to it.
+# waiting to happen. Only the app containers talk to it.
 #
-# One image, three roles: LINED_SERVICES decides which parts a container starts
+# One image, many roles: LINED_SERVICES decides which parts a container starts
 # (server/index.ts). `all`, the default, is the single-container server.
 #
 # Use:
 #   cp .env.stack.example .env
-#   # fill in the four tunnel tokens and your secret
+#   # fill in the tunnel tokens and your secrets
 #   docker compose up -d --build
 #
 # One tunnel per container, and never two containers on one tunnel: Cloudflare
 # picks a connector, not a machine, so a request can land where the work is not.
+#
+# Six containers too many? Delete a service and the tunnel token that goes with
+# it; the rest still run. Drop `replays` and its files go back to the site
+# container (LINED_REPLAYS_ORIGIN empty = same origin).
 
 name: lined
 
@@ -74,9 +79,10 @@ services:
       <<: *lined-env
       LINED_SERVICES: web,api,game
       LINED_ROLE: main
-      # The sockets and pages the browser must reach on other subdomains.
+      # The origins the browser must reach on the other subdomains.
       LINED_CHAT_ORIGIN: ${LINED_CHAT_ORIGIN:?set LINED_CHAT_ORIGIN, e.g. https://chat.lined.win}
       LINED_GAME_ORIGIN: ${LINED_GAME_ORIGIN:?set LINED_GAME_ORIGIN, e.g. https://server1.lined.win}
+      LINED_REPLAYS_ORIGIN: ${LINED_REPLAYS_ORIGIN:?set LINED_REPLAYS_ORIGIN, e.g. https://replays.lined.win}
       TUNNEL_TOKEN: ${SITE_TUNNEL_TOKEN:?set SITE_TUNNEL_TOKEN}
     volumes:
       - lined-site-data:/app/data
@@ -94,8 +100,8 @@ services:
   chat:
     image: lined-app
     restart: unless-stopped
-    # `site` carries the build for all three app containers: wait for it, so the
-    # image exists before this container starts.
+    # `site` carries the build for every app container: wait for it, so the image
+    # exists before this container starts.
     depends_on:
       db:
         condition: service_healthy
@@ -107,6 +113,35 @@ services:
       TUNNEL_TOKEN: ${CHAT_TUNNEL_TOKEN:?set CHAT_TUNNEL_TOKEN}
     volumes:
       - lined-chat-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # Replays are the biggest files the site moves: a shared replay is up to 12 MB,
+  # and a match replay is megabytes of every player's frames. On their own
+  # container they never queue behind the API, and their tunnel can have its own
+  # Cloudflare cache rule.
+  replays:
+    image: lined-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      site:
+        condition: service_started
+    environment:
+      <<: *lined-env
+      LINED_SERVICES: replays
+      TUNNEL_TOKEN: ${REPLAYS_TUNNEL_TOKEN:?set REPLAYS_TUNNEL_TOKEN}
+    volumes:
+      - lined-replays-data:/app/data
     healthcheck:
       test:
         - CMD
@@ -147,8 +182,40 @@ services:
       start_period: 60s
       retries: 3
 
+  # A second match server. Delete it if you run one region; it needs its own
+  # tunnel, its own subdomain and its entry in LINED_NETWORK_ORIGINS.
+  game2:
+    image: lined-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      site:
+        condition: service_started
+    environment:
+      <<: *lined-env
+      LINED_SERVICES: game
+      LINED_ROLE: game
+      LINED_PUBLIC_URL: ${LINED_GAME2_ORIGIN:?set LINED_GAME2_ORIGIN}
+      LINED_NODE_CAPACITY: ${LINED_NODE_CAPACITY:-120}
+      TUNNEL_TOKEN: ${GAME2_TUNNEL_TOKEN:?set GAME2_TUNNEL_TOKEN}
+    volumes:
+      - lined-game2-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
 volumes:
   lined-db:
   lined-site-data:
   lined-chat-data:
+  lined-replays-data:
   lined-game-data:
+  lined-game2-data:
