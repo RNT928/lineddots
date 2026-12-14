@@ -16,8 +16,9 @@ tooling/lined/engine/*.pyc
 native/build/
 native/out/
 
-# runtime data (SQLite stats DB lives here)
-data/
+# runtime data (SQLite stats DB lives here). Anchored to the repo root: a bare
+# `data/` also hid tooling/lined/engine/deps/icu-small/source/data/ (ICU data).
+/data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
@@ -49,6 +50,3 @@ design/shots/**/*.png
 design/sounds/
 # Third-party reference previews (Ratz workshop) — local critique only, never committed.
 design/refs/ratz/*.jpg
-
-# tooling/lined is upstream source: its docs theme data is not runtime data (see "data/" above).
-!tooling/lined/docs/.vitepress/theme/data/

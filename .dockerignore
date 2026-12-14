@@ -1,7 +1,9 @@
 node_modules
 dist
 dist-wavedash
-data
+# Root only: a bare `data` also drops the runtime's ICU data
+# (tooling/lined/engine/deps/icu-small/source/data), which the engine needs.
+/data
 .git
 .github
 *.log
