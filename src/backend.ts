@@ -1,14 +1,42 @@
 // Portal builds host the client separately from the authoritative game server.
 // The regular website keeps using relative, same-origin URLs.
+//
+// The split deployment (docker-compose.yml) goes further: the site, the chat and
+// the matches can each answer on their own subdomain behind their own Cloudflare
+// tunnel. The site container serves /lined-endpoints.js, which this module reads
+// at startup, so one build runs against any set of subdomains. With nothing set
+// every URL stays same-origin, exactly as before.
+type Endpoints = { api?: string; game?: string; chat?: string };
+
+const runtimeEndpoints: Endpoints =
+  (globalThis as { __LINED_ENDPOINTS__?: Endpoints }).__LINED_ENDPOINTS__ ?? {};
+
+const origin = (value: string | undefined): string => (value ?? '').trim().replace(/\/+$/, '');
+
 const configuredBackend = import.meta.env.VITE_BACKEND_URL as string | undefined;
-export const backendOrigin = configuredBackend ? new URL(configuredBackend).origin : '';
+export const backendOrigin =
+  origin(runtimeEndpoints.api) || (configuredBackend ? new URL(configuredBackend).origin : '');
+
+// Where the community chat answers. Empty = this origin.
+export const chatOrigin = origin(runtimeEndpoints.chat) || backendOrigin;
+
+function apiRequest(path: string, options: RequestInit | undefined, base: string): Promise<Response> {
+  return fetch(`${base}${path}`, {
+    ...options,
+    credentials: base ? 'include' : options?.credentials ?? 'same-origin',
+  });
+}
 
 export function apiFetch(path: string, options?: RequestInit): Promise<Response> {
   if (!path.startsWith('/api/')) throw new Error('Expected an API path');
-  return fetch(`${backendOrigin}${path}`, {
-    ...options,
-    credentials: backendOrigin ? 'include' : options?.credentials ?? 'same-origin',
-  });
+  return apiRequest(path, options, backendOrigin);
+}
+
+// The chat's HTTP endpoints (history, posting, servers): /api/chat/*. They live
+// with the chat container, which may be a different origin from the API.
+export function chatApiFetch(path: string, options?: RequestInit): Promise<Response> {
+  if (!path.startsWith('/api/chat/')) throw new Error('Expected a chat API path');
+  return apiRequest(path, options, chatOrigin);
 }
 
 // The game socket at a given public origin. A room listed by another node
@@ -24,9 +52,9 @@ export function gameServerUrl(): string {
 }
 
 // The community chat's live socket (server/chat.ts): messages, typing and who is
-// online. Same backend origin rule as the game socket.
+// online. It follows the chat origin, which may be its own container.
 export function chatServerUrl(): string {
-  const url = new URL('/ws/chat', backendOrigin || window.location.origin);
+  const url = new URL('/ws/chat', chatOrigin || window.location.origin);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return url.href;
 }

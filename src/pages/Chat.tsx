@@ -7,7 +7,7 @@
 // message id.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { apiFetch, chatServerUrl } from '../backend';
+import { chatApiFetch, chatServerUrl } from '../backend';
 import { LoginModal, useAuth } from '../auth';
 import './chat.css';
 
@@ -232,7 +232,7 @@ export default function Chat() {
   useEffect(() => {
     if (!auth.ready || !auth.account) return;
     let live = true;
-    apiFetch('/api/chat/bootstrap')
+    chatApiFetch('/api/chat/bootstrap')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((data: { servers: Server[]; me: Me | null }) => {
         if (!live) return;
@@ -350,7 +350,7 @@ export default function Chat() {
 
     let live = true;
     atBottomRef.current = true;
-    apiFetch(`/api/chat/channels/${id}/messages`)
+    chatApiFetch(`/api/chat/channels/${id}/messages`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((data: { messages: Message[] }) => {
         if (!live) return;
@@ -388,7 +388,7 @@ export default function Chat() {
     const before = messages[0].id;
     const prevHeight = el?.scrollHeight ?? 0;
     try {
-      const r = await apiFetch(`/api/chat/channels/${channel.id}/messages?before=${before}`);
+      const r = await chatApiFetch(`/api/chat/channels/${channel.id}/messages?before=${before}`);
       if (!r.ok) throw new Error(String(r.status));
       const data = (await r.json()) as { messages: Message[] };
       setHistory((prev) =>
@@ -429,7 +429,7 @@ export default function Chat() {
     setSendError('');
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
     try {
-      const r = await apiFetch(`/api/chat/channels/${channel.id}/messages`, {
+      const r = await chatApiFetch(`/api/chat/channels/${channel.id}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ body }),
@@ -468,7 +468,7 @@ export default function Chat() {
     try {
       const path =
         dialog === 'server' ? '/api/chat/servers' : `/api/chat/servers/${server?.id ?? ''}/channels`;
-      const r = await apiFetch(path, {
+      const r = await chatApiFetch(path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name }),

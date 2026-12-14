@@ -88,9 +88,45 @@ export const networkOrigins: ReadonlySet<string> = new Set(
     .filter((s) => /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(s)),
 );
 
+// The split deployment (docker-compose.yml) serves the pages on one hostname and
+// the API and the sockets on others, so a browser request is cross-origin. The
+// origins named here may call this container with the session cookie. They are
+// same-site (one registrable domain), so SameSite=Lax still stops other sites
+// from forging a request; keep the list to the project's own hostnames.
+export const pageOrigins: ReadonlySet<string> = new Set(
+  (process.env.LINED_WEB_ORIGINS ?? '')
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter((s) => /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(s)),
+);
+
+// A cross-origin request that carries credentials needs an exact
+// Access-Control-Allow-Origin (never `*`), Allow-Credentials, and a preflight
+// answer for the JSON POSTs. Unlisted origins get no CORS headers at all, so the
+// browser blocks the response.
+export const allowCors: RequestHandler = (req, res, next) => {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  if (!origin || !(pageOrigins.has(origin) || networkOrigins.has(origin))) {
+    next();
+    return;
+  }
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.append('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, authorization, x-lined-node-secret');
+  res.setHeader('Access-Control-Max-Age', '600');
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+};
+
 // A state-changing request is same-origin: the Origin must be the origin this
 // request arrived on. Behind the tunnel the scheme comes from the edge's
-// X-Forwarded-Proto, so the check holds while the app sees plain HTTP.
+// X-Forwarded-Proto, so the check holds while the app sees plain HTTP. A split
+// container's page origin (LINED_WEB_ORIGINS) counts as the project's own.
 export function allowedOrigin(origin: string | undefined, req: OriginRequest, websocket = false): boolean {
   if (!origin) return !websocket || !production;
   try {
@@ -100,8 +136,9 @@ export function allowedOrigin(origin: string | undefined, req: OriginRequest, we
     const expected = requestOrigin(req);
     if (!expected) return false;
     if (url.origin === expected) return true;
-    // A sibling region node's page joining a room hosted here.
-    if (websocket && networkOrigins.has(url.origin)) return true;
+    // A sibling region node's page joining a room hosted here, or the site
+    // container's page reaching this container's socket (split deployment).
+    if (websocket && (networkOrigins.has(url.origin) || pageOrigins.has(url.origin))) return true;
     // An ingress that sets no scheme header leaves the app on http while the
     // browser is on https: accept that one upgrade, never the downgrade.
     return url.protocol === 'https:' && url.host === new URL(expected).host;
@@ -137,7 +174,8 @@ export const protectApi: RequestHandler = (req, res, next) => {
     return;
   }
   if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
-      (req.get('sec-fetch-site') === 'cross-site' || !allowedOrigin(req.get('origin'), req))) {
+      (req.get('sec-fetch-site') === 'cross-site' ||
+        !(allowedOrigin(req.get('origin'), req) || pageOrigins.has(req.get('origin') ?? '')))) {
     res.status(403).json({ error: 'origin_forbidden' });
     return;
   }

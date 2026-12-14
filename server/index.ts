@@ -43,7 +43,7 @@ import { adminApiTokenEnabled, adminRouter, setLiveCountsSource } from './admin'
 import { syncAdminsFromEnv } from './db';
 import { attachLinedWs, createRoomForNode } from './lined-game';
 import { nodeSecretMatches, startNodeHeartbeat } from './nodes';
-import { allowedOrigin, clientIp, protectApi } from './security';
+import { allowCors, allowedOrigin, clientIp, pageOrigins, protectApi } from './security';
 import { attackGate, attackRouter, startAttackAutoDetector } from './attack-mode';
 import { attachChatWs, chatRouter } from './chat';
 import { startVerdictSweeper, verdictRouter } from './verdict';
@@ -51,6 +51,38 @@ import { CDN, setCdnCache } from './cdn';
 
 const LINED_WS_PATH = '/ws/lined';
 const CHAT_WS_PATH = '/ws/chat';
+
+// Which parts of the system this process runs. `all` (the default) is the
+// single-container server: site, API, game socket and chat in one process.
+// docker-compose.yml splits them into containers, one list each:
+//   site → web,api,game   pages + shell + API + the matches it hosts
+//   chat → chat           /api/chat and /ws/chat
+//   game → game           /api/node/room and /ws/lined, placed by the site
+const SERVICES = new Set(
+  (process.env.LINED_SERVICES ?? 'all')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
+);
+type Part = 'web' | 'api' | 'game' | 'chat';
+const PARTS: readonly Part[] = ['web', 'api', 'game', 'chat'];
+const runs = (part: Part): boolean => SERVICES.has('all') || SERVICES.has(part);
+const RUN_WEB = runs('web');
+const RUN_API = runs('api');
+const RUN_GAME = runs('game');
+const RUN_CHAT = runs('chat');
+if (!RUN_WEB && !RUN_API && !RUN_GAME && !RUN_CHAT) {
+  throw new Error(
+    `LINED_SERVICES=${[...SERVICES].join(',')} starts nothing: use web, api, game, chat or all`,
+  );
+}
+
+// The public origins of the other containers. The site serves the shell and
+// tells the browser where the chat and match sockets are (server + client read
+// the endpoint file below), so one image works for any set of subdomains.
+const trimOrigin = (value: string | undefined): string => (value ?? '').trim().replace(/\/+$/, '');
+const CHAT_ORIGIN = trimOrigin(process.env.LINED_CHAT_ORIGIN);
+const GAME_ORIGIN = trimOrigin(process.env.LINED_GAME_ORIGIN);
 
 // Process-level safety net: a single uncaught throw (a `ws` internal error, a
 // timer callback, an unexpected exception) must NOT take the whole server — and
@@ -88,7 +120,13 @@ const NETWORK_ORIGINS = (process.env.LINED_NETWORK_ORIGINS ?? '')
   .split(',')
   .map((s) => s.trim().replace(/\/+$/, ''))
   .filter((s) => /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(s));
-const networkSources = NETWORK_ORIGINS.flatMap((o) => {
+// The split containers answer on their own origins (LINED_CHAT_ORIGIN,
+// LINED_GAME_ORIGIN, and the site's own LINED_WEB_ORIGINS): the page opens those
+// sockets, so connect-src has to name them.
+const CONNECT_ORIGINS = [
+  ...new Set([...NETWORK_ORIGINS, ...pageOrigins, CHAT_ORIGIN, GAME_ORIGIN].filter(Boolean)),
+];
+const networkSources = CONNECT_ORIGINS.flatMap((o) => {
   const secure = o.startsWith('https:');
   return [o, secure ? `wss://${o.slice('https://'.length)}` : `ws://${o.slice('http://'.length)}`];
 }).join(' ');
@@ -126,13 +164,18 @@ app.use((_req, res, next) => {
 });
 
 app.use(cookieParser());
-app.use('/api', protectApi);
+// Pages of the split deployment reach this container from their own origin
+// (LINED_WEB_ORIGINS): CORS headers and the JSON preflight go first.
+app.use(allowCors);
+if (RUN_API || RUN_GAME || RUN_CHAT) app.use('/api', protectApi);
 app.use(express.json({ limit: '16kb', inflate: false }));
-// Under-attack challenge endpoints + the browser-side solver (server/attack-mode.ts).
-app.use(attackRouter);
-// The switch can also work itself from page-request rate. Manual toggles always
-// win, and ATTACK_AUTO=0 disables the detector without disabling the mode.
-startAttackAutoDetector();
+if (RUN_WEB) {
+  // Under-attack challenge endpoints + the browser-side solver (server/attack-mode.ts).
+  app.use(attackRouter);
+  // The switch can also work itself from page-request rate. Manual toggles always
+  // win, and ATTACK_AUTO=0 disables the detector without disabling the mode.
+  startAttackAutoDetector();
+}
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, build: hasBuild });
@@ -152,38 +195,44 @@ let liveCounts: () => {
   loopLagMs: 0,
   loopLagMaxMs: 0,
 });
-app.get('/api/live', (_req, res) => {
+if (RUN_API) app.get('/api/live', (_req, res) => {
   // Public aggregate counts, polled by every open lobby — the one API read worth
   // a short shared cache at the edge.
   setCdnCache(res, CDN.live);
   res.json(liveCounts());
 });
-// Latest desktop installer for the landing page's download buttons.
-app.use('/api', releaseRouter);
-app.use('/api', authRouter);
-app.use('/api', authFactorsRouter);
-app.use('/api', mailRouter);
-app.use('/api', subscriptionRouter);
-app.use('/api', robotRouter);
-app.use('/api', friendsRouter);
-app.use('/api', statsRouter);
-app.use('/api', leaderboardRouter);
-app.use('/api', rankedRouter);
-app.use('/api', challengeRouter);
-app.use('/api', replaysRouter);
-app.use('/api', matchReplaysRouter);
-app.use('/api', feedbackRouter);
-app.use('/api', telemetryRouter);
-app.use('/api', guardReportRouter);
-app.use('/api', economyRouter);
-app.use('/api', chatRouter);
-app.use('/api', verdictRouter);
-app.use('/api/admin', adminRouter);
+
+// Every JSON page of the site runs here. A split container that runs only the
+// chat or only matches skips the rest.
+if (RUN_API) {
+  // Latest desktop installer for the landing page's download buttons.
+  app.use('/api', releaseRouter);
+  app.use('/api', authRouter);
+  app.use('/api', authFactorsRouter);
+  app.use('/api', mailRouter);
+  app.use('/api', subscriptionRouter);
+  app.use('/api', robotRouter);
+  app.use('/api', friendsRouter);
+  app.use('/api', statsRouter);
+  app.use('/api', leaderboardRouter);
+  app.use('/api', rankedRouter);
+  app.use('/api', challengeRouter);
+  app.use('/api', replaysRouter);
+  app.use('/api', matchReplaysRouter);
+  app.use('/api', feedbackRouter);
+  app.use('/api', telemetryRouter);
+  app.use('/api', guardReportRouter);
+  app.use('/api', economyRouter);
+  app.use('/api', verdictRouter);
+  app.use('/api/admin', adminRouter);
+}
+// Community chat: its own container in the split deployment, local with `all`.
+if (RUN_CHAT) app.use('/api', chatRouter);
 
 // Main server → game server: create a placed match (docs/MULTI-SERVER.md). Only
 // a caller holding LINED_NODE_SECRET may use it. The answer names the room the
 // browser must join; the match socket itself opens on this game server.
-app.post('/api/node/room', (req, res) => {
+if (RUN_GAME) app.post('/api/node/room', (req, res) => {
   if (!nodeSecretMatches(req.headers['x-lined-node-secret'])) {
     res.status(403).json({ error: 'forbidden' });
     return;
@@ -205,24 +254,44 @@ app.post('/api/node/room', (req, res) => {
 
 // Promote configured ADMIN_USERNAMES only after their accounts exist.
 // Register your account first, then configure its name on Railway and redeploy.
-{
+// One container does it: the site, which owns the accounts.
+if (RUN_WEB) {
   const admins = adminUsernamesFromEnv();
   const n = syncAdminsFromEnv(admins);
   if (admins.length) console.log(`[admin] ADMIN_USERNAMES=[${admins.join(', ')}] — ${n} synced`);
 }
 
-// Under-attack mode gates every page route registered after this point — the
-// content/support/profile pages and the SPA shell — before they render.
-app.use(attackGate);
+// The site container owns every page route.
+if (RUN_WEB) {
+  // Under-attack mode gates every page route registered after this point — the
+  // content/support/profile pages and the SPA shell — before they render.
+  app.use(attackGate);
 
-// Server-rendered content pages for search (server/seo-pages.ts) and public
-// player profiles (server/profile-pages.ts).
-mountSeoPages(app);
-mountProfilePages(app);
-// Support tickets: the form POST + the public ticket page (/support/ticket*).
-mountTicketPages(app);
+  // Server-rendered content pages for search (server/seo-pages.ts) and public
+  // player profiles (server/profile-pages.ts).
+  mountSeoPages(app);
+  mountProfilePages(app);
+  // Support tickets: the form POST + the public ticket page (/support/ticket*).
+  mountTicketPages(app);
+}
 
-if (hasBuild) {
+// Where the other containers of the split deployment answer, as a file: the CSP
+// forbids an inline script, so the shell loads this one same-origin asset.
+const ENDPOINTS_PATH = '/lined-endpoints.js';
+if (RUN_WEB) {
+  app.get(ENDPOINTS_PATH, (_req, res) => {
+    res.type('text/javascript');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(
+      `self.__LINED_ENDPOINTS__=${JSON.stringify({
+        ...(CHAT_ORIGIN ? { chat: CHAT_ORIGIN } : {}),
+        ...(GAME_ORIGIN ? { game: GAME_ORIGIN } : {}),
+      })};`,
+    );
+  });
+}
+
+if (hasBuild && RUN_WEB) {
   // Long-cache fingerprinted assets; never cache the HTML shell.
   app.use(
     express.static(distDir, {
@@ -257,7 +326,9 @@ if (hasBuild) {
   // indexable routes, rewrite the canonical + og:url to the route itself.
   // Variants are built once per process (the shell only changes on deploy).
   const CANONICAL_ROUTES = ['/play', '/download'];
-  const shellHtml = fs.readFileSync(indexHtml, 'utf8');
+  const shellHtml = fs
+    .readFileSync(indexHtml, 'utf8')
+    .replace('</head>', `    <script src="${ENDPOINTS_PATH}"></script>\n  </head>`);
   const shellByRoute = new Map<string, string>();
   for (const route of CANONICAL_ROUTES) {
     shellByRoute.set(
@@ -300,7 +371,7 @@ if (hasBuild) {
     if (NOINDEX_ROUTES.has(route) || isShare) res.setHeader('X-Robots-Tag', 'noindex');
     res.type('html').send(shellByRoute.get(route) ?? shellHtml);
   });
-} else if (!dev) {
+} else if (!dev && RUN_WEB) {
   console.warn(
     '[server] No dist/ build found. Run `lined run build` before `lined run start`.',
   );
@@ -334,34 +405,42 @@ server.on('error', (err) => console.error('[server] error', err));
 // (legit game messages are a few hundred bytes) so a modified client can't OOM
 // the process with one giant frame; perMessageDeflate off avoids decompression
 // amplification.
-const linedWss = new WebSocketServer({
-  noServer: true,
-  maxPayload: 16 * 1024,
-  perMessageDeflate: false,
-});
-const linedApi = attachLinedWs(linedWss);
-liveCounts = linedApi.liveCounts;
-// Friends read live lobby presence out of the game server's socket table.
-setFriendPresenceSource(linedApi.accountPresence);
-// Let the token-gated metrics API report live concurrency too (one-call /report).
-setLiveCountsSource(liveCounts);
-// A game server (docs/MULTI-SERVER.md) reports its load so the main server can
-// place matches here. No-op on any other role.
-startNodeHeartbeat(() => {
-  const counts = linedApi.liveCounts();
-  return { players: counts.inMatch, rooms: counts.rooms };
-});
-linedWss.on('error', (err) => console.error('[ws] server error', err));
+// A null socket server means the part runs on another container
+// (LINED_SERVICES): an upgrade for it is refused here, not proxied.
+let linedWss: WebSocketServer | null = null;
+if (RUN_GAME) {
+  linedWss = new WebSocketServer({
+    noServer: true,
+    maxPayload: 16 * 1024,
+    perMessageDeflate: false,
+  });
+  const linedApi = attachLinedWs(linedWss);
+  liveCounts = linedApi.liveCounts;
+  // Friends read live lobby presence out of the game server's socket table.
+  setFriendPresenceSource(linedApi.accountPresence);
+  // Let the token-gated metrics API report live concurrency too (one-call /report).
+  setLiveCountsSource(liveCounts);
+  // A game server (docs/MULTI-SERVER.md) reports its load so the main server can
+  // place matches here. No-op on any other role.
+  startNodeHeartbeat(() => {
+    const counts = linedApi.liveCounts();
+    return { players: counts.inMatch, rooms: counts.rooms };
+  });
+  linedWss.on('error', (err) => console.error('[ws] server error', err));
+}
 
 // Community chat's live socket (server/chat.ts). Its own server + caps: a chat
 // tab is not a game client and must not eat the game's connection budget.
-const chatWss = new WebSocketServer({
-  noServer: true,
-  maxPayload: 2 * 1024,
-  perMessageDeflate: false,
-});
-attachChatWs(chatWss);
-chatWss.on('error', (err) => console.error('[chat ws] server error', err));
+let chatWss: WebSocketServer | null = null;
+if (RUN_CHAT) {
+  chatWss = new WebSocketServer({
+    noServer: true,
+    maxPayload: 2 * 1024,
+    perMessageDeflate: false,
+  });
+  attachChatWs(chatWss);
+  chatWss.on('error', (err) => console.error('[chat ws] server error', err));
+}
 
 // Connection caps so a flood can't exhaust slots/memory on a public alpha.
 // Env-overridable so load/stress tests can raise them from a single host (and so
@@ -377,7 +456,11 @@ const chatWsPerIp = new Map<string, number>();
 server.on('upgrade', (req, socket, head) => {
   const { url } = req;
   const pathname = url ? url.split('?')[0] : '';
-  if (pathname !== LINED_WS_PATH && pathname !== CHAT_WS_PATH) {
+  // The socket of a part that runs on another container (LINED_SERVICES), or an
+  // unknown path: refuse it here.
+  const target =
+    pathname === CHAT_WS_PATH ? chatWss : pathname === LINED_WS_PATH ? linedWss : null;
+  if (!target) {
     socket.destroy();
     return;
   }
@@ -391,7 +474,7 @@ server.on('upgrade', (req, socket, head) => {
       socket.destroy();
       return;
     }
-    chatWss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
+    target.handleUpgrade(req, socket, head, (ws: WebSocket) => {
       chatWsTotal++;
       chatWsPerIp.set(ip, (chatWsPerIp.get(ip) ?? 0) + 1);
       (ws as WebSocket & { isAlive?: boolean }).isAlive = true;
@@ -405,7 +488,7 @@ server.on('upgrade', (req, socket, head) => {
         if (n <= 0) chatWsPerIp.delete(ip);
         else chatWsPerIp.set(ip, n);
       });
-      chatWss.emit('connection', ws, req);
+      target.emit('connection', ws, req);
     });
     return;
   }
@@ -421,7 +504,7 @@ server.on('upgrade', (req, socket, head) => {
   // upgrade event types the stream as a bare Duplex; the runtime object is a
   // net/TLS Socket that has setNoDelay — guard so it's a no-op if it ever isn't.)
   (socket as { setNoDelay?: (on: boolean) => void }).setNoDelay?.(true);
-  linedWss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
+  target.handleUpgrade(req, socket, head, (ws: WebSocket) => {
     wsTotal++;
     wsPerIp.set(ip, (wsPerIp.get(ip) ?? 0) + 1);
     (ws as WebSocket & { isAlive?: boolean }).isAlive = true;
@@ -435,7 +518,7 @@ server.on('upgrade', (req, socket, head) => {
       if (n <= 0) wsPerIp.delete(ip);
       else wsPerIp.set(ip, n);
     });
-    linedWss.emit('connection', ws, req);
+    target.emit('connection', ws, req);
   });
 });
 
@@ -443,6 +526,7 @@ server.on('upgrade', (req, socket, head) => {
 // network) so dead peers don't hold game slots until the app-level stale sweep.
 const wsHeartbeat = setInterval(() => {
   for (const wss of [linedWss, chatWss]) {
+    if (!wss) continue;
     for (const ws of wss.clients) {
       const w = ws as WebSocket & { isAlive?: boolean };
       if (w.isAlive === false) {
@@ -459,11 +543,14 @@ const wsHeartbeat = setInterval(() => {
   }
 }, 15_000);
 wsHeartbeat.unref();
-startTradeSweep(); // expire stale trade offers (48 h)
-startVerdictSweeper(); // close due anti-cheat review cases and grade the votes
+if (RUN_API) {
+  startTradeSweep(); // expire stale trade offers (48 h)
+  startVerdictSweeper(); // close due anti-cheat review cases and grade the votes
+}
 
 server.listen(port, host, () => {
-  console.log(`> Lined server ready on http://${host}:${port}`);
+  const parts = PARTS.filter((part) => runs(part));
+  console.log(`> Lined server ready on http://${host}:${port} (${parts.join(' + ')})`);
   console.log(`>   game socket:  ws://${host}:${port}${LINED_WS_PATH}`);
   console.log(`>   stats api:    http://${host}:${port}/api/stats`);
   console.log(

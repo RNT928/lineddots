@@ -1,0 +1,154 @@
+# Lined — the split deployment.
+#
+# Each part of the system runs in its own container and answers on its own
+# subdomain through its own Cloudflare tunnel. Nothing publishes a port: every
+# container dials out to Cloudflare, so the host needs no open inbound port and
+# no public IP.
+#
+#   container   subdomain             tunnel token            runs
+#   site        lined.win             SITE_TUNNEL_TOKEN       pages, API, its own matches
+#   chat        chat.lined.win        CHAT_TUNNEL_TOKEN       /api/chat, /ws/chat
+#   game        server1.lined.win     GAME_TUNNEL_TOKEN       /api/node/room, /ws/lined
+#   db          (none)                —                       PostgreSQL, reachable on the
+#                                                             compose network only
+#
+# The database gets no tunnel on purpose: a public Postgres port is a break-in
+# waiting to happen. Only the three app containers talk to it.
+#
+# One image, three roles: LINED_SERVICES decides which parts a container starts
+# (server/index.ts). `all`, the default, is the single-container server.
+#
+# Use:
+#   cp .env.stack.example .env
+#   # fill in the four tunnel tokens and your secret
+#   docker compose up -d --build
+#
+# One tunnel per container, and never two containers on one tunnel: Cloudflare
+# picks a connector, not a machine, so a request can land where the work is not.
+
+name: lined
+
+x-tailed: &lined-env
+  # Every app container shares the store, the cookie domain and the secret.
+  DATABASE_URL: postgres://lined:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/lined
+  COOKIE_DOMAIN: ${LINED_DOMAIN:?set LINED_DOMAIN, e.g. lined.win}
+  LINED_NODE_SECRET: ${LINED_NODE_SECRET:?set LINED_NODE_SECRET (16+ chars)}
+  # The site's page origin, so a split container accepts its CORS and socket.
+  LINED_WEB_ORIGINS: ${LINED_WEB_ORIGINS:?set LINED_WEB_ORIGINS, e.g. https://lined.win}
+  # Every public origin of the stack; the page may open a socket on any of them.
+  LINED_NETWORK_ORIGINS: ${LINED_NETWORK_ORIGINS:?set LINED_NETWORK_ORIGINS}
+  # The container's public port for its tunnel. Fixed: a platform-injected PORT
+  # must not move the tunnel's origin.
+  TUNNEL_PORT: 8787
+  # The supervisor replays the app itself; a release swap is per container here,
+  # so keep it a plain proxy and update by rebuilding the stack.
+  SELF_UPDATE: 0
+  NODE_ENV: production
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lined
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: lined
+    volumes:
+      - lined-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U lined -d lined']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  site:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: lined-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *lined-env
+      LINED_SERVICES: web,api,game
+      LINED_ROLE: main
+      # The sockets and pages the browser must reach on other subdomains.
+      LINED_CHAT_ORIGIN: ${LINED_CHAT_ORIGIN:?set LINED_CHAT_ORIGIN, e.g. https://chat.lined.win}
+      LINED_GAME_ORIGIN: ${LINED_GAME_ORIGIN:?set LINED_GAME_ORIGIN, e.g. https://server1.lined.win}
+      TUNNEL_TOKEN: ${SITE_TUNNEL_TOKEN:?set SITE_TUNNEL_TOKEN}
+    volumes:
+      - lined-site-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  chat:
+    image: lined-app
+    restart: unless-stopped
+    # `site` carries the build for all three app containers: wait for it, so the
+    # image exists before this container starts.
+    depends_on:
+      db:
+        condition: service_healthy
+      site:
+        condition: service_started
+    environment:
+      <<: *lined-env
+      LINED_SERVICES: chat
+      TUNNEL_TOKEN: ${CHAT_TUNNEL_TOKEN:?set CHAT_TUNNEL_TOKEN}
+    volumes:
+      - lined-chat-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  game:
+    image: lined-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      site:
+        condition: service_started
+    environment:
+      <<: *lined-env
+      LINED_SERVICES: game
+      LINED_ROLE: game
+      # The address the browser opens the match socket on: this container.
+      LINED_PUBLIC_URL: ${LINED_GAME_ORIGIN:?set LINED_GAME_ORIGIN}
+      LINED_NODE_CAPACITY: ${LINED_NODE_CAPACITY:-120}
+      TUNNEL_TOKEN: ${GAME_TUNNEL_TOKEN:?set GAME_TUNNEL_TOKEN}
+    volumes:
+      - lined-game-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+volumes:
+  lined-db:
+  lined-site-data:
+  lined-chat-data:
+  lined-game-data:

@@ -191,6 +191,11 @@ CDN in front of it; the WebSocket rides the same origin. See
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the Railway + Cloudflare setup
 the live site runs on.
 
+To split the system across containers — site, chat and a match server, each on
+its own subdomain behind its own Cloudflare tunnel, with PostgreSQL as a
+fourth, internal service — run [`docker-compose.yml`](docker-compose.yml) and
+follow [`docs/CONTAINERS.md`](docs/CONTAINERS.md).
+
 ### Native Windows app (`.exe`)
 
 `native/` is a native C++ client for Windows: **Win32 + Direct3D 11**, with no
@@ -316,6 +321,7 @@ owns spawns, tunables, and the wire format without pulling in a renderer.
 | [`docs/NETCODE-UDP-PLAN.md`](docs/NETCODE-UDP-PLAN.md) | The TCP head-of-line ceiling and the WebTransport/QUIC migration (phases, status, host constraints). |
 | [`docs/NETCODE-TCP-LOAD.md`](docs/NETCODE-TCP-LOAD.md) | Load-harness methodology + the baselines the netcode is held to. |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Production setup: Railway origin + Cloudflare CDN in front. |
+| [`docs/CONTAINERS.md`](docs/CONTAINERS.md) | Split stack: one container and one Cloudflare tunnel per part, each on its own subdomain. |
 | [`docs/ADMIN-METRICS-API.md`](docs/ADMIN-METRICS-API.md) | Token-gated read-only metrics API for dashboards/monitoring. |
 | [`docs/progression.md`](docs/progression.md) | XP / levels / credits / unlock design. |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Where this is going. |

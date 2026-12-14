@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { apiFetch } from '../backend';
 import { GITHUB_URL } from '../links';
 import type { ReplayViewer } from '../game/replay-viewer';
 import './download.css';
@@ -27,7 +28,7 @@ function useDesktopRelease(): Load {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   useEffect(() => {
     const ctrl = new AbortController();
-    fetch('/api/release', { signal: ctrl.signal })
+    apiFetch('/api/release', { signal: ctrl.signal })
       .then((res) => {
         if (!res.ok) throw new Error(`release lookup failed: ${res.status}`);
         return res.json() as Promise<Release>;
@@ -66,7 +67,7 @@ function ReplayBanner({ shareId }: { shareId: string }) {
     (async () => {
       try {
         const [res, codec, { ReplayViewer: Viewer }] = await Promise.all([
-          fetch(`/api/replays/${encodeURIComponent(shareId)}`, { credentials: 'same-origin' }),
+          apiFetch(`/api/replays/${encodeURIComponent(shareId)}`),
           import('../game/replay-codec'),
           import('../game/replay-viewer'),
         ]);
