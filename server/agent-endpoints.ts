@@ -477,6 +477,38 @@ agentEndpointsRouter.get('/.well-known/ai-catalog.json', (req, res) => {
   });
 });
 
+// Personal Agent Protocol (Poppy, draft 0.1). The organization domain must be the
+// host of this document, so it is read from the request (a leading www drops).
+// Nothing here claims a capability Lined does not have: the API is the OpenAPI
+// document, the agent endpoints are the MCP and A2A routers above, and the issuer
+// is the OAuth server that mints the token an agent needs.
+agentEndpointsRouter.get('/.well-known/poppy.json', (req, res) => {
+  const origin = siteOrigin(req);
+  const host = new URL(origin).host.replace(/^www\./, '');
+  noStore(res);
+  res.json({
+    protocol_version: '0.1',
+    organization: { name: 'Lined', domain: host },
+    apis: [
+      {
+        type: 'openapi',
+        url: `${origin}/openapi.json`,
+        description: 'The public HTTP API: health, live count, leaderboard, replays and the session calls.',
+      },
+    ],
+    agent: {
+      protocols: [
+        { type: 'mcp', endpoint: `${origin}/mcp` },
+        { type: 'a2a', endpoint: `${origin}/a2a` },
+      ],
+    },
+    auth: {
+      issuer: origin,
+      direct: { scopes: ['lined.read'] },
+    },
+  });
+});
+
 // Both endpoints take JSON-RPC POSTs. A browser GET gets a pointer, not a 404.
 function postOnly(method: string) {
   return (req: Request, res: Response) => {

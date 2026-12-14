@@ -4126,3 +4126,27 @@ export function peekOAuthCode(codeHash: string, now: number): Omit<OAuthCode, 'c
 export function deleteOAuthCode(codeHash: string): boolean {
   return deleteOAuthCodeStmt.run(codeHash).changes > 0;
 }
+
+// A revoked access token: we hold its jti until the token would have expired.
+// The token itself is stateless, so this list is the only thing that can take
+// one back before its hour is over (POST /oauth/revoke).
+sqlite.exec(`
+CREATE TABLE IF NOT EXISTS lined_oauth_revoked (
+  jti        TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_revoked_expiry ON lined_oauth_revoked(expires_at);
+`);
+
+const insertRevokedStmt = sqlite.prepare(`INSERT OR IGNORE INTO lined_oauth_revoked (jti, expires_at) VALUES (?, ?)`);
+const revokedStmt = sqlite.prepare(`SELECT 1 AS hit FROM lined_oauth_revoked WHERE jti = ?`);
+const pruneRevokedStmt = sqlite.prepare(`DELETE FROM lined_oauth_revoked WHERE expires_at <= ?`);
+
+export function revokeOAuthToken(jti: string, expiresAt: number): void {
+  pruneRevokedStmt.run(Date.now());
+  insertRevokedStmt.run(jti, expiresAt);
+}
+
+export function isOAuthTokenRevoked(jti: string): boolean {
+  return !!revokedStmt.get(jti);
+}

@@ -31,7 +31,16 @@ import {
   type KeyObject,
 } from 'node:crypto';
 import express, { Router, type Request, type Response } from 'express';
-import { createOAuthClient, deleteOAuthCode, getOAuthClient, oauthClientCount, peekOAuthCode, putOAuthCode } from './db';
+import {
+  createOAuthClient,
+  deleteOAuthCode,
+  getOAuthClient,
+  isOAuthTokenRevoked,
+  oauthClientCount,
+  peekOAuthCode,
+  putOAuthCode,
+  revokeOAuthToken,
+} from './db';
 import { clientIp, RateLimiter } from './security';
 import { siteOrigin } from './api-catalog';
 
@@ -84,7 +93,16 @@ function signingKey(): SigningKey {
 const b64u = (value: string | Buffer): string =>
   (typeof value === 'string' ? Buffer.from(value, 'utf8') : value).toString('base64url');
 
-export type AccessTokenClaims = { iss: string; sub: string; aud: string; scope: string; iat: number; exp: number };
+export type AccessTokenClaims = {
+  iss: string;
+  sub: string;
+  aud: string;
+  scope: string;
+  iat: number;
+  exp: number;
+  // Token id, kept so POST /oauth/revoke can take this one token back.
+  jti: string;
+};
 
 function signToken(claims: AccessTokenClaims): string {
   const key = signingKey();
@@ -111,6 +129,7 @@ export function verifyAccessToken(token: string, now: number = Date.now()): Acce
     const claims = JSON.parse(Buffer.from(parts[1]!, 'base64url').toString('utf8')) as AccessTokenClaims;
     if (!claims.sub || !claims.exp || now >= claims.exp * 1000) return null;
     if (!String(claims.scope ?? '').split(' ').includes(SCOPE)) return null;
+    if (claims.jti && isOAuthTokenRevoked(claims.jti)) return null;
     return claims;
   } catch {
     return null;
@@ -209,6 +228,10 @@ export function createOAuthRouter(deps: OAuthDeps): Router {
       grant_types_supported: ['authorization_code'],
       token_endpoint_auth_methods_supported: ['none'],
       code_challenge_methods_supported: ['S256'],
+      revocation_endpoint: `${origin}/oauth/revoke`,
+      revocation_endpoint_auth_methods_supported: ['none'],
+      // Personal Agent Protocol: the domain this issuer speaks for.
+      poppy_domains: [new URL(origin).host.replace(/^www\./, '')],
       service_documentation: `${origin}/auth.md`,
       // Agent auth discovery: where the skill and the registration endpoint are.
       agent_auth: {
@@ -440,6 +463,7 @@ export function createOAuthRouter(deps: OAuthDeps): Router {
       scope: record.scope,
       iat: now,
       exp: now + TOKEN_TTL_S,
+      jti: randomBytes(12).toString('base64url'),
     });
     res.json({
       access_token: accessToken,
@@ -447,6 +471,25 @@ export function createOAuthRouter(deps: OAuthDeps): Router {
       expires_in: TOKEN_TTL_S,
       scope: record.scope,
     });
+  });
+
+  // RFC 7009. The token is stateless, so revocation records its jti until the
+  // token would have expired, and verifyAccessToken refuses that jti from then
+  // on. An unknown or malformed token still answers 200: the caller learns
+  // nothing about which tokens exist.
+  router.post('/oauth/revoke', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!tokens.allow(clientIp(req))) {
+      res.status(429).json({ error: 'slow_down', error_description: 'Too many requests.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const token = typeof body.token === 'string' ? body.token : '';
+    if (token) {
+      const claims = verifyAccessToken(token);
+      if (claims?.jti) revokeOAuthToken(claims.jti, claims.exp * 1000);
+    }
+    res.status(200).json({ ok: true });
   });
 
   return router;

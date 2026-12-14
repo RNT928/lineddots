@@ -52,6 +52,8 @@ Lined runs its own authorization server. Discovery:
 | Authorization server metadata (RFC 8414) | `/.well-known/oauth-authorization-server` |
 | Protected resource metadata (RFC 9728) | `/.well-known/oauth-protected-resource` |
 | Signing keys | `/.well-known/jwks.json` |
+| Revocation (RFC 7009) | `POST /oauth/revoke` with `token=<access_token>` |
+| Personal Agent Protocol (Poppy) | `/.well-known/poppy.json` |
 
 Only the authorization-code flow with PKCE exists. A person must approve the
 request in a browser, because sign-in and account creation sit behind the robot
@@ -106,6 +108,9 @@ Authorization: Bearer <access_token>
 
 A wrong `code_verifier` does not spend the code, so a retry with the right one
 works. There is no refresh token: ask for a new grant when the hour ends.
+
+To end a token early, `POST /oauth/revoke` with `token=<access_token>`. The answer
+is always `200`, and the token stops working at once.
 
 ## Registration
 

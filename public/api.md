@@ -80,6 +80,8 @@ press-and-hold plus a proof of work, which a plain HTTP client cannot pass. See
 | OAuth server metadata (RFC 8414) | `https://lineddots.win/.well-known/oauth-authorization-server` |
 | OAuth protected resource (RFC 9728) | `https://lineddots.win/.well-known/oauth-protected-resource` |
 | Signing keys | `https://lineddots.win/.well-known/jwks.json` |
+| Revocation (RFC 7009) | `POST https://lineddots.win/oauth/revoke` |
+| Personal Agent Protocol discovery | `https://lineddots.win/.well-known/poppy.json` |
 | MCP server card | `https://lineddots.win/.well-known/mcp/server-card.json` |
 | MCP endpoint | `POST https://lineddots.win/mcp` |
 | A2A agent card | `https://lineddots.win/.well-known/agent-card.json` |
