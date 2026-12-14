@@ -6,7 +6,13 @@
 // tunnel. The site container serves /lined-endpoints.js, which this module reads
 // at startup, so one build runs against any set of subdomains. With nothing set
 // every URL stays same-origin, exactly as before.
-type Endpoints = { api?: string; game?: string; chat?: string; replays?: string };
+type Endpoints = {
+  api?: string;
+  game?: string;
+  chat?: string;
+  replays?: string;
+  auth?: string;
+};
 
 const runtimeEndpoints: Endpoints =
   (globalThis as { __LINED_ENDPOINTS__?: Endpoints }).__LINED_ENDPOINTS__ ?? {};
@@ -23,6 +29,11 @@ export const chatOrigin = origin(runtimeEndpoints.chat) || backendOrigin;
 // Where replays are stored and served. They are the biggest files the site
 // moves, so they can have their own origin (and their own tunnel).
 export const replaysOrigin = origin(runtimeEndpoints.replays) || backendOrigin;
+
+// Where signing in, registering, 2FA, passkeys and the email links answer. They
+// can have their own origin (and their own tunnel); the session cookie still
+// belongs to COOKIE_DOMAIN, so the site stays signed in.
+export const authOrigin = origin(runtimeEndpoints.auth) || backendOrigin;
 
 function apiRequest(path: string, options: RequestInit | undefined, base: string): Promise<Response> {
   return fetch(`${base}${path}`, {
@@ -41,6 +52,15 @@ export function apiFetch(path: string, options?: RequestInit): Promise<Response>
 export function chatApiFetch(path: string, options?: RequestInit): Promise<Response> {
   if (!path.startsWith('/api/chat/')) throw new Error('Expected a chat API path');
   return apiRequest(path, options, chatOrigin);
+}
+
+// The account endpoints: /api/auth/*, which is sign in, register, logout,
+// password, 2FA, passkeys, email links and the robot check.
+export function authApiFetch(path: string, options?: RequestInit): Promise<Response> {
+  if (path !== '/api/auth' && !path.startsWith('/api/auth/')) {
+    throw new Error('Expected an auth API path');
+  }
+  return apiRequest(path, options, authOrigin);
 }
 
 // The replay endpoints: /api/replays and /api/match-replays, both the uploads

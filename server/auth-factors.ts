@@ -45,7 +45,7 @@ import {
   type PasskeyRecord,
 } from './db';
 import { accountId, mintSession, publicUser, verifyUserPassword } from './auth';
-import { clientIp, RateLimiter, requestOrigin } from './security';
+import { clientIp, RateLimiter, pageOrigins, requestOrigin } from './security';
 
 const RP_NAME = 'Lined';
 const CHALLENGE_TTL_MS = 5 * 60_000;
@@ -428,9 +428,18 @@ function verifyAssertion(
 
 // The relying party this request belongs to: the origin the request arrived on,
 // so a tunnel, a PaaS domain and localhost all work with no configuration.
+//
+// A split deployment serves login on its own subdomain (auth.example.com) while
+// the page runs on the site (example.com). A passkey ceremony belongs to the
+// PAGE: the browser signs the page's origin, and the id must be a domain that
+// covers it. LINED_RP_ID names that id, and the first LINED_WEB_ORIGINS is the
+// page's origin.
+const CONFIGURED_RP_ID = (process.env.LINED_RP_ID ?? '').trim().toLowerCase();
 function rpFor(req: Request): { id: string; origin: string } {
   const url = new URL(requestOrigin(req) || `http://localhost:${process.env.PORT || '8787'}`);
-  return { id: url.hostname, origin: url.origin };
+  if (!CONFIGURED_RP_ID) return { id: url.hostname, origin: url.origin };
+  const siteOrigin = [...pageOrigins][0];
+  return { id: CONFIGURED_RP_ID, origin: siteOrigin ? new URL(siteOrigin).origin : url.origin };
 }
 
 const newChallenge = (): string => randomBytes(32).toString('base64url');

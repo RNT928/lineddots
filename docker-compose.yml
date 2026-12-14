@@ -7,6 +7,7 @@
 #
 #   container   subdomain             tunnel token            runs
 #   site        lined.win             SITE_TUNNEL_TOKEN       pages, API, its own matches
+#   auth        auth.lined.win        AUTH_TUNNEL_TOKEN       sign in, register, 2FA, passkeys, email
 #   chat        chat.lined.win        CHAT_TUNNEL_TOKEN       /api/chat, /ws/chat
 #   replays     replays.lined.win     REPLAYS_TUNNEL_TOKEN    /api/replays, /api/match-replays
 #   game        server1.lined.win     GAME_TUNNEL_TOKEN       /api/node/room, /ws/lined
@@ -44,6 +45,9 @@ x-tailed: &lined-env
   LINED_NODE_SECRET: ${LINED_NODE_SECRET:?set LINED_NODE_SECRET (16+ chars)}
   # The site's page origin, so a split container accepts its CORS and socket.
   LINED_WEB_ORIGINS: ${LINED_WEB_ORIGINS:?set LINED_WEB_ORIGINS, e.g. https://lined.win}
+  # The page's domain for passkeys, and the origin sign-in answers on.
+  LINED_RP_ID: ${LINED_RP_ID:?set LINED_RP_ID, e.g. lined.win}
+  LINED_AUTH_ORIGIN: ${LINED_AUTH_ORIGIN:?set LINED_AUTH_ORIGIN, e.g. https://auth.lined.win}
   # Every public origin of the stack; the page may open a socket on any of them.
   LINED_NETWORK_ORIGINS: ${LINED_NETWORK_ORIGINS:?set LINED_NETWORK_ORIGINS}
   # The container's public port for its tunnel. Fixed: a platform-injected PORT
@@ -95,6 +99,35 @@ services:
       TUNNEL_TOKEN: ${SITE_TUNNEL_TOKEN:?set SITE_TUNNEL_TOKEN}
     volumes:
       - lined-site-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # Sign in, register, 2FA, passkeys, email links and the robot check. One process
+  # because a login ticket and a robot ticket live in memory: the step that mints
+  # one and the step that consumes it must be the same container. The session
+  # cookie belongs to COOKIE_DOMAIN, so the site stays signed in.
+  auth:
+    image: lined-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      site:
+        condition: service_started
+    environment:
+      <<: *lined-env
+      LINED_SERVICES: auth
+      TUNNEL_TOKEN: ${AUTH_TUNNEL_TOKEN:?set AUTH_TUNNEL_TOKEN}
+    volumes:
+      - lined-auth-data:/app/data
     healthcheck:
       test:
         - CMD
@@ -227,6 +260,7 @@ services:
 
 volumes:
   lined-db:
+  lined-auth-data:
   lined-site-data:
   lined-chat-data:
   lined-replays-data:

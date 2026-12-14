@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiFetch } from './backend';
+import { authApiFetch } from './backend';
 import { solveChallenge } from './robot-pow';
 
 // In-house "I'm not a robot" check. The server hands out a challenge; the box is
@@ -12,7 +12,7 @@ type Challenge = { id: string; seed: string; bits: number; holdMs: number };
 type Phase = 'loading' | 'ready' | 'holding' | 'solving' | 'verified' | 'error';
 
 async function requestChallenge(): Promise<Challenge> {
-  const r = await apiFetch('/api/auth/robot/challenge', {
+  const r = await authApiFetch('/api/auth/robot/challenge', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin',
@@ -84,7 +84,7 @@ export function RobotCheck({
         return;
       }
       try {
-        const r = await apiFetch('/api/auth/robot/verify', {
+        const r = await authApiFetch('/api/auth/robot/verify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',

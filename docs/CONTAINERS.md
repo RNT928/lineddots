@@ -6,6 +6,7 @@ own Cloudflare tunnel and its own subdomain.
 ```
 browser / admin
   │  lined.win           ── tunnel ── site      pages, shell, /api, its own matches
+  │  auth.lined.win      ── tunnel ── auth      sign in, register, 2FA, passkeys, email
   │  chat.lined.win      ── tunnel ── chat      /api/chat, /ws/chat
   │  replays.lined.win   ── tunnel ── replays   /api/replays, /api/match-replays
   │  server1.lined.win   ── tunnel ── game      /api/node/room, /ws/lined
@@ -21,7 +22,7 @@ Three images, one build each:
 
 | Image | Dockerfile | Containers |
 | --- | --- | --- |
-| `lined-app` | [`Dockerfile`](../Dockerfile) | site, chat, replays (they share the client build) |
+| `lined-app` | [`Dockerfile`](../Dockerfile) | site, auth, chat, replays (they share the client build) |
 | `lined-game` | [`game.Dockerfile`](../game.Dockerfile) | game, game2 — the match server only, no client, no `dist/` |
 | `lined-db` | [`db.Dockerfile`](../db.Dockerfile) | db — PostgreSQL plus its tunnel connector |
 
@@ -33,7 +34,8 @@ the stack serves "all" — that is the point of the split.
 
 | Container | `LINED_SERVICES` | Serves | Does not serve |
 | --- | --- | --- | --- |
-| site | `web,api,game` | The client (`dist/`), the shell, the server-rendered pages, every `/api` route except chat and replays, and the matches it hosts itself | chat, replays |
+| site | `web,api,game` | The client (`dist/`), the shell, the server-rendered pages, every `/api` route except auth, chat and replays, and the matches it hosts itself | auth, chat, replays |
+| auth | `auth` | `/api/auth/*`: sign in, register, logout, password, 2FA, passkeys, email links, the robot check | everything else |
 | chat | `chat` | `/api/chat/*`, `/ws/chat` | everything else |
 | replays | `replays` | `/api/replays`, `/api/match-replays` (upload and download) | everything else |
 | game, game2 | `game` | `/api/node/room`, `/ws/lined` | pages, API, chat, replays |
@@ -49,7 +51,10 @@ and it answers 404.
 | --- | --- |
 | The client bundle, the SPA shell, `/play`, `/download`, the labs | site |
 | Server-rendered pages: leaderboards, profiles `/u/<name>`, support tickets, search pages | site |
-| Accounts, login, sessions, second factors, passkeys | site |
+| Accounts, sign in, register, logout, password change, sessions | auth |
+| Second factors (authenticator app, recovery codes) and passkeys | auth |
+| Email links: confirm an address, verify, forgot and reset a password | auth |
+| The robot check on register and sign in | auth |
 | Lobby, play now, ranked, private rooms, friends, presence, live counts | site |
 | The match socket for a match the site hosts (ranked, private, the fallback) | site |
 | Community chat: history, posting, typing, who is online | chat |
@@ -67,6 +72,7 @@ small same-origin file that says where the other parts answer:
 
 ```js
 self.__LINED_ENDPOINTS__ = {
+  auth: 'https://auth.lined.win',
   chat: 'https://chat.lined.win',
   replays: 'https://replays.lined.win',
   game: 'https://server1.lined.win',
@@ -74,8 +80,14 @@ self.__LINED_ENDPOINTS__ = {
 ```
 
 `src/backend.ts` reads it at startup: `apiFetch` (everything on the site),
-`chatApiFetch`, `replayApiFetch`, `chatServerUrl`, and the match origin a placed
-room carries. With nothing set, every URL is same-origin as before.
+`authApiFetch`, `chatApiFetch`, `replayApiFetch`, `chatServerUrl`, and the match
+origin a placed room carries. With nothing set, every URL is same-origin as
+before.
+
+A passkey belongs to the page, not to the host that answers the ceremony: the
+browser signs the site's origin, so `LINED_RP_ID` names the domain
+(`lined.win`) and the auth container checks against `LINED_WEB_ORIGINS`. Without
+it, a passkey made on the site would be refused on `auth.lined.win`.
 
 Three settings make a cross-subdomain request work:
 
@@ -99,18 +111,19 @@ request can land where the work is not.
 Per container:
 
 1. Cloudflare → **Networks → Tunnels → Create a tunnel**, copy the token.
-2. Put the token in `.env` (`SITE_TUNNEL_TOKEN`, `CHAT_TUNNEL_TOKEN`,
-   `REPLAYS_TUNNEL_TOKEN`, `GAME_TUNNEL_TOKEN`, `GAME2_TUNNEL_TOKEN`,
-   `DB_TUNNEL_TOKEN`).
+2. Put the token in `.env` (`SITE_TUNNEL_TOKEN`, `AUTH_TUNNEL_TOKEN`,
+   `CHAT_TUNNEL_TOKEN`, `REPLAYS_TUNNEL_TOKEN`, `GAME_TUNNEL_TOKEN`,
+   `GAME2_TUNNEL_TOKEN`, `DB_TUNNEL_TOKEN`).
 3. Add one **public hostname** to that tunnel: the hostname from the table
-   above. The five web containers use `HTTP` → `localhost:8787`; the database
-   uses `TCP` → `localhost:5432`.
+   above. The web containers use `HTTP` → `localhost:8787`; the database uses
+   `TCP` → `localhost:5432`.
 4. Keep the proxy on (orange cloud). Do not add your own A/AAAA records.
 5. WebSockets pass through a proxied record with no extra setting.
 
 | Hostname | Type | Content | Service | Proxy |
 | --- | --- | --- | --- | --- |
 | `lined.win` | CNAME | `<tunnel-site>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `auth.lined.win` | CNAME | `<tunnel-auth>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `chat.lined.win` | CNAME | `<tunnel-chat>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `replays.lined.win` | CNAME | `<tunnel-replays>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `server1.lined.win` | CNAME | `<tunnel-game>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
@@ -156,6 +169,8 @@ Here each container owns its own port, so update by rebuilding the stack.
 Delete a service and its tunnel token; the rest keep running.
 
 - Drop `game2` for one region. Add it back when a second machine pays for itself.
+- Drop `auth`: clear `LINED_AUTH_ORIGIN` and set `LINED_SERVICES=web,api,game,auth`
+  on the site.
 - Drop `replays`: clear `LINED_REPLAYS_ORIGIN` and the site serves them again.
 - Drop `chat`: clear `LINED_CHAT_ORIGIN` and set `LINED_SERVICES=web,api,game,chat`
   on the site.
@@ -168,6 +183,10 @@ Delete a service and its tunnel token; the rest keep running.
   itself from page traffic, and the switch that turns it on lives in the API.
   Split across two processes it would gate one container and be switched on the
   other.
+- **Sign-in, 2FA, passkeys, email and the robot check are one container.** A
+  login that asks for a second factor mints a ticket in memory, and the step
+  that redeems it must read the same memory. The robot check works the same way.
+  Keeping them together also means the brute-force limits see every attempt.
 - **The admin API is on the site.** It kicks players, ends live matches and reads
   the match tables, so it has to share a process with the match socket. If you
   want it behind Cloudflare Access, put a WAF rule on `/api/admin*` and `/admin`
@@ -184,13 +203,15 @@ Delete a service and its tunnel token; the rest keep running.
 ## 7. Check it
 
 - `https://lined.win/api/health` → `{"ok":true,"build":true}`.
-- `https://chat.lined.win/api/health`, `https://replays.lined.win/api/health`,
-  `https://server1.lined.win/api/health`, `https://server2.lined.win/api/health`
-  → all `ok`.
-- `/api/chat` on the site answers 404 (the chat container owns it), and
-  `/ws/lined` on the chat container closes.
-- Sign in on `lined.win`, open `/chat`: the message list loads from
-  `chat.lined.win`, and the socket badge says live.
+- `https://auth.lined.win/api/health`, `https://chat.lined.win/api/health`,
+  `https://replays.lined.win/api/health`, `https://server1.lined.win/api/health`,
+  `https://server2.lined.win/api/health` → all `ok`.
+- `/api/chat` and `/api/auth/me` on the site answer 404 (their containers own
+  them), and `/ws/lined` on the chat container closes.
+- Sign in on `lined.win`: the request goes to `auth.lined.win`, the session
+  cookie is set for `lined.win`, and a page reload keeps you signed in.
+- Open `/chat`: the message list loads from `chat.lined.win`, and the socket
+  badge says live.
 - Share a replay: the link is `/r/<id>` on the site, and the bytes come from
   `replays.lined.win`.
 - Create a public match: the lobby card shows `server1` or `server2`, and the

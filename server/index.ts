@@ -56,6 +56,7 @@ const CHAT_WS_PATH = '/ws/chat';
 // single-container server: site, API, game socket and chat in one process.
 // docker-compose.yml splits them into containers, one list each:
 //   site    → web,api,game   pages + shell + API + the matches it hosts
+//   auth    → auth           sign in, register, 2FA, passkeys, email, robot check
 //   chat    → chat           /api/chat and /ws/chat
 //   replays → replays        /api/replays and /api/match-replays (big files)
 //   game    → game           /api/node/room and /ws/lined, placed by the site
@@ -65,17 +66,18 @@ const SERVICES = new Set(
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
 );
-type Part = 'web' | 'api' | 'game' | 'chat' | 'replays';
-const PARTS: readonly Part[] = ['web', 'api', 'game', 'chat', 'replays'];
+type Part = 'web' | 'api' | 'game' | 'chat' | 'replays' | 'auth';
+const PARTS: readonly Part[] = ['web', 'api', 'game', 'chat', 'replays', 'auth'];
 const runs = (part: Part): boolean => SERVICES.has('all') || SERVICES.has(part);
 const RUN_WEB = runs('web');
 const RUN_API = runs('api');
 const RUN_GAME = runs('game');
 const RUN_CHAT = runs('chat');
 const RUN_REPLAYS = runs('replays');
-if (!RUN_WEB && !RUN_API && !RUN_GAME && !RUN_CHAT && !RUN_REPLAYS) {
+const RUN_AUTH = runs('auth');
+if (!RUN_WEB && !RUN_API && !RUN_GAME && !RUN_CHAT && !RUN_REPLAYS && !RUN_AUTH) {
   throw new Error(
-    `LINED_SERVICES=${[...SERVICES].join(',')} starts nothing: use web, api, game, chat, replays or all`,
+    `LINED_SERVICES=${[...SERVICES].join(',')} starts nothing: use web, api, game, chat, replays, auth or all`,
   );
 }
 
@@ -86,6 +88,7 @@ const trimOrigin = (value: string | undefined): string => (value ?? '').trim().r
 const CHAT_ORIGIN = trimOrigin(process.env.LINED_CHAT_ORIGIN);
 const GAME_ORIGIN = trimOrigin(process.env.LINED_GAME_ORIGIN);
 const REPLAYS_ORIGIN = trimOrigin(process.env.LINED_REPLAYS_ORIGIN);
+const AUTH_ORIGIN = trimOrigin(process.env.LINED_AUTH_ORIGIN);
 
 // Process-level safety net: a single uncaught throw (a `ws` internal error, a
 // timer callback, an unexpected exception) must NOT take the whole server — and
@@ -128,7 +131,14 @@ const NETWORK_ORIGINS = (process.env.LINED_NETWORK_ORIGINS ?? '')
 // sockets, so connect-src has to name them.
 const CONNECT_ORIGINS = [
   ...new Set(
-    [...NETWORK_ORIGINS, ...pageOrigins, CHAT_ORIGIN, GAME_ORIGIN, REPLAYS_ORIGIN].filter(Boolean),
+    [
+      ...NETWORK_ORIGINS,
+      ...pageOrigins,
+      CHAT_ORIGIN,
+      GAME_ORIGIN,
+      REPLAYS_ORIGIN,
+      AUTH_ORIGIN,
+    ].filter(Boolean),
   ),
 ];
 const networkSources = CONNECT_ORIGINS.flatMap((o) => {
@@ -172,7 +182,7 @@ app.use(cookieParser());
 // Pages of the split deployment reach this container from their own origin
 // (LINED_WEB_ORIGINS): CORS headers and the JSON preflight go first.
 app.use(allowCors);
-if (RUN_API || RUN_GAME || RUN_CHAT || RUN_REPLAYS) app.use('/api', protectApi);
+if (RUN_API || RUN_GAME || RUN_CHAT || RUN_REPLAYS || RUN_AUTH) app.use('/api', protectApi);
 app.use(express.json({ limit: '16kb', inflate: false }));
 if (RUN_WEB) {
   // Under-attack challenge endpoints + the browser-side solver (server/attack-mode.ts).
@@ -212,11 +222,7 @@ if (RUN_API) app.get('/api/live', (_req, res) => {
 if (RUN_API) {
   // Latest desktop installer for the landing page's download buttons.
   app.use('/api', releaseRouter);
-  app.use('/api', authRouter);
-  app.use('/api', authFactorsRouter);
-  app.use('/api', mailRouter);
   app.use('/api', subscriptionRouter);
-  app.use('/api', robotRouter);
   app.use('/api', friendsRouter);
   app.use('/api', statsRouter);
   app.use('/api', leaderboardRouter);
@@ -228,6 +234,15 @@ if (RUN_API) {
   app.use('/api', economyRouter);
   app.use('/api', verdictRouter);
   app.use('/api/admin', adminRouter);
+}
+// Sign in, register, 2FA, passkeys, email links and the robot check. They share
+// one process because a login ticket and a robot ticket live in memory: the
+// login that mints one and the step that consumes it must be the same container.
+if (RUN_AUTH) {
+  app.use('/api', authRouter);
+  app.use('/api', authFactorsRouter);
+  app.use('/api', mailRouter);
+  app.use('/api', robotRouter);
 }
 // Community chat: its own container in the split deployment, local with `all`.
 if (RUN_CHAT) app.use('/api', chatRouter);
@@ -296,6 +311,7 @@ if (RUN_WEB) {
         ...(CHAT_ORIGIN ? { chat: CHAT_ORIGIN } : {}),
         ...(GAME_ORIGIN ? { game: GAME_ORIGIN } : {}),
         ...(REPLAYS_ORIGIN ? { replays: REPLAYS_ORIGIN } : {}),
+        ...(AUTH_ORIGIN ? { auth: AUTH_ORIGIN } : {}),
       })};`,
     );
   });

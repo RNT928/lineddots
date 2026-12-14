@@ -1,4 +1,4 @@
-import { apiFetch } from './backend';
+import { authApiFetch } from './backend';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { DeckButton, DeckTab, ModalShell, TextButton } from './deck';
 import { Field } from './panels/parts';
@@ -88,7 +88,7 @@ type PostResult<T> = { ok: boolean; error?: string; data?: T };
 
 async function post<T = AuthResponse>(path: string, body: object): Promise<PostResult<T>> {
   try {
-    const r = await apiFetch(path, {
+    const r = await authApiFetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
@@ -117,7 +117,7 @@ export function useAuth(): AuthApi {
 
   useEffect(() => {
     let active = true;
-    apiFetch('/api/auth/me')
+    authApiFetch('/api/auth/me')
       .then((r) => (r.ok ? r.json() : { user: null }))
       .then((d: { user: Account }) => {
         if (active) setAccount(d.user ?? null);
@@ -210,7 +210,7 @@ export function useAuth(): AuthApi {
 
   const emailStatus = useCallback(async () => {
     try {
-      const r = await apiFetch('/api/auth/email');
+      const r = await authApiFetch('/api/auth/email');
       if (!r.ok) return null;
       return (await r.json()) as { email: string | null; verified: boolean; configured: boolean };
     } catch {
@@ -266,7 +266,7 @@ export function useAuth(): AuthApi {
 
   const security = useCallback(async () => {
     try {
-      const r = await apiFetch('/api/auth/security');
+      const r = await authApiFetch('/api/auth/security');
       if (!r.ok) return null;
       return (await r.json()) as SecurityStatus;
     } catch {
@@ -314,7 +314,7 @@ export function useAuth(): AuthApi {
 
   const removePasskey = useCallback(async (id: string) => {
     try {
-      const r = await apiFetch(`/api/auth/passkeys/${encodeURIComponent(id)}`, {
+      const r = await authApiFetch(`/api/auth/passkeys/${encodeURIComponent(id)}`, {
         method: 'DELETE',
         credentials: 'same-origin',
       });
