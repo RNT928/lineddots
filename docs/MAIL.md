@@ -17,7 +17,8 @@ Code: `server/mailbox.ts` (routes), the mailbox helpers at the end of
 - Names the team keeps are refused: `admin`, `postmaster`, `abuse`, `support`,
   `no-reply`, `security` and the rest of the list at the top of
   `server/mailbox.ts`.
-- The domain is `MAIL_DOMAIN`, default `lineddots.win`.
+- The domain is `lineddots.win`. It is a constant in `server/mail.ts`, not a
+  variable, because the site has only one mail domain.
 
 ## What works with no extra setup
 
@@ -35,7 +36,7 @@ Only one variable is needed:
 RESEND_API_KEY=re_...
 ```
 
-Mail leaves from `Lined <no-reply@<MAIL_DOMAIN>>` by default. Set `MAIL_FROM`
+Mail leaves from `Lined <no-reply@lineddots.win>` by default. Set `MAIL_FROM`
 to use another sender:
 
 ```

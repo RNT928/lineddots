@@ -452,7 +452,7 @@ on top of that, none of which requires an email address:
   mail scanner that opens the URL cannot spend it. Delivery is Resend's HTTPS
   API (`RESEND_API_KEY`), which needs no SMTP port and so works on hosts that
   block outbound mail ports, e.g. Railway Free/Hobby. The sender defaults to
-  `Lined <no-reply@MAIL_DOMAIN>`; `MAIL_FROM` overrides it. Without the key the
+  `Lined <no-reply@lineddots.win>`; `MAIL_FROM` overrides it. Without the key the
   message is logged and dropped.
 - **Second factors** (`server/auth-factors.ts`, `lined_totp`, `lined_passkeys`,
   `lined_login_tickets`, `lined_webauthn_challenges`). Both are optional and both

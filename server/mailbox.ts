@@ -1,6 +1,6 @@
 // Player mailboxes: claim an address, receive, read, send, delete.
 //
-// A player owns one address, `<local>@<MAIL_DOMAIN>`. Mail can arrive from
+// A player owns one address, `<local>@lineddots.win`. Mail can arrive from
 // another player (delivered here, no network), from the team (through the
 // inbound webhook at the bottom of this file, which a provider calls once its
 // MX route points at us), and a player can send out to the wider internet
@@ -27,7 +27,7 @@ import {
   markMailRead,
   unreadMailCount,
 } from './db';
-import { mailConfigured, mailDomain, normalizeEmail, sendMail } from './mail';
+import { MAIL_DOMAIN, mailConfigured, normalizeEmail, sendMail } from './mail';
 import { clientIp, RateLimiter } from './security';
 
 export const mailboxRouter = Router();
@@ -92,7 +92,7 @@ function resolveTarget(raw: unknown): Target | { error: 'bad_address' } {
   }
   const local = value.slice(0, at);
   const domain = value.slice(at + 1);
-  if (domain === mailDomain()) {
+  if (domain === MAIL_DOMAIN) {
     const userId = mailUserIdFor(local);
     return userId ? { kind: 'local', local, userId } : { error: 'bad_address' };
   }
@@ -118,7 +118,7 @@ mailboxRouter.get('/mail/address', (req, res) => {
     return;
   }
   const owned = mailAddressFor(id);
-  res.json({ address: owned?.address ?? null, domain: mailDomain() });
+  res.json({ address: owned?.address ?? null, domain: MAIL_DOMAIN });
 });
 
 // Claim an address. One per account: a second call is refused, not renamed, so
@@ -152,7 +152,7 @@ mailboxRouter.post('/mail/address', (req, res) => {
     return;
   }
   logEvent({ event: 'mail.address', actorId: id, actorName: user.username, detail: { local: wanted.local }, ip: clientIp(req) });
-  res.json({ address: wanted.local, domain: mailDomain() });
+  res.json({ address: wanted.local, domain: MAIL_DOMAIN });
 });
 
 mailboxRouter.get('/mail/messages', (req, res) => {
@@ -166,7 +166,7 @@ mailboxRouter.get('/mail/messages', (req, res) => {
   const limit = Number(req.query.limit ?? 20) || 20;
   const rows = listMail(id, folder, { before, limit });
   res.json({
-    domain: mailDomain(),
+    domain: MAIL_DOMAIN,
     hasMore: rows.length === Math.min(Math.max(limit, 1), 50),
     messages: rows.map((m) => ({
       id: m.id,
@@ -220,7 +220,7 @@ mailboxRouter.get('/mail/messages/:id', (req, res) => {
     body: mail.body,
     readAt: mail.readAt,
     createdAt: mail.createdAt,
-    domain: mailDomain(),
+    domain: MAIL_DOMAIN,
   });
 });
 
@@ -278,15 +278,15 @@ mailboxRouter.post('/mail/send', async (req, res, next) => {
       res.status(400).json({ error: 'empty_body' });
       return;
     }
-    const from = `${mine.address}@${mailDomain()}`;
+    const from = `${mine.address}@${MAIL_DOMAIN}`;
 
     if (target.kind === 'local') {
       insertMail({
         ownerId: id,
         folder: 'sent',
-        peer: `${target.local}@${mailDomain()}`,
+        peer: `${target.local}@${MAIL_DOMAIN}`,
         fromAddr: from,
-        toAddr: `${target.local}@${mailDomain()}`,
+        toAddr: `${target.local}@${MAIL_DOMAIN}`,
         subject,
         body: text,
       });
@@ -295,7 +295,7 @@ mailboxRouter.post('/mail/send', async (req, res, next) => {
         folder: 'inbox',
         peer: from,
         fromAddr: from,
-        toAddr: `${target.local}@${mailDomain()}`,
+        toAddr: `${target.local}@${MAIL_DOMAIN}`,
         subject,
         body: text,
       });
@@ -303,7 +303,7 @@ mailboxRouter.post('/mail/send', async (req, res, next) => {
         event: 'mail.send',
         actorId: id,
         actorName: user.username,
-        detail: { to: `${target.local}@${mailDomain()}`, local: true, delivered },
+        detail: { to: `${target.local}@${MAIL_DOMAIN}`, local: true, delivered },
         ip,
       });
       res.json({ ok: true, external: false, delivered: true });
@@ -389,7 +389,7 @@ mailboxRouter.post('/mail/inbound', (req, res) => {
     folder: 'inbox',
     peer: from,
     fromAddr: from,
-    toAddr: `${target.local}@${mailDomain()}`,
+    toAddr: `${target.local}@${MAIL_DOMAIN}`,
     subject,
     body: text,
   });

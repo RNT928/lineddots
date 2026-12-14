@@ -6,7 +6,7 @@
 //
 // RESEND_API_KEY must be a key with sending access; that is the only variable a
 // send needs. MAIL_FROM overrides the sender, which otherwise defaults to
-// `Lined <no-reply@MAIL_DOMAIN>`. Without a key the message is logged and
+// `Lined <no-reply@lineddots.win>`. Without a key the message is logged and
 // dropped, so local dev needs no account.
 //
 // Links point at the SPA with a token in the query string (/play/?verify=… ,
@@ -22,16 +22,16 @@ type OutgoingMail = { from: string; to: string; subject: string; text: string; h
 const VERIFY_TTL_MS = 24 * 60 * 60_000;
 const RESET_TTL_MS = 30 * 60_000;
 
-// The mail domain. One place, so the default sender and the mailbox addresses
-// never disagree.
-export const mailDomain = (): string =>
-  (process.env.MAIL_DOMAIN ?? 'lineddots.win').trim().toLowerCase().replace(/^@/, '');
+// The mail domain. The site has one, so it is a constant, not a variable: the
+// default sender and the player addresses read the same value and cannot
+// disagree.
+export const MAIL_DOMAIN = 'lineddots.win';
 
 // The address the mail claims to come from. MAIL_FROM overrides it, for a
 // deployment on another domain or a sender with a real name; without it the
 // default is the no-reply address on the mail domain, so a send needs only the
 // API key.
-const mailFrom = (): string => (process.env.MAIL_FROM ?? '').trim() || `Lined <no-reply@${mailDomain()}>`;
+const mailFrom = (): string => (process.env.MAIL_FROM ?? '').trim() || `Lined <no-reply@${MAIL_DOMAIN}>`;
 const resendKey = (): string => (process.env.RESEND_API_KEY ?? '').trim();
 // A send needs the API key. The sender address has a default.
 export const mailConfigured = (): boolean => resendKey().length > 0;
@@ -72,7 +72,7 @@ export async function sendMail(mail: {
 
 // Resend's HTTPS API: works on any host, including ones that block every SMTP
 // port. The sender must be on a domain verified in the Resend dashboard, which
-// `MAIL_FROM` or the default on `MAIL_DOMAIN` should be.
+// `MAIL_FROM` or the default on the mail domain should be.
 async function resendSend(apiKey: string, message: OutgoingMail): Promise<void> {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
