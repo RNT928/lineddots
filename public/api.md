@@ -75,4 +75,13 @@ press-and-hold plus a proof of work, which a plain HTTP client cannot pass. See
 | OpenAPI 3.1 | `https://lined.win/openapi.json` |
 | API catalog (RFC 9727) | `https://lined.win/.well-known/api-catalog` |
 | Agent auth | `https://lined.win/auth.md` |
+| MCP server card | `https://lined.win/.well-known/mcp/server-card.json` |
+| MCP endpoint | `POST https://lined.win/mcp` |
+| A2A agent card | `https://lined.win/.well-known/agent-card.json` |
+| A2A endpoint | `POST https://lined.win/a2a` |
+| Agent skills index | `https://lined.win/.well-known/agent-skills/index.json` |
+| Capability manifest (ARD) | `https://lined.win/.well-known/ai-catalog.json` |
 | Crawl rules and Content Signals | `https://lined.win/robots.txt` |
+
+Every page response carries these as `Link` headers (RFC 8288), so an agent can
+find them without knowing the paths.

@@ -19,7 +19,7 @@ import { Router, type Request, type RequestHandler } from 'express';
 // LINED_WEB_ORIGINS is the stack's public page origin; the first entry is the
 // site. Without it (single container), the origin the request arrived on is
 // right, so the document is built per request from the forwarded scheme/host.
-function siteOrigin(req: Request): string {
+export function siteOrigin(req: Request): string {
   const configured = (process.env.LINED_WEB_ORIGINS ?? '').split(',')[0]?.trim();
   if (configured) return configured.replace(/\/+$/, '');
   const proto = String(req.headers['x-forwarded-proto'] ?? req.protocol).split(',')[0]!.trim();

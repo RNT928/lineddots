@@ -48,6 +48,7 @@ import { attackGate, attackRouter, startAttackAutoDetector } from './attack-mode
 import { markdownNegotiation } from './markdown';
 import { createProviderRouter } from './provider';
 import { apiCatalogRouter, discoveryLinkHeaders } from './api-catalog';
+import { agentEndpointsRouter } from './agent-endpoints';
 import { attachChatWs, chatRouter } from './chat';
 import { startVerdictSweeper, verdictRouter } from './verdict';
 import { CDN, setCdnCache } from './cdn';
@@ -350,6 +351,9 @@ if (RUN_WEB) {
 if (RUN_WEB) {
   app.use(discoveryLinkHeaders);
   app.use(apiCatalogRouter);
+  // MCP, A2A, the skills index and the ARD manifest, plus the two JSON-RPC
+  // endpoints those documents point at.
+  app.use(agentEndpointsRouter);
 }
 
 // The site container owns every page route.

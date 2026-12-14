@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import './index.css';
 import Landing from './pages/Landing';
+import { installWebMcpTools } from './webmcp';
 import Download from './pages/Download';
 
 // Code-split the game client: it drags in the whole Three.js engine (~1MB), and
@@ -56,6 +57,10 @@ const Loading = () => (
 // context, pointer-lock, and a WebSocket; React 18/19 StrictMode double-invokes
 // effects in dev, which would spin up two GL contexts / two sockets. Production
 // builds never run StrictMode anyway, so we keep dev and prod identical here.
+// WebMCP: if this browser exposes document.modelContext, publish the read-only
+// Lined tools to it. A no-op everywhere else (see src/webmcp.ts).
+installWebMcpTools();
+
 createRoot(document.getElementById('root')!).render(
   <BrowserRouter>
     <Routes>
