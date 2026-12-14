@@ -34,13 +34,13 @@ Self-hosted fonts (public/fonts/)
 ────────────────────────────────────────────────────────────────────────────
 
 ────────────────────────────────────────────────────────────────────────────
-Build tool (tooling/vite/)
+Build tool (`vite` = @lined/core, built from tooling/lined/)
   Lined's own build tool and dev server, installed as the `vite` specifier the
   ecosystem's plugins import. The command, banner, log prefix and config
   filename are Lined's.
   Upstream code: Vite 8.4.1, Copyright (c) 2019-present, Yuxi (Evan) You and
-  Vite contributors, MIT licensed; see tooling/vite/LICENSE.md, retained
-  verbatim.
+  Vite contributors, MIT licensed; the vendored checkout and its LICENSE.md
+  live in tooling/lined/vite/, retained verbatim.
 ────────────────────────────────────────────────────────────────────────────
 
 ────────────────────────────────────────────────────────────────────────────

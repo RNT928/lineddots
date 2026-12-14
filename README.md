@@ -112,13 +112,14 @@ that app image on pushes to `master`, and again after each toolchain rebuild).
 The project config is [`lined.config.ts`](lined.config.ts); `lined` also carries
 the runtime the server uses (`lined env which node`).
 
-The `lined` binary that the `dev` and `build` tasks call is the vendored Vite
-fork in [`tooling/vite`](tooling/vite) — the tree that provides the `vite`
-specifier the React/Tailwind plugins import. That fork ships as source: `dist/`
-is build output, so on a clean checkout those tasks need the fork built first.
-The [`Dockerfile`](Dockerfile) gets it from the toolchain image — for the app
-build it swaps in the toolchain's own Vite core — so the reproducible path on a
-clean checkout is that image:
+The `vite` specifier that [`lined.config.ts`](lined.config.ts) and the
+React/Tailwind plugins import is Lined's own build tool: `@lined/core` in
+[`tooling/lined`](tooling/lined), which the toolchain builds from the vendored
+Vite sources. That is the whole Vite surface in this repo. Core is not on npm
+and its `dist/` is build output, so [`scripts/link-core.mjs`](scripts/link-core.mjs)
+links the built copy in place of `node_modules/vite` before `dev`, `build` and
+`typecheck` run. The [`Dockerfile`](Dockerfile) gets it from the toolchain
+image, so the reproducible path on a clean checkout is that image:
 
 ```bash
 # pulls ghcr.io/lineddots/lined-toolchain and builds the client + server image
@@ -159,9 +160,9 @@ lined run dev       # or `linedr dev`
 the `package.json` scripts. `lined dev` / `lined build` are the direct
 client-server commands behind those tasks.
 
-On a clean checkout the `dev` task needs the toolchain build first — the
-vendored Vite fork ships as source. See [Toolchain](#toolchain) for the Docker
-path while `lined` is not installed yet.
+On a clean checkout the `dev` task needs the toolchain build first: `vite` is
+`@lined/core`, and its `dist/` is build output. See [Toolchain](#toolchain) for
+the Docker path while `lined` is not installed yet.
 
 `lined run dev` runs two processes together (via `concurrently`):
 

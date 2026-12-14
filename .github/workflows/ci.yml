@@ -26,15 +26,10 @@ jobs:
         with:
           persist-credentials: false
       - run: lined install --frozen-lockfile
+      # `vite` is Lined's own core, built in the toolchain image: link it in.
+      - run: linedx scripts/link-core.mjs
       - run: lined run typecheck
       - run: lined run test:security
       - run: lined pm audit --level low
-      # `tooling/vite` ships as source, so `lined build` needs the toolchain's
-      # own core in its place — the same swap the Dockerfile makes.
-      - run: |
-          rm -rf tooling/vite
-          cp -r /toolchain/packages/core tooling/vite
-          rm -rf node_modules/vite
-          ln -s ../tooling/vite node_modules/vite
       - run: lined run build
       - run: lined run lint

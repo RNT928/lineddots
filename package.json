@@ -9,21 +9,24 @@
   },
   "scripts": {
     "engine:build": "linedx scripts/build-engine.mjs",
-    "predev": "linedx scripts/ensure-native.mjs",
+    "predev": "linedx scripts/ensure-native.mjs && linedx scripts/link-core.mjs",
     "dev": "concurrently -k -n web,server -c cyan,magenta \"lined\" \"linedx --watch server/index.ts\"",
-    "predev:lan": "linedx scripts/ensure-native.mjs && linedx scripts/lan-url.mjs",
+    "predev:lan": "linedx scripts/ensure-native.mjs && linedx scripts/lan-url.mjs && linedx scripts/link-core.mjs",
     "dev:lan": "concurrently -k -n web,server -c cyan,magenta \"lined --host\" \"linedx --watch server/index.ts\"",
     "predev:server": "linedx scripts/ensure-native.mjs",
+    "predev:web": "linedx scripts/link-core.mjs",
     "dev:web": "lined",
     "dev:server": "linedx --watch server/index.ts",
     "lan": "linedx scripts/lan-url.mjs",
     "netcode:load": "linedx scripts/netcode-load.ts",
     "bots:sim": "linedx scripts/bot-sim.ts",
+    "prebuild": "linedx scripts/link-core.mjs",
     "build": "lined build --config lined.config.ts",
     "preview": "lined preview",
     "start": "NODE_ENV=production linedx server/index.ts",
     "serve": "lined run build && lined run start",
     "lint": "eslint .",
+    "pretypecheck": "linedx scripts/link-core.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
     "test:security": "linedx --test tests/security.test.ts"
   },
@@ -55,8 +58,7 @@
     "globals": "^17.14.0",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
-    "typescript-eslint": "^8.74.0",
-    "vite": "file:tooling/vite"
+    "typescript-eslint": "^8.74.0"
   },
   "allowScripts": {
     "better-sqlite3": true,

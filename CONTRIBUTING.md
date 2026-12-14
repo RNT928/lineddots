@@ -22,9 +22,9 @@ lined run dev
 ```
 
 The dev server and bundler are `lined`, this repo's own toolchain (its upstream
-provenance is in `NOTICE`; the Vite fork it installs as the `vite` specifier
-lives in `tooling/vite`). That
-fork ships as source, so if `lined` is not available yet, use the
+provenance is in `NOTICE`). The `vite` specifier that the config and the plugins
+import is Lined's own core from `tooling/lined`. Core ships as source, so if
+`lined` is not available yet, use the
 [Toolchain](README.md#toolchain) section's Docker path.
 
 ## Before you open a PR

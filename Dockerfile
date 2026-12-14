@@ -30,20 +30,13 @@ WORKDIR /app
 # typescript-eslint 8 refuses the TypeScript 7 this project uses, and npm
 # stops with ERESOLVE without it.
 COPY package.json package-lock.json .npmrc ./
-COPY tooling/vite ./tooling/vite
 RUN lined install --frozen-lockfile
 COPY . .
-# The repo's `vite` is the dev fork in tooling/vite, but `lined` only builds a
-# project whose `vite` is the core package at the toolchain's own core version
-# ("Expected @lined/core@8.4.1000, but found vite@8.4.1"). The toolchain stage
-# built exactly that core, and node_modules/vite is a symlink into this
-# directory, so dropping the core in place makes the image build against the
-# toolchain's Vite instead of the fork. Dev keeps the fork, which needs no
-# toolchain build to run.
-RUN rm -rf tooling/vite && cp -r /toolchain/packages/core tooling/vite \
-    && rm -rf node_modules/vite && ln -s ../tooling/vite node_modules/vite
-# Our Vite fork resolves `lined.config.ts`; Lined only looks for
-# `vite.config.*`, so name the config explicitly for either.
+# The `vite` specifier that `lined.config.ts` and the React/Tailwind plugins
+# import is Lined's own core, built from the vendored Vite sources in the
+# toolchain stage. This links that build in place of node_modules/vite.
+RUN linedx scripts/link-core.mjs
+# `lined` looks for `vite.config.*`; this repo's config is `lined.config.ts`.
 RUN lined build --config lined.config.ts
 
 # --- still the build stage: production-only dependencies -------------------

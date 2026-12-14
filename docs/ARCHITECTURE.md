@@ -26,7 +26,7 @@ see [`lined-plan.md`](lined-plan.md).
                     └────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Dev:** the `lined` dev server (the vendored Vite fork in `tooling/vite`)
+- **Dev:** the `lined` dev server (Lined's own build tool, `@lined/core`)
   serves the client on `:5173` and proxies `/api` + `/ws` to the game server on
   `:8787`. One origin in the browser.
 - **Prod:** the game server serves the built client *and* both endpoints from a
