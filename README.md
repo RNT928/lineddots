@@ -114,12 +114,16 @@ the runtime the server uses (`lined env which node`).
 
 [`lined.config.ts`](lined.config.ts) imports `defineConfig` from `@lined/core`:
 Lined's own build tool in [`tooling/lined`](tooling/lined), built by the
-toolchain from the vendored Vite sources. The React and Tailwind plugins still
-import `vite`, and that name points at the same tree; it is the only Vite name
-left here. Core is not on npm and its `dist/` is build output, so
-[`scripts/link-core.mjs`](scripts/link-core.mjs) links the built copy as both
-`node_modules/@lined/core` and `node_modules/vite` before `dev`, `build` and
-`typecheck` run. The [`Dockerfile`](Dockerfile) gets it from the toolchain
+toolchain from the vendored Vite sources. Core is not on npm and its `dist/` is
+build output, so [`scripts/link-core.mjs`](scripts/link-core.mjs) links the
+built copy into `node_modules` before `dev`, `build` and `typecheck` run.
+
+No build-tool name but Lined's is left in the graph. The React and Tailwind
+plugins are published packages that import `vite` and `vite/internal`, so
+[`scripts/rebrand-plugins.mjs`](scripts/rebrand-plugins.mjs) rewrites those
+specifiers to `@lined/core` and `@lined/core/internal` in the installed tree.
+The plugins' own code and licence are untouched; only the name it resolves by
+changes. The [`Dockerfile`](Dockerfile) gets it from the toolchain
 image, so the reproducible path on a clean checkout is that image:
 
 ```bash

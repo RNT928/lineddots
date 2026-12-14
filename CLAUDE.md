@@ -10,9 +10,10 @@ Roadmap: `docs/ROADMAP.md`.
   installs (`--frozen-lockfile` in CI/Docker).
 - Dev and build run on `lined`, this repo's toolchain (vendored in
   `tooling/lined`; its upstream provenance is in `NOTICE`). `lined.config.ts`
-  imports `@lined/core`; the React and Tailwind plugins import `vite`, and both
-  names resolve to the same tree. Its `dist/` is build output and is not
-  committed, so on a clean checkout `scripts/link-core.mjs` links it into
+  imports `@lined/core`, and `scripts/rebrand-plugins.mjs` rewrites the `vite`
+  specifier inside the installed React and Tailwind plugins to `@lined/core`, so
+  no other build-tool name is in the graph. Its `dist/` is build output and is
+  not committed, so on a clean checkout `scripts/link-core.mjs` links it into
   `node_modules` first —
   build it through the Dockerfile / toolchain image (README “Toolchain”) instead
   of expecting `lined run build` to work.

@@ -32,9 +32,10 @@ WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 RUN lined install --frozen-lockfile
 COPY . .
-# `lined.config.ts` imports `@lined/core`, and the React/Tailwind plugins
-# import `vite`. Both are Lined's own core, built from the vendored Vite
-# sources in the toolchain stage; this links that build into node_modules.
+# `lined.config.ts` imports `@lined/core`: Lined's own core, built from the
+# vendored Vite sources in the toolchain stage. This links that build into
+# node_modules and rewrites the `vite` specifier inside the React and Tailwind
+# plugins to it.
 RUN linedx scripts/link-core.mjs
 RUN lined build --config lined.config.ts
 
