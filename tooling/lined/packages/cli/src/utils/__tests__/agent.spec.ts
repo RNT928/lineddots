@@ -213,7 +213,7 @@ class InMemoryFs {
   }
 }
 
-const AGENT_TEMPLATE = ['<!--VITE PLUS START-->', 'template block', '<!--VITE PLUS END-->'].join(
+const AGENT_TEMPLATE = ['<!--LINED START-->', 'template block', '<!--LINED END-->'].join(
   '\n',
 );
 
@@ -430,19 +430,40 @@ describe('replaceMarkedAgentInstructionsSection', () => {
   it('replaces the marker block when markers are present in both files', () => {
     const existing = [
       '# Local instructions',
+      '<!--LINED START-->',
+      'old block',
+      '<!--LINED END-->',
+      '# Footer',
+    ].join('\n');
+    const incoming = ['<!--LINED START-->', 'new block', '<!--LINED END-->'].join('\n');
+
+    expect(replaceMarkedAgentInstructionsSection(existing, incoming)).toBe(
+      [
+        '# Local instructions',
+        '<!--LINED START-->',
+        'new block',
+        '<!--LINED END-->',
+        '# Footer',
+      ].join('\n'),
+    );
+  });
+
+  it('rewrites a block an older release left with the Vite+ markers', () => {
+    const existing = [
+      '# Local instructions',
       '<!--VITE PLUS START-->',
       'old block',
       '<!--VITE PLUS END-->',
       '# Footer',
     ].join('\n');
-    const incoming = ['<!--VITE PLUS START-->', 'new block', '<!--VITE PLUS END-->'].join('\n');
+    const incoming = ['<!--LINED START-->', 'new block', '<!--LINED END-->'].join('\n');
 
     expect(replaceMarkedAgentInstructionsSection(existing, incoming)).toBe(
       [
         '# Local instructions',
-        '<!--VITE PLUS START-->',
+        '<!--LINED START-->',
         'new block',
-        '<!--VITE PLUS END-->',
+        '<!--LINED END-->',
         '# Footer',
       ].join('\n'),
     );
@@ -452,7 +473,7 @@ describe('replaceMarkedAgentInstructionsSection', () => {
     expect(
       replaceMarkedAgentInstructionsSection(
         'no markers here',
-        '<!--VITE PLUS START-->\nnew\n<!--VITE PLUS END-->',
+        '<!--LINED START-->\nnew\n<!--LINED END-->',
       ),
     ).toBeUndefined();
   });
@@ -547,9 +568,9 @@ describe('writeAgentInstructions symlink behavior', () => {
     const targetPath = path.join(dir, 'AGENTS.md');
     const existing = [
       '# Local',
-      '<!--VITE PLUS START-->',
+      '<!--LINED START-->',
       'old block',
-      '<!--VITE PLUS END-->',
+      '<!--LINED END-->',
     ].join('\n');
     await mockFs.writeFile(targetPath, existing);
 
@@ -605,7 +626,7 @@ describe('hasExistingAgentInstructions', () => {
     const dir = await createProjectDir();
     await mockFs.writeFile(
       path.join(dir, 'AGENTS.md'),
-      '<!--VITE PLUS START-->\ncontent\n<!--VITE PLUS END-->',
+      '<!--LINED START-->\ncontent\n<!--LINED END-->',
     );
     expect(hasExistingAgentInstructions(dir)).toBe(true);
   });
@@ -614,7 +635,7 @@ describe('hasExistingAgentInstructions', () => {
     const dir = await createProjectDir();
     await mockFs.writeFile(
       path.join(dir, 'CLAUDE.md'),
-      '<!--VITE PLUS START-->\ncontent\n<!--VITE PLUS END-->',
+      '<!--LINED START-->\ncontent\n<!--LINED END-->',
     );
     expect(hasExistingAgentInstructions(dir)).toBe(true);
   });

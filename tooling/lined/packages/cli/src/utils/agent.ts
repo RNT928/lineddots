@@ -77,8 +77,13 @@ const AGENT_DEFAULT_ID = 'agents' satisfies AgentId;
 const AGENT_STANDARD_PATH = 'AGENTS.md';
 export const COPILOT_AGENT_ID = 'copilot' satisfies AgentId;
 export const COPILOT_SETUP_WORKFLOW_PATH = '.github/workflows/copilot-setup-steps.yml';
-const AGENT_INSTRUCTIONS_START_MARKER = '<!--VITE PLUS START-->';
-const AGENT_INSTRUCTIONS_END_MARKER = '<!--VITE PLUS END-->';
+const AGENT_INSTRUCTIONS_START_MARKER = '<!--LINED START-->';
+const AGENT_INSTRUCTIONS_END_MARKER = '<!--LINED END-->';
+// Files written by an older Lined release carry the Vite+ markers. Read those
+// too, so an update replaces that block in place instead of adding a second one.
+const LEGACY_AGENT_INSTRUCTIONS_MARKERS = [
+  ['<!--VITE PLUS START-->', '<!--VITE PLUS END-->'],
+] as const;
 
 const AGENT_ALIASES = Object.fromEntries(
   AGENTS.flatMap((option) =>
@@ -204,7 +209,7 @@ export function hasExistingAgentInstructions(projectRoot: string): boolean {
   }
   for (const targetPath of targetPaths) {
     const content = fs.readFileSync(path.join(projectRoot, targetPath), 'utf8');
-    if (content.includes(AGENT_INSTRUCTIONS_START_MARKER)) {
+    if (linedMarkedRange(content)) {
       return true;
     }
   }
@@ -589,11 +594,7 @@ function normalizeAgentName(value: string) {
 }
 
 export function replaceMarkedAgentInstructionsSection(existing: string, incoming: string) {
-  const existingRange = getMarkedRange(
-    existing,
-    AGENT_INSTRUCTIONS_START_MARKER,
-    AGENT_INSTRUCTIONS_END_MARKER,
-  );
+  const existingRange = linedMarkedRange(existing);
   if (!existingRange) {
     return undefined;
   }
@@ -668,6 +669,26 @@ async function getExistingPathKind(filePath: string) {
     return 'missing' as const;
   }
   return stat.isSymbolicLink() ? ('symlink' as const) : ('file' as const);
+}
+
+// The block this release writes, or the one an earlier release wrote. A file
+// with the old markers is rewritten with the new ones, keeping its position.
+function linedMarkedRange(content: string) {
+  const current = getMarkedRange(
+    content,
+    AGENT_INSTRUCTIONS_START_MARKER,
+    AGENT_INSTRUCTIONS_END_MARKER,
+  );
+  if (current) {
+    return current;
+  }
+  for (const [startMarker, endMarker] of LEGACY_AGENT_INSTRUCTIONS_MARKERS) {
+    const legacy = getMarkedRange(content, startMarker, endMarker);
+    if (legacy) {
+      return legacy;
+    }
+  }
+  return undefined;
 }
 
 function getMarkedRange(content: string, startMarker: string, endMarker: string) {

@@ -103,7 +103,7 @@ Behavior:
 1. Built-in husky-compatible install logic (reimplementation of husky v9, not a bundled dependency)
 2. Sets `core.hooksPath` to `<hooks-dir>/_` (default: `.lined-hooks/_`)
 3. Creates hook scripts in `<hooks-dir>/_/` that source the user-defined hooks in `<hooks-dir>/`
-4. Agent instructions: silently updates existing files that contain Lined markers (`<!--VITE PLUS START-->`) when content is outdated. Never creates new agent files. Skipped with `--hooks-only`.
+4. Agent instructions: silently updates existing files that contain Lined markers (`<!--LINED START-->`) when content is outdated. Never creates new agent files. Skipped with `--hooks-only`.
 5. Safe to run multiple times (idempotent)
 6. Exits 0 and skips hooks if `LINED_GIT_HOOKS=0`, `VITE_GIT_HOOKS=0` (deprecated alias), or `HUSKY=0` environment variable is set (backwards compatible)
 7. Exits 0 and skips hooks if `.git` directory doesn't exist (safe during `npm install` in consumer projects)

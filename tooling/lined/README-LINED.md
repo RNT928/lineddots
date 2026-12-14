@@ -60,9 +60,14 @@ resulting trees are committed again.
 | `@voidzero-dev/vite-plus-core` / `-prompts` / `-tools` | `@lined/core` / `@lined/prompts` / `@lined/tools` |
 | `create-vite-plus` | `create-lined` |
 | `vitePlus` config key, `VITE_PLUS` | `lined`, `LINED` |
+| `<!--VITE PLUS START/END-->` markers in `AGENTS.md` | `<!--LINED START/END-->` |
 | `Vite+` product name | `Lined` |
 | `voidzero-dev/vite-plus`, `viteplus.dev`, `vite.plus` | `lineddots/lined`, `lineddots.up.railway.app` |
 | `voidzero-dev/setup-vp` | `lineddots/setup-lined` |
+
+An `AGENTS.md` written by an older release still carries the old markers. Lined reads
+them, so the next update replaces that block where it stands instead of adding a
+second one, and the file ends up with the new markers.
 
 ## What the rebrand leaves alone
 
