@@ -12,7 +12,9 @@
 // public API reads: a leaderboard, recent matches, and a short description of
 // the site. Nothing here writes, and nothing needs a session.
 
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import { getLeaderboard, getRecentMatches } from './db';
 import { siteOrigin } from './api-catalog';
@@ -472,6 +474,74 @@ agentEndpointsRouter.get('/.well-known/ai-catalog.json', (req, res) => {
           'how should an agent crawl the Lined site',
           'how do I read the Lined leaderboard',
         ],
+      },
+    ],
+  });
+});
+
+// Web Bot Auth: the directory of public keys this site signs its own bot and
+// agent requests with (draft-meunier-http-message-signatures-directory). One
+// Ed25519 key per install, kept in the data directory so the key id in every
+// signature stays the same across restarts. Nothing here signs a request by
+// itself; a caller that sends one signs with the private half and names this URL
+// in `Signature-Agent`, so a receiving site can fetch the key and check it.
+type BotKey = { x: string; kid: string; created: number };
+let botKey: BotKey | undefined;
+
+function webBotAuthKey(): BotKey {
+  if (botKey) return botKey;
+  const dir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(process.cwd(), 'data');
+  const file = path.join(dir, 'webbotauth-key.pem');
+  let pem: string | undefined;
+  try {
+    pem = fs.readFileSync(file, 'utf8');
+  } catch {
+    pem = undefined;
+  }
+  if (!pem) {
+    const { privateKey } = generateKeyPairSync('ed25519');
+    pem = privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+    try {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(file, pem, { mode: 0o600 });
+    } catch (err) {
+      console.warn(`[webbotauth] could not persist ${file}: ${(err as Error).message}`);
+    }
+  }
+  const publicKey = createPublicKey(createPrivateKey(pem));
+  const jwk = publicKey.export({ format: 'jwk' }) as { x?: string };
+  const x = jwk.x ?? '';
+  // RFC 7638 thumbprint of an Ed25519 key: the sha256 of {"crv","kty","x"} in
+  // that order, base64url.
+  const kid = createHash('sha256')
+    .update(JSON.stringify({ crv: 'Ed25519', kty: 'OKP', x }))
+    .digest('base64url');
+  let created = Math.floor(Date.now() / 1000);
+  try {
+    created = Math.floor(fs.statSync(file).mtimeMs / 1000);
+  } catch {
+    // keep now
+  }
+  botKey = { x, kid, created };
+  return botKey;
+}
+
+agentEndpointsRouter.get('/.well-known/http-message-signatures-directory', (_req, res) => {
+  const key = webBotAuthKey();
+  res.setHeader('Content-Type', 'application/http-message-signatures-directory+json; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.json({
+    keys: [
+      {
+        kty: 'OKP',
+        crv: 'Ed25519',
+        x: key.x,
+        kid: key.kid,
+        use: 'sig',
+        alg: 'Ed25519',
+        nbf: key.created,
+        exp: key.created + 365 * 24 * 60 * 60,
       },
     ],
   });

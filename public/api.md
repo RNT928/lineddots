@@ -82,6 +82,7 @@ press-and-hold plus a proof of work, which a plain HTTP client cannot pass. See
 | Signing keys | `https://lineddots.win/.well-known/jwks.json` |
 | Revocation (RFC 7009) | `POST https://lineddots.win/oauth/revoke` |
 | Personal Agent Protocol discovery | `https://lineddots.win/.well-known/poppy.json` |
+| Web Bot Auth key directory | `https://lineddots.win/.well-known/http-message-signatures-directory` |
 | MCP server card | `https://lineddots.win/.well-known/mcp/server-card.json` |
 | MCP endpoint | `POST https://lineddots.win/mcp` |
 | A2A agent card | `https://lineddots.win/.well-known/agent-card.json` |
