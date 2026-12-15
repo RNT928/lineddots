@@ -6,8 +6,8 @@
 // the wider internet leaves through the same provider account mail uses, and
 // says so plainly while that is not configured.
 //
-// Every call goes through `apiFetch` like any other /api call. Bodies are
-// rendered as text, never as HTML.
+// Every call goes through `apiFetch`, so the split deployment routes it like any
+// other /api call. Bodies are rendered as text, never as HTML.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { LoginModal, useAuth } from '../auth';

@@ -14,7 +14,7 @@ values below.
 | Name | `Lined` (any name) |
 | Access client ID | the Client ID of a Cloudflare Access service token |
 | Access client secret | the Client Secret of the same token |
-| REST API URL | `https://lineddots.win/posture` |
+| REST API URL | `https://posture.lined.win/` |
 | Polling frequency | `1h` (or any interval you like) |
 
 ## 1. What the score means
@@ -35,8 +35,9 @@ proves, for example `Lined account verified`, and use `Score` `>= 100`.
 
 ## 2. Before you start
 
-- `lineddots.win` must answer through its tunnel (`TUNNEL_TOKEN`).
-- The main container needs two values from Cloudflare:
+- `posture.lined.win` must answer through its tunnel (`provider` container,
+  `PROVIDER_TUNNEL_TOKEN`). See [CONTAINERS.md](CONTAINERS.md).
+- The `provider` container needs two values from Cloudflare:
 
 ```
 CF_ACCESS_TEAM_DOMAIN=yourteam.cloudflareaccess.com
@@ -52,7 +53,7 @@ a stranger's POST without them.
 1. Zero Trust → **Access → Service credentials → Service Tokens → Create**. Copy
    the Client ID and Client Secret once; Cloudflare never shows the secret again.
 2. Zero Trust → **Access → Applications → Add an application → Self-hosted**.
-   - Application domain: `lineddots.win/posture`.
+   - Application domain: `posture.lined.win`.
    - Policy: action **Service Auth**, rule **Include → Service Token →** the token
      you just made. (Not `Allow`: an `Allow` policy lets a browser session in.)
 3. On the application's **Overview**, copy the **Application Audience (AUD)
@@ -96,11 +97,11 @@ Lined answers one entry per `device_id`:
 
 ## 7. Check it
 
-- `curl https://lineddots.win/posture` → the score table and the expected endpoint.
+- `curl https://posture.lined.win/` → the score table and the expected endpoint.
 - From a terminal with the service token:
 
 ```
-curl -sS https://lineddots.win/posture \
+curl -sS https://posture.lined.win/ \
   -H "CF-Access-Client-Id: <client id>" \
   -H "CF-Access-Client-Secret: <client secret>" \
   -H "content-type: application/json" \
@@ -110,7 +111,7 @@ curl -sS https://lineddots.win/posture \
 The answer is `{"result":{"test":{"s2s_id":"","score":100}}}`. A made-up address
 gives `0`.
 
-- The server logs one line per poll: how many devices were verified,
+- The container logs one line per poll: how many devices were verified,
   unverified and unknown. No address is ever logged.
 
 ## Limits

@@ -8,7 +8,7 @@
 //
 // The contract (Cloudflare: Custom device posture integration):
 //
-//   POST /posture     { "devices": [ { "device_id", "email", "hostname", … } ] }
+//   POST /            { "devices": [ { "device_id", "email", "hostname", … } ] }
 //   200               { "result": { "<device_id>": { "s2s_id": "", "score": 0-100 } } }
 //
 // Authentication: the endpoint sits behind a Cloudflare Access application with
@@ -156,7 +156,8 @@ function readDevices(body: unknown): Device[] {
 
 const polls = new RateLimiter(MAX_POLLS_PER_MINUTE, 60_000);
 
-// A poll at `/posture`.
+// A poll, at `/` or `/posture` (both are accepted so a trailing path in the
+// dashboard's REST API URL still works).
 const poll = async (req: Request, res: Response): Promise<void> => {
   const now = Date.now();
   if (!polls.allow(clientIp(req), now)) {
@@ -200,7 +201,7 @@ const describe = (_req: Request, res: Response): void => {
   res.json({
     provider: 'lined',
     kind: 'cloudflare-one-custom-device-posture',
-    endpoint: 'POST /posture',
+    endpoint: 'POST /',
     auth: 'Cloudflare Access JWT (Cf-Access-Jwt-Assertion)',
     scores: {
       '100': 'the address belongs to a verified Lined account',
@@ -210,7 +211,10 @@ const describe = (_req: Request, res: Response): void => {
   });
 };
 
-export function createProviderRouter(): Router {
+// `root` is true when this container serves nothing else, so the poll answers at
+// `/`. A single container that also serves the site keeps it at `/posture`: a
+// bare `GET /` there is the home page.
+export function createProviderRouter(options: { root?: boolean } = {}): Router {
   const router = Router();
   const json = express.json({ limit: '1mb' });
   const handle = (req: Request, res: Response, next: (err?: unknown) => void): void => {
@@ -218,5 +222,9 @@ export function createProviderRouter(): Router {
   };
   router.post('/posture', json, handle);
   router.get('/posture', describe);
+  if (options.root) {
+    router.post('/', json, handle);
+    router.get('/', describe);
+  }
   return router;
 }
