@@ -1,10 +1,12 @@
 # syntax=docker/dockerfile:1
 #
-# Lined — the server-only image for the split stack.
+# Lined — the server-only image for one split-stack service.
 #
-# It runs one part per container: auth, player, economy, moderation, chat or
-# replays. `docker-compose.yml` sets `LINED_SERVICES` for each one. The image has
-# no client bundle and no `dist/`, so it builds fast and stays small.
+# Each service uses this file with its own `LINED_SERVICES` build argument and
+# its own image: lined-auth, lined-player, lined-economy, lined-moderation,
+# lined-chat and lined-replays. The Dockerfile bakes the part into the image, so
+# the running container does not need the env var. The image has no client bundle
+# and no `dist/`, so it builds fast and stays small.
 #
 # The site keeps its own image (`Dockerfile`, ghcr.io/lineddots/lineddots) because
 # it serves the client. The provider, game and database keep their own images too.
@@ -25,13 +27,18 @@ RUN lined install --frozen-lockfile --prod
 
 # --- runtime ------------------------------------------------------------------
 FROM toolchain AS runtime
+ARG LINED_SERVICES
 WORKDIR /app
+# The service part is fixed at build time: auth, player, economy, moderation,
+# chat or replays. The build fails if the arg is missing.
+RUN test -n "$LINED_SERVICES"
 # The entrypoint otherwise turns `server/index.ts` into the in-place release
 # supervisor (scripts/supervisor.mjs), which this image does not ship: a service
 # container is replaced by a deploy. LINED_SUPERVISOR=0 keeps the direct start.
 ENV NODE_ENV=production \
     PORT=8787 \
     LINED_HOME=/opt/lined \
+    LINED_SERVICES=${LINED_SERVICES} \
     LINED_SUPERVISOR=0
 # gosu: the entrypoint fixes ownership of the data directory as root, then drops
 # to the unprivileged user. The toolchain image creates that user as `node`.
@@ -78,6 +85,4 @@ COPY scripts/docker-entrypoint.sh /usr/local/bin/lined-entrypoint
 RUN chmod 755 /usr/local/bin/lined-entrypoint
 ENTRYPOINT ["lined-entrypoint"]
 EXPOSE 8787
-# `LINED_SERVICES` comes from the compose service. Without it the server runs
-# every part, which is not what this image is for, so compose always sets it.
 CMD ["linedx", "server/index.ts"]

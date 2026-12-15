@@ -206,9 +206,10 @@ To split the system across containers — site, sign-in, player data, economy,
 moderation, chat, replays, two match servers and the database, each on its own
 subdomain behind its own Cloudflare tunnel — run
 [`docker-compose.yml`](docker-compose.yml) and follow
-[`docs/CONTAINERS.md`](docs/CONTAINERS.md). The site uses the main image; the
-other app containers use [`service.Dockerfile`](service.Dockerfile), the match
-server uses [`game.Dockerfile`](game.Dockerfile), and the database uses
+[`docs/CONTAINERS.md`](docs/CONTAINERS.md). Each service has its own image: the
+site uses the main image, the other app containers each build from
+[`service.Dockerfile`](service.Dockerfile), the match server uses
+[`game.Dockerfile`](game.Dockerfile), and the database uses
 [`db.Dockerfile`](db.Dockerfile).
 
 ### Native Windows app (`.exe`)

@@ -22,39 +22,52 @@ Nothing publishes a port. Each container dials out to Cloudflare, and Cloudflare
 sends the traffic back in, so the host needs no open inbound port and no public
 IP.
 
-Five images:
+Ten images:
 
-| Image | Dockerfile | Containers |
+| Image | Dockerfile | Container |
 | --- | --- | --- |
 | `ghcr.io/lineddots/lineddots` | [`Dockerfile`](../Dockerfile) | site — the client, the shell, the core API and its own matches |
-| `ghcr.io/lineddots/lined-service` | [`service.Dockerfile`](../service.Dockerfile) | auth, player, economy, moderation, chat, replays — server only, no client, no `dist/` |
+| `ghcr.io/lineddots/lined-auth` | [`service.Dockerfile`](../service.Dockerfile) | auth — sign in, 2FA, passkeys, email |
+| `ghcr.io/lineddots/lined-player` | [`service.Dockerfile`](../service.Dockerfile) | player — stats, profile, shop, ranked |
+| `ghcr.io/lineddots/lined-economy` | [`service.Dockerfile`](../service.Dockerfile) | economy — inventory, cases, market, trades |
+| `ghcr.io/lineddots/lined-moderation` | [`service.Dockerfile`](../service.Dockerfile) | moderation — verdict, anti-cheat, feedback |
+| `ghcr.io/lineddots/lined-chat` | [`service.Dockerfile`](../service.Dockerfile) | chat — chat API and socket |
+| `ghcr.io/lineddots/lined-replays` | [`service.Dockerfile`](../service.Dockerfile) | replays — replay upload and download |
 | `ghcr.io/lineddots/lined-provider` | [`provider.Dockerfile`](../provider.Dockerfile) | provider — the Cloudflare posture poll, no client, no `dist/` |
 | `ghcr.io/lineddots/lined-game` | [`game.Dockerfile`](../game.Dockerfile) | game, game2 — the match server only, no client, no `dist/` |
 | `ghcr.io/lineddots/lined-db` | [`db.Dockerfile`](../db.Dockerfile) | db — PostgreSQL plus its tunnel connector |
 
-GitHub's **Packages** list shows published images, not running containers. Four
-images cover eleven containers, because seven services run the same app image, so
-the list stays short on purpose. The workflows publish them:
+GitHub's **Packages** list shows published images, not running containers. Each
+service has its own image, so the package name matches the service. The
+workflows publish them:
 
 | Package | Workflow | Rebuilds when |
 | --- | --- | --- |
 | `lined-toolchain` | [`toolchain.yml`](../.github/workflows/toolchain.yml) | `tooling/lined` or `toolchain.Dockerfile` changes |
 | `lineddots` | [`image.yml`](../.github/workflows/image.yml) | any push to `master`, or a new toolchain |
-| `lined-service` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
+| `lined-auth` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
+| `lined-player` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
+| `lined-economy` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
+| `lined-moderation` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
+| `lined-chat` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
+| `lined-replays` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-provider` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-game` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-db` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 
 `docker compose up --build` builds the images locally under those same names;
 `docker compose up` pulls them instead. Set `LINED_APP_IMAGE`,
-`LINED_SERVICE_IMAGE`, `LINED_PROVIDER_IMAGE`, `LINED_GAME_IMAGE` or
-`LINED_DB_IMAGE` to use another registry.
+`LINED_AUTH_IMAGE`, `LINED_PLAYER_IMAGE`, `LINED_ECONOMY_IMAGE`,
+`LINED_MODERATION_IMAGE`, `LINED_CHAT_IMAGE`, `LINED_REPLAYS_IMAGE`,
+`LINED_PROVIDER_IMAGE`, `LINED_GAME_IMAGE` or `LINED_DB_IMAGE` to use another
+registry.
 
 ## 1. One container serves one part
 
-A container serves only the parts its `LINED_SERVICES` names. Unset means `all`:
-one process serves everything, which is the single-container server. Nothing in
-the stack serves "all" — that is the point of the split.
+Each service image bakes its `LINED_SERVICES` value into the image at build time.
+The site gets `web,api,game` from `docker-compose.yml`. Unset on the main image
+means `all`: one process serves everything, which is the single-container server.
+Nothing in the stack serves "all" — that is the point of the split.
 
 | Container | `LINED_SERVICES` | Serves | Does not serve |
 | --- | --- | --- | --- |
@@ -205,8 +218,8 @@ once before pulling (`docker compose pull` instead of `--build`):
 echo "<a token with read:packages>" | docker login ghcr.io -u <your-user> --password-stdin
 ```
 
-The site uses `lineddots`. The other app containers use `lined-service`, which
-compose builds once (`auth`) and reuses.
+The site uses `lineddots`. Each other app container has its own image, built from
+`service.Dockerfile` with its own `LINED_SERVICES` value.
 
 `SELF_UPDATE=0` is set on purpose. The supervisor replays the app without
 replacing the container, which is right for one container that owns the port.

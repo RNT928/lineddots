@@ -1,18 +1,21 @@
 name: Containers
 
 # Publishes the images the site image does not cover. The site image itself
-# (ghcr.io/lineddots/lineddots) comes from image.yml; these have their own
-# Dockerfiles, so they are built and pushed here:
+# (ghcr.io/lineddots/lineddots) comes from image.yml; these are built and
+# pushed here:
 #
-#   ghcr.io/lineddots/lined-service   service.Dockerfile  — auth, player, economy,
-#                                                          moderation, chat, replays
+#   ghcr.io/lineddots/lined-auth      service.Dockerfile  — sign in, 2FA, passkeys, email
+#   ghcr.io/lineddots/lined-player    service.Dockerfile  — stats, profile, shop, ranked
+#   ghcr.io/lineddots/lined-economy   service.Dockerfile  — inventory, cases, market, trades
+#   ghcr.io/lineddots/lined-moderation service.Dockerfile — verdict, anti-cheat, feedback
+#   ghcr.io/lineddots/lined-chat      service.Dockerfile  — chat API and socket
+#   ghcr.io/lineddots/lined-replays   service.Dockerfile  — replay upload and download
 #   ghcr.io/lineddots/lined-provider  provider.Dockerfile — the Cloudflare posture endpoint
 #   ghcr.io/lineddots/lined-game      game.Dockerfile     — a match server, no client
 #   ghcr.io/lineddots/lined-db        db.Dockerfile       — PostgreSQL + tunnel
 #
-# GitHub's "Packages" list shows published images, not running containers: the
-# compose stack runs one container per service, and several services reuse one
-# image. See docs/CONTAINERS.md for the mapping.
+# GitHub's "Packages" list shows published images, not running containers: one
+# package per service. See docs/CONTAINERS.md for the mapping.
 #
 # The game image starts FROM the published toolchain image, so it is built only
 # once that image exists; a push that changes the toolchain waits for the
@@ -50,18 +53,42 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: lined-service
+          - name: lined-auth
             file: service.Dockerfile
-            scope: service
+            scope: service-auth
+            services: auth
+          - name: lined-player
+            file: service.Dockerfile
+            scope: service-player
+            services: player
+          - name: lined-economy
+            file: service.Dockerfile
+            scope: service-economy
+            services: economy
+          - name: lined-moderation
+            file: service.Dockerfile
+            scope: service-moderation
+            services: moderation
+          - name: lined-chat
+            file: service.Dockerfile
+            scope: service-chat
+            services: chat
+          - name: lined-replays
+            file: service.Dockerfile
+            scope: service-replays
+            services: replays
           - name: lined-provider
             file: provider.Dockerfile
             scope: provider
+            services: provider
           - name: lined-game
             file: game.Dockerfile
             scope: game
+            services: game
           - name: lined-db
             file: db.Dockerfile
             scope: db
+            services: db
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -122,6 +149,7 @@ jobs:
             --platform linux/amd64 \
             --file "${{ matrix.file }}" \
             --build-arg "TOOLCHAIN_IMAGE=$TOOLCHAIN_IMAGE:latest" \
+            --build-arg "LINED_SERVICES=${{ matrix.services }}" \
             --tag "$image:latest" \
             --tag "$image:sha-${GITHUB_SHA::12}" \
             --cache-from "type=gha,scope=${{ matrix.scope }}" \

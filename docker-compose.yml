@@ -22,19 +22,23 @@
 # on the compose network as `db:5432`, and the tunnel is for a human with psql,
 # a backup job or a migration. The password still guards every remote login.
 #
-# Five images, published to GitHub Container Registry by the Image and
+# Ten images, published to GitHub Container Registry by the Image and
 # Containers workflows:
 #   ghcr.io/lineddots/lineddots     Dockerfile           site (client + core API + its matches)
-#   ghcr.io/lineddots/lined-service service.Dockerfile  auth, player, economy,
-#                                                        moderation, chat, replays
-#                                                        (server only, no client)
+#   ghcr.io/lineddots/lined-auth     service.Dockerfile  auth
+#   ghcr.io/lineddots/lined-player   service.Dockerfile  player
+#   ghcr.io/lineddots/lined-economy  service.Dockerfile  economy
+#   ghcr.io/lineddots/lined-moderation service.Dockerfile moderation
+#   ghcr.io/lineddots/lined-chat     service.Dockerfile  chat
+#   ghcr.io/lineddots/lined-replays  service.Dockerfile  replays
 #   ghcr.io/lineddots/lined-provider provider.Dockerfile provider (no client)
 #   ghcr.io/lineddots/lined-game     game.Dockerfile     game, game2 (no client)
 #   ghcr.io/lineddots/lined-db       db.Dockerfile       db (PostgreSQL + a tunnel)
 # `docker compose up --build` builds them locally under these names; plain
-# `docker compose up` pulls them. Point LINED_APP_IMAGE / LINED_SERVICE_IMAGE /
-# LINED_PROVIDER_IMAGE / LINED_GAME_IMAGE / LINED_DB_IMAGE somewhere else to use
-# your own registry.
+# `docker compose up` pulls them. Each image var (LINED_APP_IMAGE,
+# LINED_AUTH_IMAGE, LINED_PLAYER_IMAGE, LINED_ECONOMY_IMAGE,
+# LINED_MODERATION_IMAGE, LINED_CHAT_IMAGE, LINED_REPLAYS_IMAGE,
+# LINED_PROVIDER_IMAGE, LINED_GAME_IMAGE, LINED_DB_IMAGE) can point elsewhere.
 #
 # Use:
 #   cp .env.stack.example .env
@@ -127,12 +131,12 @@ services:
   # one and the step that consumes it must be the same container. The session
   # cookie belongs to COOKIE_DOMAIN, so the site stays signed in.
   auth:
-    # The service image is built once here and reused by player, economy,
-    # moderation, chat and replays.
     build:
       context: .
       dockerfile: service.Dockerfile
-    image: ${LINED_SERVICE_IMAGE:-ghcr.io/lineddots/lined-service:latest}
+      args:
+        LINED_SERVICES: auth
+    image: ${LINED_AUTH_IMAGE:-ghcr.io/lineddots/lined-auth:latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -141,7 +145,6 @@ services:
         condition: service_started
     environment:
       <<: *lined-env
-      LINED_SERVICES: auth
       TUNNEL_TOKEN: ${AUTH_TUNNEL_TOKEN:?set AUTH_TUNNEL_TOKEN}
     volumes:
       - lined-auth-data:/app/data
@@ -155,7 +158,12 @@ services:
   # The player's own data. Reads and writes the store; holds no live socket
   # state, so it can restart or scale on its own.
   player:
-    image: ${LINED_SERVICE_IMAGE:-ghcr.io/lineddots/lined-service:latest}
+    build:
+      context: .
+      dockerfile: service.Dockerfile
+      args:
+        LINED_SERVICES: player
+    image: ${LINED_PLAYER_IMAGE:-ghcr.io/lineddots/lined-player:latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -164,7 +172,6 @@ services:
         condition: service_started
     environment:
       <<: *lined-env
-      LINED_SERVICES: player
       TUNNEL_TOKEN: ${PLAYER_TUNNEL_TOKEN:?set PLAYER_TUNNEL_TOKEN}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
@@ -176,7 +183,12 @@ services:
   # Credits and items: inventory, cases, inbox, market, trades. Same shape as
   # `player`: the store is the only state.
   economy:
-    image: ${LINED_SERVICE_IMAGE:-ghcr.io/lineddots/lined-service:latest}
+    build:
+      context: .
+      dockerfile: service.Dockerfile
+      args:
+        LINED_SERVICES: economy
+    image: ${LINED_ECONOMY_IMAGE:-ghcr.io/lineddots/lined-economy:latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -185,7 +197,6 @@ services:
         condition: service_started
     environment:
       <<: *lined-env
-      LINED_SERVICES: economy
       TUNNEL_TOKEN: ${ECONOMY_TUNNEL_TOKEN:?set ECONOMY_TUNNEL_TOKEN}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
@@ -197,7 +208,12 @@ services:
   # Trust and safety: the verdict review queue, anti-cheat reports, telemetry and
   # feedback. The queue's sweeper runs here, once, not on every container.
   moderation:
-    image: ${LINED_SERVICE_IMAGE:-ghcr.io/lineddots/lined-service:latest}
+    build:
+      context: .
+      dockerfile: service.Dockerfile
+      args:
+        LINED_SERVICES: moderation
+    image: ${LINED_MODERATION_IMAGE:-ghcr.io/lineddots/lined-moderation:latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -206,7 +222,6 @@ services:
         condition: service_started
     environment:
       <<: *lined-env
-      LINED_SERVICES: moderation
       TUNNEL_TOKEN: ${MODERATION_TUNNEL_TOKEN:?set MODERATION_TUNNEL_TOKEN}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
@@ -231,7 +246,6 @@ services:
         condition: service_started
     environment:
       <<: *lined-env
-      LINED_SERVICES: provider
       # From Cloudflare Zero Trust: the team domain and the Access app's audience
       # tag. Without both, the provider refuses every poll.
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
@@ -245,10 +259,13 @@ services:
       retries: 3
 
   chat:
-    image: ${LINED_SERVICE_IMAGE:-ghcr.io/lineddots/lined-service:latest}
+    build:
+      context: .
+      dockerfile: service.Dockerfile
+      args:
+        LINED_SERVICES: chat
+    image: ${LINED_CHAT_IMAGE:-ghcr.io/lineddots/lined-chat:latest}
     restart: unless-stopped
-    # `site` carries the build for every app container: wait for it, so the image
-    # exists before this container starts.
     depends_on:
       db:
         condition: service_healthy
@@ -256,7 +273,6 @@ services:
         condition: service_started
     environment:
       <<: *lined-env
-      LINED_SERVICES: chat
       TUNNEL_TOKEN: ${CHAT_TUNNEL_TOKEN:?set CHAT_TUNNEL_TOKEN}
     volumes:
       - lined-chat-data:/app/data
@@ -272,7 +288,12 @@ services:
   # container they never queue behind the API, and their tunnel can have its own
   # Cloudflare cache rule.
   replays:
-    image: ${LINED_SERVICE_IMAGE:-ghcr.io/lineddots/lined-service:latest}
+    build:
+      context: .
+      dockerfile: service.Dockerfile
+      args:
+        LINED_SERVICES: replays
+    image: ${LINED_REPLAYS_IMAGE:-ghcr.io/lineddots/lined-replays:latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -281,7 +302,6 @@ services:
         condition: service_started
     environment:
       <<: *lined-env
-      LINED_SERVICES: replays
       TUNNEL_TOKEN: ${REPLAYS_TUNNEL_TOKEN:?set REPLAYS_TUNNEL_TOKEN}
     volumes:
       - lined-replays-data:/app/data
@@ -305,7 +325,6 @@ services:
         condition: service_started
     environment:
       <<: *lined-env
-      LINED_SERVICES: game
       LINED_ROLE: game
       # The address the browser opens the match socket on: this container.
       LINED_PUBLIC_URL: ${LINED_GAME_ORIGIN:?set LINED_GAME_ORIGIN}
@@ -333,7 +352,6 @@ services:
         condition: service_started
     environment:
       <<: *lined-env
-      LINED_SERVICES: game
       LINED_ROLE: game
       LINED_PUBLIC_URL: ${LINED_GAME2_ORIGIN:?set LINED_GAME2_ORIGIN}
       LINED_NODE_CAPACITY: ${LINED_NODE_CAPACITY:-120}
