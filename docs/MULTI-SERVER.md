@@ -52,7 +52,7 @@ one room instead of several.
 | `LINED_PUBLIC_URL` | `https://server1.lineddots.win` | This machine's public origin, no trailing slash. **Required on a game server** (it is where the browser opens the match socket), empty on the main server. |
 | `LINED_NODE_ID` | `server1` | Registry id. Defaults to the hostname of `LINED_PUBLIC_URL`. A restart keeps its own row. |
 | `LINED_NODE_CAPACITY` | `120` | How many players in matches this machine should take. Placement only: the main server skips a machine at or above it and sends the match to the machine with the most free slots. It does not limit joins — a room's own capacity (2–8) does that. |
-| `DATABASE_URL` | `postgres://…` | Shared store connection. If unset in production, the app connects through the container's `db.lineddots.win` tunnel proxy using `POSTGRES_PASSWORD`. |
+| `DATABASE_URL` | `postgres://…` | Shared store connection. If unset in production, the app connects through the container's `db.lineddots.win` tunnel proxy using `POSTGRES_PASSWORD`, `POSTGRES_USER` (default `postgres`) and `POSTGRES_DB` (default `postgres`). |
 | `TUNNEL_TOKEN` | *(secret)* | Starts `cloudflared` on that machine (already wired). |
 | `TUNNEL_PORT` | `8787` | Fixed loopback origin for the tunnel. |
 

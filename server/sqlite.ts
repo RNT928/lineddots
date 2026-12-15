@@ -32,8 +32,14 @@ const TUNNEL_LOCAL_PORT = 5432;
 const TUNNEL_LOCAL_URL = `127.0.0.1:${TUNNEL_LOCAL_PORT}`;
 const explicitDatabaseUrl = (process.env.DATABASE_URL ?? '').trim();
 const tunnelPassword = process.env.POSTGRES_PASSWORD ?? '';
+// The db image is stock postgres:17. Without POSTGRES_USER / POSTGRES_DB it
+// creates the role and database `postgres`; compose sets both to `lined` and
+// passes an explicit DATABASE_URL instead. Read the same names here so a
+// deployment only needs POSTGRES_PASSWORD.
+const tunnelUser = process.env.POSTGRES_USER?.trim() || 'postgres';
+const tunnelDatabase = process.env.POSTGRES_DB?.trim() || 'postgres';
 const tunnelDatabaseUrl = tunnelPassword
-  ? `postgres://lined:${encodeURIComponent(tunnelPassword)}@${TUNNEL_LOCAL_URL}/lined`
+  ? `postgres://${encodeURIComponent(tunnelUser)}:${encodeURIComponent(tunnelPassword)}@${TUNNEL_LOCAL_URL}/${encodeURIComponent(tunnelDatabase)}`
   : '';
 const databaseUrl = explicitDatabaseUrl || tunnelDatabaseUrl;
 export const usingPostgres = !!databaseUrl;

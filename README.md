@@ -286,6 +286,8 @@ and encrypts selected sensitive database columns. The rest are optional:
 | `HOST`          | `0.0.0.0` (prod)   | Bind address.                                                  |
 | `DATABASE_URL`  | _(unset)_          | Postgres connection string. In production without it, the app uses the `db.lineddots.win` tunnel proxy and `POSTGRES_PASSWORD`. Local development uses SQLite when both are unset. |
 | `POSTGRES_PASSWORD` | _(unset)_      | Shared database password for the `db.lineddots.win` tunnel connection. |
+| `POSTGRES_USER` | `postgres`         | Database role for the tunnel connection. |
+| `POSTGRES_DB`   | `postgres`         | Database name for the tunnel connection. |
 | `DATA_DIR`      | `./data`           | Local-development data directory for the SQLite DB.            |
 | `DATABASE_PATH` | `./data/lined.sqlite` | Explicit local SQLite file path (overrides `DATA_DIR`).    |
 | `ADMIN_USERNAMES` | _(unset)_        | Extra account names auto-promoted to admin. The first account on a fresh DB is admin already. |

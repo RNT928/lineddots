@@ -190,15 +190,18 @@ port through the tunnel and then speaks PostgreSQL to that port:
 
 ```
 cloudflared access tcp --hostname db.lineddots.win --url 127.0.0.1:5432
-psql "postgres://lined:<password>@127.0.0.1:5432/lined"
+psql "postgres://<user>:<password>@127.0.0.1:5432/<database>"
+# Compose container roles: user lined, database lined.
 ```
 
 - Compose containers use `db:5432` on the compose network through
   `DATABASE_URL`. Without `DATABASE_URL` (for example on Railway), every app
   container starts `cloudflared access tcp --hostname db.lineddots.win --url
   127.0.0.1:5432` and builds the connection from the shared
-  `POSTGRES_PASSWORD`. The app also starts that proxy itself when the local port
-  is closed, so a self-updated release works in an older container image.
+  `POSTGRES_PASSWORD`. The role and database come from `POSTGRES_USER` and
+  `POSTGRES_DB`; both default to `postgres`, the stock db image default. The app
+  also starts that proxy itself when the local port is closed, so a self-updated
+  release works in an older container image.
 - A human connects to `db.lineddots.win` with `cloudflared access`, and
   PostgreSQL asks for the password from every remote client. Use a long
   password, and rotate it if it ever leaves your machine.
