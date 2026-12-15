@@ -108,6 +108,24 @@
   border-color: rgb(125 211 252 / 0.4);
 }
 
+/* Bomb plant/defuse: only mounted while the hold action is available. Sits
+   left of the button cluster so the right thumb can hold it without covering
+   the look pad. */
+.touch-btn-use {
+  right: calc(100% + 12px);
+  bottom: 0;
+  width: min(76px, 21vh);
+  height: min(76px, 21vh);
+  border-color: rgb(255 179 90 / 0.65);
+  background: rgb(40 24 8 / 0.62);
+  color: #ffd9a0;
+}
+
+.touch-btn-use.is-down {
+  background: rgb(255 179 90 / 0.35);
+  border-color: #ffb35a;
+}
+
 .touch-pause {
   position: absolute;
   left: max(10px, env(safe-area-inset-left, 0px));

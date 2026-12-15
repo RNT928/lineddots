@@ -12,6 +12,7 @@ import './touch.css';
 
 type Props = {
   abilityLabel: string;
+  useAction: 'plant' | 'defuse' | null;
   onMove: (x: number, y: number) => void;
   onLook: (dxPx: number, dyPx: number) => void;
   onButton: (action: TouchButtonAction, down: boolean) => void;
@@ -24,7 +25,7 @@ const BUTTONS: ReadonlyArray<{ action: TouchButtonAction; label: string; classNa
   { action: 'dash', label: 'Dash', className: 'touch-btn-dash' },
 ];
 
-export function TouchControls({ abilityLabel, onMove, onLook, onButton, onPause }: Props) {
+export function TouchControls({ abilityLabel, useAction, onMove, onLook, onButton, onPause }: Props) {
   const stickRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
   const stickId = useRef<number | null>(null);
@@ -46,6 +47,14 @@ export function TouchControls({ abilityLabel, onMove, onLook, onButton, onPause 
     },
     [],
   );
+
+  // The plant/defuse button disappears when the action is no longer allowed
+  // (bomb planted, walked off site). Release it so the held input cannot stick.
+  useEffect(() => {
+    if (useAction !== null || !held.current.has('use')) return;
+    held.current.delete('use');
+    cb.current.onButton('use', false);
+  }, [useAction]);
 
   const press = (action: TouchButtonAction, down: boolean) => {
     if (down) held.current.add(action);
@@ -137,6 +146,15 @@ export function TouchControls({ abilityLabel, onMove, onLook, onButton, onPause 
           <TouchButton key={b.action} action={b.action} label={b.label} className={b.className} onPress={press} />
         ))}
         <TouchButton action='ability' label={abilityLabel} className='touch-btn-ability' onPress={press} />
+        {useAction && (
+          <TouchButton
+            key='use'
+            action='use'
+            label={useAction === 'defuse' ? 'Defuse' : 'Plant'}
+            className='touch-btn-use'
+            onPress={press}
+          />
+        )}
       </div>
 
       <button

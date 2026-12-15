@@ -341,7 +341,7 @@ function BombSide({
   );
 }
 
-export const BombObjective = memo(function BombObjective({ bomb }: { bomb: BombHud }) {
+export const BombObjective = memo(function BombObjective({ bomb, touch = false }: { bomb: BombHud; touch?: boolean }) {
   const siteName = bomb.site ? bomb.site.replace(/^site\s*/i, '').toUpperCase() : null;
   const low = bomb.timer <= 10 && (bomb.phase === 'live' || bomb.phase === 'planted');
   let status: string;
@@ -395,7 +395,7 @@ export const BombObjective = memo(function BombObjective({ bomb }: { bomb: BombH
           ) : (
             <>
               <div className='hud-bomb-prompt-row'>
-                <span className='hud-bomb-key'>E</span>
+                {!touch && <span className='hud-bomb-key'>E</span>}
                 <span>{action === 'defuse' ? 'Hold to defuse' : 'Hold to plant'}</span>
                 <span className='hud-bomb-pct'>{Math.round(progress * 100)}%</span>
               </div>

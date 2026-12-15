@@ -715,6 +715,7 @@ function GameView({
       frags: s.locked ? 0 : s.frags,
       bestStreak: s.locked ? 0 : s.bestStreak,
       speed: s.locked ? 0 : s.speed,
+      bombPrompt: s.bomb?.prompt ?? null,
     }),
     shallowEqual,
   );
@@ -1122,6 +1123,7 @@ function GameView({
         !rankedResult && (
           <TouchControls
             abilityLabel={CHARACTERS[settings.character]?.short ?? 'Ability'}
+            useAction={hud.bombPrompt}
             onMove={(x, y) => gameRef.current?.touchMove(x, y)}
             onLook={(dx, dy) => gameRef.current?.touchLook(dx, dy)}
             onButton={(action, down) => gameRef.current?.touchButton(action, down)}
@@ -1995,7 +1997,7 @@ const HudLayout = memo(function HudLayout({
       <HudToasts />
       <HudMiniLeaderboard />
       <HudScoreBoxes fragLimit={info.fragLimit} />
-      <HudBombObjective />
+      <HudBombObjective touch={settings.touchControls} />
       {!dead && <HudVitals />}
       <HudNetDebug />
       <HudTraining restartKey={settings.keybinds.restart ? keyLabel(settings.keybinds.restart) : 'Restart (unbound — set in Settings)'} />
@@ -2148,9 +2150,9 @@ function HudScoreBoxes({ fragLimit }: { fragLimit: number | null }) {
 
 // Bomb Defusal round strip + plant/defuse prompt. Self-positioned, so it needs
 // no slot in the HUD layout.
-function HudBombObjective() {
+function HudBombObjective({ touch }: { touch: boolean }) {
   const bomb = useHudSlice((s) => s.bomb);
-  return bomb ? <BombObjective bomb={bomb} /> : null;
+  return bomb ? <BombObjective bomb={bomb} touch={touch} /> : null;
 }
 
 function HudNetDebug() {
