@@ -25,7 +25,7 @@ import {
 } from './db';
 import { normalizeEmail, sendVerifyEmail } from './mail';
 import { containsProfanity, isReservedName } from './profanity';
-import { clientIp, RateLimiter, requestOrigin } from './security';
+import { clientIp, RateLimiter, requestOrigin, SITE_DOMAIN } from './security';
 import { consumeRobotTicket, robotError } from './robot';
 import { verifyAccessToken } from './oauth';
 
@@ -53,13 +53,13 @@ const cookieBase = {
   path: '/',
 };
 
-// COOKIE_DOMAIN shares one login across sibling hostnames (docs/MULTI-SERVER.md):
-// the main server at lined.win and a match server at server1.lined.win. It is
-// applied only when the request's own host is inside that domain. A value left
-// over from an older host, or `localhost`/an IP, then falls back to a host-only
-// cookie instead of one the browser rejects — a rejected cookie is a login that
-// does not survive a refresh.
-const COOKIE_DOMAIN = (process.env.COOKIE_DOMAIN ?? '').trim().replace(/^\.+/, '').toLowerCase();
+// The production split stack shares one login across sibling hostnames
+// (docs/MULTI-SERVER.md): the site at lineddots.win and a match server at
+// server1.lineddots.win. It is applied only when the request's own host is
+// inside that domain. A value left over from an older host, or `localhost`/an
+// IP, then falls back to a host-only cookie instead of one the browser rejects —
+// a rejected cookie is a login that does not survive a refresh.
+const COOKIE_DOMAIN = process.env.NODE_ENV === 'production' ? SITE_DOMAIN : '';
 let cookieDomainWarned = false;
 
 function cookieDomainFor(req: Request): string | undefined {
@@ -71,7 +71,7 @@ function cookieDomainFor(req: Request): string | undefined {
   if (!cookieDomainWarned) {
     cookieDomainWarned = true;
     console.warn(
-      `[auth] COOKIE_DOMAIN=${COOKIE_DOMAIN} does not cover the host ${host || '(unknown)'}; using a host-only session cookie`,
+      `[auth] cookie domain ${COOKIE_DOMAIN} does not cover the host ${host || '(unknown)'}; using a host-only session cookie`,
     );
   }
   return undefined;
@@ -104,7 +104,7 @@ export function cookieOptsFor(req: Request): {
 }
 
 // Every value of the session cookie on this request. A browser keeps more than
-// one when COOKIE_DOMAIN changed (an old host-only cookie plus the new shared
+// one when the cookie domain changed (an old host-only cookie plus the new shared
 // one), and the live session can be in either, so all are tried.
 function sessionTokensFromHeader(header: string | undefined): string[] {
   if (!header) return [];

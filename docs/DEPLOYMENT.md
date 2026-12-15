@@ -111,7 +111,7 @@ certificate of its own. A domain on Cloudflare then reaches it through the
 tunnel:
 
 ```
-player → Cloudflare (lined.win) → tunnel → container :${TUNNEL_PORT}
+player → Cloudflare (lineddots.win) → tunnel → container :${TUNNEL_PORT}
 ```
 
 1. Add the domain to Cloudflare (change the registrar's nameservers).
@@ -263,9 +263,7 @@ file.
 | `LINED_NODE_SECRET` | _(unset)_              | Shared secret (16+ chars) for the main → game room request. Same on every machine; unset = placement off. |
 | `LINED_NODE_ID` | hostname of `LINED_PUBLIC_URL` | Registry id for this machine. Multi-server only.                              |
 | `LINED_NODE_CAPACITY` | `200`                | Soft player limit used when the main server places a match.                   |
-| `LINED_PUBLIC_URL` | _(unset)_               | This machine's public origin, e.g. `https://server1.lined.win`. Required on a game server; empty on the main server. |
-| `COOKIE_DOMAIN` | _(unset)_                  | Domain for the session cookie, e.g. `.lined.win`, so one login works on every node hostname. Multi-server only. |
-| `LINED_NETWORK_ORIGINS` | _(unset)_          | Comma-separated node origins allowed to open the match socket on this node. Unset = same origin only. Multi-server only. |
+| `LINED_PUBLIC_URL` | _(unset)_               | This machine's public origin, e.g. `https://server1.lineddots.win`. Required on a game server; empty on the main server. |
 | `TRUST_PROXY_HOPS` | `1` on Railway, `0` elsewhere | Trusted ingress count; XFF proxies count from the right. The backend must be reachable only through those proxies. |
 | `TRUST_PROXY_HEADER` | `x-real-ip` on Railway, `x-forwarded-for` elsewhere | Railway overwrites the visitor IP in `X-Real-IP`; other proxies use the configured XFF chain. |
 | `ADMIN_USERNAMES` | _(unset)_                | Extra admin usernames (comma/space-separated, case-insensitive). Existing accounts promoted on boot; configured names cannot register. The first account on a fresh DB is already admin. |

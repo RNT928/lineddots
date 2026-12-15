@@ -349,7 +349,7 @@ authRouter.post('/auth/login', async (req, res, next) => {
 authRouter.post('/auth/logout', (req, res) => {
   for (const token of sessionTokens(req)) deleteSession(token);
   // Drop the cookie in both scopes: the one this request would get, and the
-  // host-only one an earlier COOKIE_DOMAIN setting may have left behind. No
+  // host-only one an earlier cookie domain may have left behind. No
   // maxAge here — with it Express sends Max-Age, which outranks the expiry that
   // deletes a cookie.
   const { maxAge: _maxAge, domain, ...hostOnly } = cookieOptsFor(req);

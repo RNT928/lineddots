@@ -14,7 +14,7 @@ values below.
 | Name | `Lined` (any name) |
 | Access client ID | the Client ID of a Cloudflare Access service token |
 | Access client secret | the Client Secret of the same token |
-| REST API URL | `https://posture.lined.win/` |
+| REST API URL | `https://posture.lineddots.win/` |
 | Polling frequency | `1h` (or any interval you like) |
 
 ## 1. What the score means
@@ -35,7 +35,7 @@ proves, for example `Lined account verified`, and use `Score` `>= 100`.
 
 ## 2. Before you start
 
-- `posture.lined.win` must answer through its tunnel (`provider` container,
+- `posture.lineddots.win` must answer through its tunnel (`provider` container,
   `PROVIDER_TUNNEL_TOKEN`). See [CONTAINERS.md](CONTAINERS.md).
 - The `provider` container needs two values from Cloudflare:
 
@@ -53,7 +53,7 @@ a stranger's POST without them.
 1. Zero Trust → **Access → Service credentials → Service Tokens → Create**. Copy
    the Client ID and Client Secret once; Cloudflare never shows the secret again.
 2. Zero Trust → **Access → Applications → Add an application → Self-hosted**.
-   - Application domain: `posture.lined.win`.
+   - Application domain: `posture.lineddots.win`.
    - Policy: action **Service Auth**, rule **Include → Service Token →** the token
      you just made. (Not `Allow`: an `Allow` policy lets a browser session in.)
 3. On the application's **Overview**, copy the **Application Audience (AUD)
@@ -97,11 +97,11 @@ Lined answers one entry per `device_id`:
 
 ## 7. Check it
 
-- `curl https://posture.lined.win/` → the score table and the expected endpoint.
+- `curl https://posture.lineddots.win/` → the score table and the expected endpoint.
 - From a terminal with the service token:
 
 ```
-curl -sS https://posture.lined.win/ \
+curl -sS https://posture.lineddots.win/ \
   -H "CF-Access-Client-Id: <client id>" \
   -H "CF-Access-Client-Secret: <client secret>" \
   -H "content-type: application/json" \

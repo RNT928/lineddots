@@ -177,7 +177,7 @@ export type MatchConfig =
   | { mode: 'spectator'; mapId: string; serverUrl: string; roomId: string };
 
 // Where this match actually runs (docs/MULTI-SERVER.md): the game server that
-// hosts the room, e.g. server1.lined.win. A same-origin match shows the host of
+// hosts the room, e.g. server1.lineddots.win. A same-origin match shows the host of
 // the site the player is on.
 function serverHostLabel(url: string): string {
   try {
@@ -187,7 +187,7 @@ function serverHostLabel(url: string): string {
   }
 }
 
-// "Room A4F2K · server1.lined.win" — the join screen's second line.
+// "Room A4F2K · server1.lineddots.win" — the join screen's second line.
 function roomLine(roomId: string, serverUrl: string): string {
   const host = serverHostLabel(serverUrl);
   return host ? `Room ${roomId} · ${host}` : `Room ${roomId}`;

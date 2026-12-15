@@ -3,7 +3,7 @@
 # Lined — the Cloudflare One service provider image.
 #
 # It answers one route: the device posture poll Cloudflare Zero Trust sends to
-# posture.lined.win. No client bundle, no dist/, no page routes, no game socket.
+# posture.lineddots.win. No client bundle, no dist/, no page routes, no game socket.
 # `server/index.ts` starts only the `provider` part (LINED_SERVICES=provider), so
 # this image skips `lined build` and stays small and quick to build.
 #
@@ -52,7 +52,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends gosu ca-certifi
     && chown -R node:node /opt/lined
 ENV PATH=/opt/lined/bin:$PATH
 # Cloudflare Tunnel connector: this container's own tunnel, its own subdomain
-# (posture.lined.win). It starts only when TUNNEL_TOKEN is set.
+# (posture.lineddots.win). It starts only when TUNNEL_TOKEN is set.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && mkdir -p --mode=0755 /usr/share/keyrings \

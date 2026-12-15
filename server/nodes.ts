@@ -2,7 +2,7 @@
 //
 //   LINED_ROLE=main  Site, lobby, chat, ranked, and the placement decision:
 //                    every public match is created on a game server.
-//   LINED_ROLE=game  Runs matches. It has its own hostname (server1.lined.win)
+//   LINED_ROLE=game  Runs matches. It has its own hostname (server1.lineddots.win)
 //                    so a browser can open the match socket on it, and it
 //                    reports its load to the shared store so the main server
 //                    picks the emptiest machine.

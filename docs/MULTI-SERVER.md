@@ -2,12 +2,12 @@
 
 Lined can run as several machines:
 
-- **Main server** at `lined.win` — the site, login, lobby list, chat, ranked, and
+- **Main server** at `lineddots.win` — the site, login, lobby list, chat, ranked, and
   the decision where each public match runs.
-- **Game servers** at `server1.lined.win`, `server2.lined.win`, … — each one runs
+- **Game servers** at `server1.lineddots.win`, `server2.lineddots.win`, … — each one runs
   matches and reports its load.
 
-Players only ever see and use `lined.win`. The game hostnames are addresses for
+Players only ever see and use `lineddots.win`. The game hostnames are addresses for
 the match socket, and the app never shows them.
 
 The single-server setup ([DEPLOYMENT.md](DEPLOYMENT.md) §3) stays the default.
@@ -18,20 +18,20 @@ Nothing here is needed until you run a second machine.
 ## 1. How one match works
 
 ```
-player → lined.win (main) → picks a game server → browser opens the match
-                                                   socket on server1.lined.win
+player → lineddots.win (main) → picks a game server → browser opens the match
+                                                   socket on server1.lineddots.win
 ```
 
-1. A player presses **Create** or **Play Now** on `lined.win`.
+1. A player presses **Create** or **Play Now** on `lineddots.win`.
 2. The main server reads the node registry (which game servers are alive, their
    players and rooms) and picks the machine with the most free slots.
 3. The main server asks it to create the match:
-   `POST https://server1.lined.win/api/node/room`, signed with
+   `POST https://server1.lineddots.win/api/node/room`, signed with
    `LINED_NODE_SECRET`. Body: name, map, mode, capacity.
 4. The game server creates the room and answers with its id.
 5. The main server tells the browser: room `A4F2K` is on
-   `https://server1.lined.win`. The browser opens
-   `wss://server1.lined.win/ws/lined` and joins. The join screen shows the room
+   `https://server1.lineddots.win`. The browser opens
+   `wss://server1.lineddots.win/ws/lined` and joins. The join screen shows the room
    and the hostname it is on.
 6. The match runs only on that machine. The game server writes the result to the
    shared store and its load drops, so the next match can go there.
@@ -49,17 +49,15 @@ one room instead of several.
 | --- | --- | --- |
 | `LINED_ROLE` | `main` / `game` | `main` = site + placement. `game` = runs matches and reports load. Unset = single server: this process does everything. |
 | `LINED_NODE_SECRET` | *(secret, 16+ chars)* | Shared secret for the main → game room request. The same value on every machine. Unset or short = placement off, endpoint refuses all callers. |
-| `LINED_PUBLIC_URL` | `https://server1.lined.win` | This machine's public origin, no trailing slash. **Required on a game server** (it is where the browser opens the match socket), empty on the main server. |
+| `LINED_PUBLIC_URL` | `https://server1.lineddots.win` | This machine's public origin, no trailing slash. **Required on a game server** (it is where the browser opens the match socket), empty on the main server. |
 | `LINED_NODE_ID` | `server1` | Registry id. Defaults to the hostname of `LINED_PUBLIC_URL`. A restart keeps its own row. |
 | `LINED_NODE_CAPACITY` | `120` | How many players in matches this machine should take. Placement only: the main server skips a machine at or above it and sends the match to the machine with the most free slots. It does not limit joins — a room's own capacity (2–8) does that. |
 | `DATABASE_URL` | `postgres://…` | **Required.** The shared store. Without it each machine has its own SQLite file and the machines cannot see each other. |
-| `COOKIE_DOMAIN` | `.lined.win` | Same on every machine, so a match joined on a game server stays signed in. |
-| `LINED_NETWORK_ORIGINS` | `https://lined.win,https://server1.lined.win` | Every machine origin. The page's connection policy and the game server's socket origin check both read it. |
 | `TUNNEL_TOKEN` | *(secret)* | Starts `cloudflared` on that machine (already wired). |
 | `TUNNEL_PORT` | `8787` | Fixed loopback origin for the tunnel. |
 
 There is no region setting. The room card shows the first part of the game
-server's hostname (`server1.lined.win` → `server1`), which needs no setup.
+server's hostname (`server1.lineddots.win` → `server1`), which needs no setup.
 
 ### Where the settings go
 
@@ -69,10 +67,11 @@ One machine = one service. Each service gets the settings for its own role.
   e.g. `/etc/lined/main.env` and `/etc/lined/server1.env`, and load it:
   Docker `docker run --env-file /etc/lined/main.env …`, Compose `env_file:`,
   or a systemd unit with `EnvironmentFile=/etc/lined/main.env`. Every machine
-  gets `LINED_NODE_SECRET`, `DATABASE_URL`, `COOKIE_DOMAIN`,
-  `LINED_NETWORK_ORIGINS`, `TUNNEL_TOKEN`; then `LINED_ROLE`, plus
-  `LINED_PUBLIC_URL` and `LINED_NODE_CAPACITY` on a game machine. Keep those
-  files out of git and readable by the service user only (`chmod 600`).
+  gets `LINED_NODE_SECRET`, `DATABASE_URL`, `TUNNEL_TOKEN`; then `LINED_ROLE`,
+  plus `LINED_PUBLIC_URL` and `LINED_NODE_CAPACITY` on a game machine. The
+  cookie domain and network origins come from `lineddots.win` automatically.
+  Keep those files out of git and readable by the service user only
+  (`chmod 600`).
 - **Cloudflare dashboard:** only each tunnel's token and its public hostname. No
   game setting lives there.
 - **Docker:** `-e NAME=value` on `docker run`, or `--env-file lined.env`. The file
@@ -87,9 +86,9 @@ so a machine cannot share another machine's name.
 
 | Hostname | Machine | Tunnel |
 | --- | --- | --- |
-| `lined.win` | main server | tunnel `main` |
-| `server1.lined.win` | game server 1 | tunnel `server1` |
-| `server2.lined.win` | game server 2 | tunnel `server2` |
+| `lineddots.win` | main server | tunnel `main` |
+| `server1.lineddots.win` | game server 1 | tunnel `server1` |
+| `server2.lineddots.win` | game server 2 | tunnel `server2` |
 
 Do **not** attach two machines to one tunnel. Replicas of a tunnel are failover
 only: Cloudflare picks a connector, not a machine, so a join could land where the
@@ -106,9 +105,9 @@ Per machine:
 
 | Name | Type | Content | Proxy |
 | --- | --- | --- | --- |
-| `lined.win` | CNAME | `<tunnel-main>.cfargotunnel.com` | Proxied |
-| `server1.lined.win` | CNAME | `<tunnel-server1>.cfargotunnel.com` | Proxied |
-| `server2.lined.win` | CNAME | `<tunnel-server2>.cfargotunnel.com` | Proxied |
+| `lineddots.win` | CNAME | `<tunnel-main>.cfargotunnel.com` | Proxied |
+| `server1.lineddots.win` | CNAME | `<tunnel-server1>.cfargotunnel.com` | Proxied |
+| `server2.lineddots.win` | CNAME | `<tunnel-server2>.cfargotunnel.com` | Proxied |
 
 A CNAME on the bare domain is fine: Cloudflare flattens it at the zone apex.
 
@@ -120,8 +119,6 @@ Main server:
 LINED_ROLE=main
 LINED_NODE_SECRET=<the same 32+ char secret on every machine>
 DATABASE_URL=postgres://…
-COOKIE_DOMAIN=.lined.win
-LINED_NETWORK_ORIGINS=https://lined.win,https://server1.lined.win
 TUNNEL_TOKEN=<token of tunnel main>
 ```
 
@@ -130,15 +127,13 @@ Game server 1:
 ```
 LINED_ROLE=game
 LINED_NODE_SECRET=<the same secret>
-LINED_PUBLIC_URL=https://server1.lined.win
+LINED_PUBLIC_URL=https://server1.lineddots.win
 LINED_NODE_CAPACITY=200
 DATABASE_URL=postgres://…
-COOKIE_DOMAIN=.lined.win
-LINED_NETWORK_ORIGINS=https://lined.win,https://server1.lined.win
 TUNNEL_TOKEN=<token of tunnel server1>
 ```
 
-Game server 2 is the same with `server2.lined.win` and its own token.
+Game server 2 is the same with `server2.lineddots.win` and its own token.
 
 Wire the machines so the main server can reach each game server's hostname. The
 public hostname works; a private network between the machines is better, because
@@ -146,10 +141,9 @@ the room request then never leaves it.
 
 ### Login does not survive a refresh
 
-- `COOKIE_DOMAIN` must cover the address bar. `.lined.win` with the site on
-  `localhost`, an IP, or another domain makes the browser drop the cookie. A
-  value that does not cover the request host now falls back to a host-only
-  cookie, and the server logs `COOKIE_DOMAIN=… does not cover the host …` once.
+- The shared cookie domain is `lineddots.win`. With the site on `localhost`, an
+  IP, or another domain, the cookie falls back to a host-only cookie and the
+  server logs once that `lineddots.win` does not cover the request host.
 - The site must be https. A `Secure` cookie on `http://` is dropped. The server
   logs `serving the session cookie as Secure over http://…` once.
 - An old cookie can sit beside the new one. The server tries every `igsession`
@@ -219,15 +213,14 @@ dropped), so a returning machine starts fresh.
 
 ## 7. Checklist
 
-- [ ] `lined.win` active on Cloudflare (nameservers changed).
-- [ ] One tunnel and one public hostname per machine: `lined.win`,
-      `server1.lined.win`, …
+- [ ] `lineddots.win` active on Cloudflare (nameservers changed).
+- [ ] One tunnel and one public hostname per machine: `lineddots.win`,
+      `server1.lineddots.win`, …
 - [ ] A shared store reachable from every machine (`DATABASE_URL`).
 - [ ] The same `LINED_NODE_SECRET` (16+ chars) on every machine.
 - [ ] Main: `LINED_ROLE=main`, no `LINED_PUBLIC_URL`.
 - [ ] Each game server: `LINED_ROLE=game` plus its own `LINED_PUBLIC_URL`.
-- [ ] The same `COOKIE_DOMAIN=.lined.win` and `LINED_NETWORK_ORIGINS` everywhere.
 - [ ] One always-on machine per region, close to its players (latency is the
       game).
-- [ ] A test run: create a match on `lined.win`, check the lobby card shows the
+- [ ] A test run: create a match on `lineddots.win`, check the lobby card shows the
       game server's name, then join it.

@@ -5,17 +5,17 @@ own Cloudflare tunnel and its own subdomain.
 
 ```
 browser / admin
-  │  lined.win           ── tunnel ── site        pages, shell, core API, its matches
-  │  auth.lined.win      ── tunnel ── auth        sign in, 2FA, passkeys, email
-  │  player.lined.win    ── tunnel ── player      stats, profile, shop, ranked
-  │  economy.lined.win   ── tunnel ── economy     inventory, cases, market, trades
-  │  moderation.lined.win ─ tunnel ── moderation  verdict, reports, telemetry
-  │  posture.lined.win   ── tunnel ── provider    Cloudflare One posture score
-  │  chat.lined.win      ── tunnel ── chat        /api/chat, /ws/chat
-  │  replays.lined.win   ── tunnel ── replays   /api/replays, /api/match-replays
-  │  server1.lined.win   ── tunnel ── game      /api/node/room, /ws/lined
-  │  server2.lined.win   ── tunnel ── game2     /api/node/room, /ws/lined
-  └  db.lined.win (TCP)  ── tunnel ── db        PostgreSQL
+  │  lineddots.win           ── tunnel ── site        pages, shell, core API, its matches
+  │  auth.lineddots.win      ── tunnel ── auth        sign in, 2FA, passkeys, email
+  │  player.lineddots.win    ── tunnel ── player      stats, profile, shop, ranked
+  │  economy.lineddots.win   ── tunnel ── economy     inventory, cases, market, trades
+  │  moderation.lineddots.win ─ tunnel ── moderation  verdict, reports, telemetry
+  │  posture.lineddots.win   ── tunnel ── provider    Cloudflare One posture score
+  │  chat.lineddots.win      ── tunnel ── chat        /api/chat, /ws/chat
+  │  replays.lineddots.win   ── tunnel ── replays   /api/replays, /api/match-replays
+  │  server1.lineddots.win   ── tunnel ── game      /api/node/room, /ws/lined
+  │  server2.lineddots.win   ── tunnel ── game2     /api/node/room, /ws/lined
+  └  db.lineddots.win (TCP)  ── tunnel ── db        PostgreSQL
 ```
 
 Nothing publishes a port. Each container dials out to Cloudflare, and Cloudflare
@@ -56,11 +56,7 @@ workflows publish them:
 | `lined-db` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 
 `docker compose up --build` builds the images locally under those same names;
-`docker compose up` pulls them instead. Set `LINED_APP_IMAGE`,
-`LINED_AUTH_IMAGE`, `LINED_PLAYER_IMAGE`, `LINED_ECONOMY_IMAGE`,
-`LINED_MODERATION_IMAGE`, `LINED_CHAT_IMAGE`, `LINED_REPLAYS_IMAGE`,
-`LINED_PROVIDER_IMAGE`, `LINED_GAME_IMAGE` or `LINED_DB_IMAGE` to use another
-registry.
+`docker compose up` pulls them instead.
 
 ## 1. One container serves one part
 
@@ -81,7 +77,7 @@ the point of the split.
 | chat | `chat` | `/api/chat/*`, `/ws/chat` | everything else |
 | replays | `replays` | `/api/replays`, `/api/match-replays` (upload and download) | everything else |
 | game, game2 | `game` | `/api/node/room`, `/ws/lined` | pages, API, chat, replays |
-| db | — | PostgreSQL on `db:5432` and on `db.lined.win` | — |
+| db | — | PostgreSQL on `db:5432` and on `db.lineddots.win` | — |
 
 A container refuses the sockets and the routes of a part it does not run. Ask
 the chat container for `/ws/lined` and it closes the socket; ask it for `/api/stats`
@@ -117,13 +113,13 @@ small same-origin file that says where the other parts answer:
 
 ```js
 self.__LINED_ENDPOINTS__ = {
-  auth: 'https://auth.lined.win',
-  player: 'https://player.lined.win',
-  economy: 'https://economy.lined.win',
-  moderation: 'https://moderation.lined.win',
-  chat: 'https://chat.lined.win',
-  replays: 'https://replays.lined.win',
-  game: 'https://server1.lined.win',
+  auth: 'https://auth.lineddots.win',
+  player: 'https://player.lineddots.win',
+  economy: 'https://economy.lineddots.win',
+  moderation: 'https://moderation.lineddots.win',
+  chat: 'https://chat.lineddots.win',
+  replays: 'https://replays.lineddots.win',
+  game: 'https://server1.lineddots.win',
 };
 ```
 
@@ -135,23 +131,24 @@ room carries come from the same file. With nothing set, every URL is on the
 same origin as before.
 
 A passkey belongs to the page, not to the host that answers the ceremony: the
-browser signs the site's origin, so `LINED_RP_ID` is `lined.win` and the auth
-container checks against `LINED_WEB_ORIGINS` (`https://lined.win`). Without it,
-a passkey made on the site would be refused on `auth.lined.win`.
+browser signs the site's origin, so the passkey domain is `lineddots.win` and the
+auth container checks against the site origin `https://lineddots.win`. Without it,
+a passkey made on the site would be refused on `auth.lineddots.win`.
 
-The compose file fixes these values for lined.win. They do not live in `.env`:
+The server derives these values from the `lineddots.win` domain. They do not live
+in `.env`:
 
-- `COOKIE_DOMAIN=lined.win`: the session cookie belongs to every subdomain, so a
-  login on the site is valid on the chat, on replays and on a match server. The
+- The session cookie belongs to `lineddots.win` and every subdomain, so a login
+  on the site is valid on the chat, on replays and on a match server. The
   subdomains share one registrable domain, so `SameSite=Lax` still sends the
   cookie and still blocks other sites.
-- `LINED_WEB_ORIGINS=https://lined.win`: the site's origin. The chat, replays and
-  game containers answer its CORS preflight with credentials and accept its
+- `https://lineddots.win` is the page origin. The chat, replays and game
+  containers answer its CORS preflight with credentials and accept its
   state-changing calls. Any other origin gets no CORS headers and is refused.
-- `LINED_NETWORK_ORIGINS`: every public origin of the stack
-  (`lined.win`, `auth`, `player`, `economy`, `moderation`, `chat`, `replays`,
-  `server1`, `server2`), fixed in compose. The page's connection policy and each
-  container's socket origin check read it.
+- The network origins are every public origin of the stack
+  (`lineddots.win`, `auth`, `player`, `economy`, `moderation`, `chat`, `replays`,
+  `server1`, `server2`). The page's connection policy and each container's
+  socket origin check read them.
 
 ## 4. Tunnels
 
@@ -174,17 +171,17 @@ Per container:
 
 | Hostname | Type | Content | Service | Proxy |
 | --- | --- | --- | --- | --- |
-| `lined.win` | CNAME | `<tunnel-site>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
-| `auth.lined.win` | CNAME | `<tunnel-auth>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
-| `player.lined.win` | CNAME | `<tunnel-player>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
-| `economy.lined.win` | CNAME | `<tunnel-economy>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
-| `moderation.lined.win` | CNAME | `<tunnel-moderation>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
-| `posture.lined.win` | CNAME | `<tunnel-provider>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
-| `chat.lined.win` | CNAME | `<tunnel-chat>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
-| `replays.lined.win` | CNAME | `<tunnel-replays>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
-| `server1.lined.win` | CNAME | `<tunnel-game>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
-| `server2.lined.win` | CNAME | `<tunnel-game2>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
-| `db.lined.win` | CNAME | `<tunnel-db>.cfargotunnel.com` | TCP `localhost:5432` | Proxied |
+| `lineddots.win` | CNAME | `<tunnel-site>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `auth.lineddots.win` | CNAME | `<tunnel-auth>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `player.lineddots.win` | CNAME | `<tunnel-player>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `economy.lineddots.win` | CNAME | `<tunnel-economy>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `moderation.lineddots.win` | CNAME | `<tunnel-moderation>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `posture.lineddots.win` | CNAME | `<tunnel-provider>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `chat.lineddots.win` | CNAME | `<tunnel-chat>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `replays.lineddots.win` | CNAME | `<tunnel-replays>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `server1.lineddots.win` | CNAME | `<tunnel-game>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `server2.lineddots.win` | CNAME | `<tunnel-game2>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
+| `db.lineddots.win` | CNAME | `<tunnel-db>.cfargotunnel.com` | TCP `localhost:5432` | Proxied |
 
 ### Reaching the database
 
@@ -192,7 +189,7 @@ The store is not a web service, so it has no browser URL. A client opens a local
 port through the tunnel and then speaks PostgreSQL to that port:
 
 ```
-cloudflared access tcp --hostname db.lined.win --url 127.0.0.1:5432
+cloudflared access tcp --hostname db.lineddots.win --url 127.0.0.1:5432
 psql "postgres://lined:<password>@127.0.0.1:5432/lined"
 ```
 
@@ -233,10 +230,9 @@ Here each container owns its own port, so update by rebuilding the stack.
 Delete a service and its tunnel token; the rest keep running.
 
 - Drop `game2` for one region. Add it back when a second machine pays for itself.
-- Drop `auth`, `player`, `economy` or `moderation`: remove the service, its
-  tunnel token and its origin in the compose file's fixed values, only if you do
-  not need that feature. The site image does not copy those routes, so it cannot
-  serve them.
+- Drop `auth`, `player`, `economy` or `moderation`: remove the service and its
+  tunnel token only if you do not need that feature. The site image does not copy
+  those routes, so it cannot serve them.
 - Drop `replays`: remove the service and its tunnel token only if you do not need
   shared replays. The site image does not copy the replay routes.
 - Drop `chat`: remove the service and its tunnel token only if you do not need
@@ -257,7 +253,7 @@ Delete a service and its tunnel token; the rest keep running.
 - **The admin API is on the site.** It kicks players, ends live matches and reads
   the match tables, so it has to share a process with the match socket. If you
   want it behind Cloudflare Access, put a WAF rule on `/api/admin*` and `/admin`
-  for `lined.win`; do not move it to its own container.
+  for `lineddots.win`; do not move it to its own container.
 - **Support ticket pages are on the site.** They are HTML forms at
   `/support/ticket`, reached from the site and from email links, and a form POST
   cannot follow a redirect to another hostname without losing its body. The
@@ -270,35 +266,35 @@ Delete a service and its tunnel token; the rest keep running.
   The site is also the fallback when no game container answers, so a game
   container outage degrades to one machine instead of a dead lobby.
 - **The database keeps its tunnel optional.** The app containers reach it as
-  `db:5432` on the compose network; `db.lined.win` exists for a human with
+  `db:5432` on the compose network; `db.lineddots.win` exists for a human with
   `cloudflared access` and `psql`. It is a TCP hostname, behind the password, and
   it publishes no port on the host.
 
 ## 7. Check it
 
-- `https://lined.win/api/health` → `{"ok":true,"build":true}`.
-- `https://auth.lined.win/api/health`, `https://player.lined.win/api/health`,
-  `https://economy.lined.win/api/health`, `https://moderation.lined.win/api/health`,
-  `https://posture.lined.win/api/health`,
-  `https://chat.lined.win/api/health`, `https://replays.lined.win/api/health`,
-  `https://server1.lined.win/api/health`, `https://server2.lined.win/api/health`
+- `https://lineddots.win/api/health` → `{"ok":true,"build":true}`.
+- `https://auth.lineddots.win/api/health`, `https://player.lineddots.win/api/health`,
+  `https://economy.lineddots.win/api/health`, `https://moderation.lineddots.win/api/health`,
+  `https://posture.lineddots.win/api/health`,
+  `https://chat.lineddots.win/api/health`, `https://replays.lineddots.win/api/health`,
+  `https://server1.lineddots.win/api/health`, `https://server2.lineddots.win/api/health`
   → all `ok`.
 - `/api/chat`, `/api/auth/me`, `/api/stats` and `/api/inventory` on the site
   answer 404 (their containers own them), and `/ws/lined` on the chat container
   closes.
-- Sign in on `lined.win`: the request goes to `auth.lined.win`, the session
-  cookie is set for `lined.win`, and a page reload keeps you signed in.
-- Open `/chat`: the message list loads from `chat.lined.win`, and the socket
+- Sign in on `lineddots.win`: the request goes to `auth.lineddots.win`, the session
+  cookie is set for `lineddots.win`, and a page reload keeps you signed in.
+- Open `/chat`: the message list loads from `chat.lineddots.win`, and the socket
   badge says live.
 - Share a replay: the link is `/r/<id>` on the site, and the bytes come from
-  `replays.lined.win`.
+  `replays.lineddots.win`.
 - Create a public match: the lobby card shows `server1` or `server2`, and the
   match joins on that hostname.
 - `/admin → Operate → Servers` lists both game containers with their players and
   the time of their last beat.
-- `https://posture.lined.win/` → the provider's score table. A `POST` with a
+- `https://posture.lineddots.win/` → the provider's score table. A `POST` with a
   signed-in Lined address scores `100`. Full setup in
   [POSTURE-PROVIDER.md](POSTURE-PROVIDER.md).
 - `docker compose exec db pg_isready -U lined` → `accepting connections`. With
-  `DB_TUNNEL_TOKEN` set, `cloudflared access tcp --hostname db.lined.win --url
+  `DB_TUNNEL_TOKEN` set, `cloudflared access tcp --hostname db.lineddots.win --url
   127.0.0.1:5432` opens the same store from your machine.

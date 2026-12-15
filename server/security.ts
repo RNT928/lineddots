@@ -4,6 +4,22 @@ import type { RequestHandler } from 'express';
 import { CDN, setCdnCache } from './cdn';
 
 const production = process.env.NODE_ENV === 'production';
+
+// One public domain for the project. Every split-stack origin comes from it.
+export const SITE_DOMAIN = 'lineddots.win';
+export const SITE_ORIGIN = `https://${SITE_DOMAIN}`;
+const subOrigin = (label: string): string => `https://${label}.${SITE_DOMAIN}`;
+export const serviceOrigins = {
+  auth: subOrigin('auth'),
+  player: subOrigin('player'),
+  economy: subOrigin('economy'),
+  moderation: subOrigin('moderation'),
+  chat: subOrigin('chat'),
+  replays: subOrigin('replays'),
+  game: subOrigin('server1'),
+  game2: subOrigin('server2'),
+} as const;
+
 const hops = Number(process.env.TRUST_PROXY_HOPS ?? (process.env.RAILWAY_PROJECT_ID ? '1' : '0'));
 if (!Number.isInteger(hops) || hops < 0 || hops > 8) throw new Error('Invalid TRUST_PROXY_HOPS');
 export const trustedProxyHops = hops;
@@ -77,28 +93,28 @@ export function requestOrigin(req: OriginRequest): string {
   }
 }
 
-// Multi-region (docs/MULTI-SERVER.md): a page served by one node opens its match
-// socket on the node that hosts the room, so the Origin is a sibling node's
-// origin, not this request's own. Only the origins named here are accepted, and
+// Multi-region (docs/MULTI-SERVER.md) and the split stack: a page served by the
+// site opens its socket on a lineddots.win subdomain, so the Origin is a known
+// project origin, not this request's own. Only these origins are accepted, and
 // only for WebSocket upgrades — never for a state-changing HTTP request.
-export const networkOrigins: ReadonlySet<string> = new Set(
-  (process.env.LINED_NETWORK_ORIGINS ?? '')
-    .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
-    .filter((s) => /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(s)),
-);
+export const networkOrigins: ReadonlySet<string> = new Set([
+  SITE_ORIGIN,
+  serviceOrigins.auth,
+  serviceOrigins.player,
+  serviceOrigins.economy,
+  serviceOrigins.moderation,
+  serviceOrigins.chat,
+  serviceOrigins.replays,
+  serviceOrigins.game,
+  serviceOrigins.game2,
+]);
 
 // The split deployment (docker-compose.yml) serves the pages on one hostname and
 // the API and the sockets on others, so a browser request is cross-origin. The
-// origins named here may call this container with the session cookie. They are
-// same-site (one registrable domain), so SameSite=Lax still stops other sites
-// from forging a request; keep the list to the project's own hostnames.
-export const pageOrigins: ReadonlySet<string> = new Set(
-  (process.env.LINED_WEB_ORIGINS ?? '')
-    .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
-    .filter((s) => /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(s)),
-);
+// site origin may call this container with the session cookie. It is same-site
+// (one registrable domain), so SameSite=Lax still stops other sites from forging
+// a request.
+export const pageOrigins: ReadonlySet<string> = new Set([SITE_ORIGIN]);
 
 // A cross-origin request that carries credentials needs an exact
 // Access-Control-Allow-Origin (never `*`), Allow-Credentials, and a preflight
@@ -125,8 +141,8 @@ export const allowCors: RequestHandler = (req, res, next) => {
 
 // A state-changing request is same-origin: the Origin must be the origin this
 // request arrived on. Behind the tunnel the scheme comes from the edge's
-// X-Forwarded-Proto, so the check holds while the app sees plain HTTP. A split
-// container's page origin (LINED_WEB_ORIGINS) counts as the project's own.
+// X-Forwarded-Proto, so the check holds while the app sees plain HTTP. The
+// lineddots.win page origin counts as the project's own.
 export function allowedOrigin(origin: string | undefined, req: OriginRequest, websocket = false): boolean {
   if (!origin) return !websocket || !production;
   try {

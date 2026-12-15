@@ -3,7 +3,7 @@
 # Lined — the database image.
 #
 # PostgreSQL plus its own Cloudflare Tunnel connector, so the store answers on
-# its own hostname (for example db.lined.win) with no open inbound port. The
+# its own hostname (for example db.lineddots.win) with no open inbound port. The
 # other containers reach it on the compose network as `db:5432`; the tunnel is
 # for a human with `psql`, a backup job, or a migration from a laptop.
 #

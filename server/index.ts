@@ -27,7 +27,15 @@ import { adminApiTokenEnabled, adminRouter, setLiveCountsSource } from './admin'
 import { syncAdminsFromEnv } from './db';
 import { attachLinedWs, createRoomForNode } from './lined-game';
 import { nodeSecretMatches, startNodeHeartbeat } from './nodes';
-import { allowCors, allowedOrigin, clientIp, pageOrigins, protectApi } from './security';
+import {
+  allowCors,
+  allowedOrigin,
+  clientIp,
+  networkOrigins,
+  pageOrigins,
+  protectApi,
+  serviceOrigins,
+} from './security';
 import { attackGate, attackRouter, startAttackAutoDetector } from './attack-mode';
 import { markdownNegotiation } from './markdown';
 import { apiCatalogRouter, discoveryLinkHeaders } from './api-catalog';
@@ -96,17 +104,16 @@ if (PARTS.every((part) => !runs(part))) {
   );
 }
 
-// The public origins of the other containers. The site serves the shell and
-// tells the browser where the chat and match sockets are (server + client read
-// the endpoint file below), so one image works for any set of subdomains.
-const trimOrigin = (value: string | undefined): string => (value ?? '').trim().replace(/\/+$/, '');
-const CHAT_ORIGIN = trimOrigin(process.env.LINED_CHAT_ORIGIN);
-const GAME_ORIGIN = trimOrigin(process.env.LINED_GAME_ORIGIN);
-const REPLAYS_ORIGIN = trimOrigin(process.env.LINED_REPLAYS_ORIGIN);
-const AUTH_ORIGIN = trimOrigin(process.env.LINED_AUTH_ORIGIN);
-const PLAYER_ORIGIN = trimOrigin(process.env.LINED_PLAYER_ORIGIN);
-const ECONOMY_ORIGIN = trimOrigin(process.env.LINED_ECONOMY_ORIGIN);
-const MODERATION_ORIGIN = trimOrigin(process.env.LINED_MODERATION_ORIGIN);
+// The public origins of the other containers. In production the split stack
+// uses lineddots.win subdomains. In development the client keeps the same origin.
+const split = process.env.NODE_ENV === 'production';
+const CHAT_ORIGIN = split ? serviceOrigins.chat : '';
+const GAME_ORIGIN = split ? serviceOrigins.game : '';
+const REPLAYS_ORIGIN = split ? serviceOrigins.replays : '';
+const AUTH_ORIGIN = split ? serviceOrigins.auth : '';
+const PLAYER_ORIGIN = split ? serviceOrigins.player : '';
+const ECONOMY_ORIGIN = split ? serviceOrigins.economy : '';
+const MODERATION_ORIGIN = split ? serviceOrigins.moderation : '';
 
 // Service routes live under server/services. The site image does not copy that
 // folder, so these imports run only for the part a container serves.
@@ -170,16 +177,11 @@ app.set('trust proxy', false);
 // images allow data:/blob: for three.js canvas textures. frame-ancestors 'none'
 // + X-Frame-Options block clickjacking. HSTS is prod-only (TLS lives at the
 // platform edge); sending it in local http dev would poison the browser.
-// Multi-region (docs/MULTI-SERVER.md): a page on one node opens its match
-// socket on a sibling node, which same-origin connect-src would block. Name
-// those origins explicitly: LINED_NETWORK_ORIGINS=https://eu.example.com,https://na.example.com
-// Unset = the same-origin socket only, exactly as before.
-const NETWORK_ORIGINS = (process.env.LINED_NETWORK_ORIGINS ?? '')
-  .split(',')
-  .map((s) => s.trim().replace(/\/+$/, ''))
-  .filter((s) => /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(s));
-// The split containers answer on their own origins (LINED_CHAT_ORIGIN,
-// LINED_GAME_ORIGIN, and the site's own LINED_WEB_ORIGINS): the page opens those
+// Multi-region (docs/MULTI-SERVER.md) and the split stack: a page on one node
+// opens its match socket on a sibling lineddots.win node. The connect policy
+// names the project's origins from server/security.ts.
+const NETWORK_ORIGINS = [...networkOrigins];
+// The split containers answer on their own origins: the page opens those
 // sockets, so connect-src has to name them.
 const CONNECT_ORIGINS = [
   ...new Set(
@@ -234,8 +236,8 @@ app.use((_req, res, next) => {
 });
 
 app.use(cookieParser());
-// Pages of the split deployment reach this container from their own origin
-// (LINED_WEB_ORIGINS): CORS headers and the JSON preflight go first.
+// Pages of the split deployment reach this container from the lineddots.win
+// site origin: CORS headers and the JSON preflight go first.
 app.use(allowCors);
 if (PARTS.some((part) => part !== 'web' && runs(part))) app.use('/api', protectApi);
 // The posture endpoint takes up to 1,000 devices, so it parses its own body.

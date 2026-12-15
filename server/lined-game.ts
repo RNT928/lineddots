@@ -153,7 +153,7 @@ const SLOT_ID = `${process.pid}-${Math.random().toString(36).slice(2, 10)}`;
 // unset for the single-server default, where rooms are local-only.
 const NODE_URL = (process.env.LINED_PUBLIC_URL ?? '').trim().replace(/\/+$/, '');
 // Short name for the lobby card's "on another server" chip, taken from the
-// hostname (server1.lined.win → server1). A game server needs no extra setting.
+// hostname (server1.lineddots.win → server1). A game server needs no extra setting.
 // Empty on a single server, where no other machine exists.
 const NODE_LABEL = (() => {
   if (!NODE_URL) return '';

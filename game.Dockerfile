@@ -57,7 +57,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends gosu ca-certifi
     && chown -R node:node /opt/lined
 ENV PATH=/opt/lined/bin:$PATH
 # Cloudflare Tunnel connector: this container's own tunnel, its own subdomain
-# (for example server1.lined.win). It starts only when TUNNEL_TOKEN is set.
+# (for example server1.lineddots.win). It starts only when TUNNEL_TOKEN is set.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && mkdir -p --mode=0755 /usr/share/keyrings \

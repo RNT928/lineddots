@@ -250,7 +250,7 @@ void help(void)
 
     mprintf(LOGG_INFO, "\n");
     mprintf(LOGG_INFO, "                       Lined Guard: Scanner %s\n", get_version());
-    mprintf(LOGG_INFO, "           By The Lined Guard Team: https://lined.win/about.html#credits\n");
+    mprintf(LOGG_INFO, "           By The Lined Guard Team: https://lineddots.win/about.html#credits\n");
     mprintf(LOGG_INFO, "           (C) 2025 Cisco Systems, Inc.\n");
     mprintf(LOGG_INFO, "\n");
     mprintf(LOGG_INFO, "    guard-cli [options] [file/directory/-]\n");

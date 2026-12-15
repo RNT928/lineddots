@@ -10,21 +10,28 @@
 //
 // The API has one base URL, whatever the deployment: `/api` on the site. In the
 // split stack some of those routes answer on a sibling host (leaderboards on
-// player.lined.win, replays on replays.lined.win); the OpenAPI document lists
+// player.lineddots.win, replays on replays.lineddots.win); the OpenAPI document lists
 // them as extra servers, and the anchor stays the site's `/api`, which is where
 // a person starts.
 
 import { Router, type Request, type RequestHandler } from 'express';
+import { serviceOrigins, SITE_DOMAIN } from './security';
 
-// LINED_WEB_ORIGINS is the stack's public page origin; the first entry is the
-// site. Without it (single container), the origin the request arrived on is
-// right, so the document is built per request from the forwarded scheme/host.
+// The document is built per request from the forwarded scheme/host. On the
+// lineddots.win domain the split stack lists its service subdomains.
 export function siteOrigin(req: Request): string {
-  const configured = (process.env.LINED_WEB_ORIGINS ?? '').split(',')[0]?.trim();
-  if (configured) return configured.replace(/\/+$/, '');
   const proto = String(req.headers['x-forwarded-proto'] ?? req.protocol).split(',')[0]!.trim();
   const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(',')[0]!.trim();
-  return `${proto === 'http' ? 'http' : 'https'}://${host || 'lined.win'}`;
+  return `${proto === 'http' ? 'http' : 'https'}://${host || SITE_DOMAIN}`;
+}
+
+function onSiteDomain(origin: string): boolean {
+  try {
+    const host = new URL(origin).hostname;
+    return host === SITE_DOMAIN || host.endsWith(`.${SITE_DOMAIN}`);
+  } catch {
+    return false;
+  }
 }
 
 const OPENAPI_TYPE = 'application/vnd.oai.openapi+json;version=3.1';
@@ -33,9 +40,10 @@ const OPENAPI_TYPE = 'application/vnd.oai.openapi+json;version=3.1';
 // calls that make one. Every path is listed once, with the host it answers on.
 function openapi(origin: string): Record<string, unknown> {
   const site = origin;
-  const player = (process.env.LINED_PLAYER_ORIGIN ?? '').trim().replace(/\/+$/, '') || site;
-  const auth = (process.env.LINED_AUTH_ORIGIN ?? '').trim().replace(/\/+$/, '') || site;
-  const replays = (process.env.LINED_REPLAYS_ORIGIN ?? '').trim().replace(/\/+$/, '') || site;
+  const split = onSiteDomain(origin);
+  const player = split ? serviceOrigins.player : site;
+  const auth = split ? serviceOrigins.auth : site;
+  const replays = split ? serviceOrigins.replays : site;
   const json = { 'application/json': { schema: { type: 'object' } } };
   return {
     openapi: '3.1.0',

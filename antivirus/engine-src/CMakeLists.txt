@@ -29,7 +29,7 @@ set(PACKAGE_NAME      "${PROJECT_NAME}")
 set(PACKAGE_VERSION   "${PROJECT_VERSION}")
 set(PACKAGE_STRING    "${PROJECT_NAME} ${PROJECT_VERSION}${VERSION_SUFFIX}")
 set(PACKAGE_BUGREPORT "https://github.com/Cisco-Talos/clamav/issues")
-set(PACKAGE_URL       "https://lined.win/")
+set(PACKAGE_URL       "https://lineddots.win/")
 HexVersion(PACKAGE_VERSION_NUM ${PROJECT_VERSION_MAJOR} ${PROJECT_VERSION_MINOR} ${PROJECT_VERSION_PATCH})
 
 # libtool library versioning rules: http://www.gnu.org/software/libtool/manual/html_node/Updating-version-info.html
@@ -316,7 +316,7 @@ set(CPACK_PACKAGE_VERSION_MAJOR ${CLAMAV_VERSION_MAJOR})
 set(CPACK_PACKAGE_VERSION_MINOR ${CLAMAV_VERSION_MINOR})
 set(CPACK_PACKAGE_VERSION_PATCH ${CLAMAV_VERSION_PATCH})
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY ${PROJECT_DESCRIPTION})
-set(CPACK_PACKAGE_CONTACT https://lined.win/)
+set(CPACK_PACKAGE_CONTACT https://lineddots.win/)
 
 # point to readme and license files
 set(CPACK_RESOURCE_FILE_README ${PROJECT_SOURCE_DIR}/README.md)
@@ -421,7 +421,7 @@ elseif(C_BSD)
     set(CPACK_PACKAGE_FILE_NAME        ${CPACK_PACKAGE_FILE_NAME}.freebsd.${CMAKE_SYSTEM_PROCESSOR})
 
     set(CPACK_FREEBSD_PACKAGE_LICENSE "GPLv2")
-    set(CPACK_FREEBSD_PACKAGE_MAINTAINER "https://lined.win/")
+    set(CPACK_FREEBSD_PACKAGE_MAINTAINER "https://lineddots.win/")
 
 else()
     # User must specify `-G DEB` or `-G RPM` when building Linux packages

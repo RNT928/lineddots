@@ -6,17 +6,17 @@
 # no public IP.
 #
 #   container   subdomain             tunnel token            runs
-#   site        lined.win             SITE_TUNNEL_TOKEN       pages, core API, its own matches
-#   auth        auth.lined.win        AUTH_TUNNEL_TOKEN       sign in, register, 2FA, passkeys, email
-#   player      player.lined.win      PLAYER_TUNNEL_TOKEN     stats, profile, season, shop, ranked
-#   economy     economy.lined.win     ECONOMY_TUNNEL_TOKEN    inventory, cases, inbox, market, trades
-#   moderation  moderation.lined.win  MODERATION_TUNNEL_TOKEN verdict, anti-cheat, telemetry, feedback
-#   provider    posture.lined.win     PROVIDER_TUNNEL_TOKEN   Cloudflare One posture endpoint
-#   chat        chat.lined.win        CHAT_TUNNEL_TOKEN       /api/chat, /ws/chat
-#   replays     replays.lined.win     REPLAYS_TUNNEL_TOKEN    /api/replays, /api/match-replays
-#   game        server1.lined.win     GAME_TUNNEL_TOKEN       /api/node/room, /ws/lined
-#   game2       server2.lined.win     GAME2_TUNNEL_TOKEN      the same, a second match server
-#   db          db.lined.win (TCP)    DB_TUNNEL_TOKEN         PostgreSQL
+#   site        lineddots.win             SITE_TUNNEL_TOKEN       pages, core API, its own matches
+#   auth        auth.lineddots.win        AUTH_TUNNEL_TOKEN       sign in, register, 2FA, passkeys, email
+#   player      player.lineddots.win      PLAYER_TUNNEL_TOKEN     stats, profile, season, shop, ranked
+#   economy     economy.lineddots.win     ECONOMY_TUNNEL_TOKEN    inventory, cases, inbox, market, trades
+#   moderation  moderation.lineddots.win  MODERATION_TUNNEL_TOKEN verdict, anti-cheat, telemetry, feedback
+#   provider    posture.lineddots.win     PROVIDER_TUNNEL_TOKEN   Cloudflare One posture endpoint
+#   chat        chat.lineddots.win        CHAT_TUNNEL_TOKEN       /api/chat, /ws/chat
+#   replays     replays.lineddots.win     REPLAYS_TUNNEL_TOKEN    /api/replays, /api/match-replays
+#   game        server1.lineddots.win     GAME_TUNNEL_TOKEN       /api/node/room, /ws/lined
+#   game2       server2.lineddots.win     GAME2_TUNNEL_TOKEN      the same, a second match server
+#   db          db.lineddots.win (TCP)    DB_TUNNEL_TOKEN         PostgreSQL
 #
 # The database's hostname is a TCP hostname: the app containers reach the store
 # on the compose network as `db:5432`, and the tunnel is for a human with psql,
@@ -35,10 +35,7 @@
 #   ghcr.io/lineddots/lined-game     game.Dockerfile     game, game2 (no client)
 #   ghcr.io/lineddots/lined-db       db.Dockerfile       db (PostgreSQL + a tunnel)
 # `docker compose up --build` builds them locally under these names; plain
-# `docker compose up` pulls them. Each image var (LINED_APP_IMAGE,
-# LINED_AUTH_IMAGE, LINED_PLAYER_IMAGE, LINED_ECONOMY_IMAGE,
-# LINED_MODERATION_IMAGE, LINED_CHAT_IMAGE, LINED_REPLAYS_IMAGE,
-# LINED_PROVIDER_IMAGE, LINED_GAME_IMAGE, LINED_DB_IMAGE) can point elsewhere.
+# `docker compose up` pulls them.
 #
 # Use:
 #   cp .env.stack.example .env
@@ -57,17 +54,8 @@ name: lined
 x-tailed: &lined-env
   # Every app container shares the store, the cookie domain and the secret.
   DATABASE_URL: postgres://lined:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/lined
-  # The domain and origins are fixed to lined.win for this stack.
-  COOKIE_DOMAIN: lined.win
+  # The server derives the cookie domain and all origins from lineddots.win.
   LINED_NODE_SECRET: ${LINED_NODE_SECRET:?set LINED_NODE_SECRET (16+ chars)}
-  LINED_WEB_ORIGINS: https://lined.win
-  LINED_RP_ID: lined.win
-  LINED_AUTH_ORIGIN: https://auth.lined.win
-  LINED_PLAYER_ORIGIN: https://player.lined.win
-  LINED_ECONOMY_ORIGIN: https://economy.lined.win
-  LINED_MODERATION_ORIGIN: https://moderation.lined.win
-  # Every public origin of the stack; the page may open a socket on any of them.
-  LINED_NETWORK_ORIGINS: https://lined.win,https://auth.lined.win,https://player.lined.win,https://economy.lined.win,https://moderation.lined.win,https://chat.lined.win,https://replays.lined.win,https://server1.lined.win,https://server2.lined.win
   # The container's public port for its tunnel. Fixed: a platform-injected PORT
   # must not move the tunnel's origin.
   TUNNEL_PORT: 8787
@@ -81,7 +69,7 @@ services:
     build:
       context: .
       dockerfile: db.Dockerfile
-    image: ${LINED_DB_IMAGE:-ghcr.io/lineddots/lined-db:latest}
+    image: ghcr.io/lineddots/lined-db:latest
     restart: unless-stopped
     environment:
       POSTGRES_USER: lined
@@ -101,7 +89,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
+    image: ghcr.io/lineddots/lineddots:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -109,10 +97,6 @@ services:
     environment:
       <<: *lined-env
       LINED_ROLE: main
-      # The origins the browser must reach on the other subdomains.
-      LINED_CHAT_ORIGIN: https://chat.lined.win
-      LINED_GAME_ORIGIN: https://server1.lined.win
-      LINED_REPLAYS_ORIGIN: https://replays.lined.win
       TUNNEL_TOKEN: ${SITE_TUNNEL_TOKEN:?set SITE_TUNNEL_TOKEN}
     volumes:
       - lined-site-data:/app/data
@@ -126,13 +110,13 @@ services:
   # Sign in, register, 2FA, passkeys, email links and the robot check. One process
   # because a login ticket and a robot ticket live in memory: the step that mints
   # one and the step that consumes it must be the same container. The session
-  # cookie belongs to COOKIE_DOMAIN, so the site stays signed in.
+  # cookie belongs to lineddots.win, so the site stays signed in.
   auth:
     build:
       context: .
       dockerfile: service.Dockerfile
       target: auth
-    image: ${LINED_AUTH_IMAGE:-ghcr.io/lineddots/lined-auth:latest}
+    image: ghcr.io/lineddots/lined-auth:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -158,7 +142,7 @@ services:
       context: .
       dockerfile: service.Dockerfile
       target: player
-    image: ${LINED_PLAYER_IMAGE:-ghcr.io/lineddots/lined-player:latest}
+    image: ghcr.io/lineddots/lined-player:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -182,7 +166,7 @@ services:
       context: .
       dockerfile: service.Dockerfile
       target: economy
-    image: ${LINED_ECONOMY_IMAGE:-ghcr.io/lineddots/lined-economy:latest}
+    image: ghcr.io/lineddots/lined-economy:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -206,7 +190,7 @@ services:
       context: .
       dockerfile: service.Dockerfile
       target: moderation
-    image: ${LINED_MODERATION_IMAGE:-ghcr.io/lineddots/lined-moderation:latest}
+    image: ghcr.io/lineddots/lined-moderation:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -230,7 +214,7 @@ services:
     build:
       context: .
       dockerfile: provider.Dockerfile
-    image: ${LINED_PROVIDER_IMAGE:-ghcr.io/lineddots/lined-provider:latest}
+    image: ghcr.io/lineddots/lined-provider:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -256,7 +240,7 @@ services:
       context: .
       dockerfile: service.Dockerfile
       target: chat
-    image: ${LINED_CHAT_IMAGE:-ghcr.io/lineddots/lined-chat:latest}
+    image: ghcr.io/lineddots/lined-chat:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -284,7 +268,7 @@ services:
       context: .
       dockerfile: service.Dockerfile
       target: replays
-    image: ${LINED_REPLAYS_IMAGE:-ghcr.io/lineddots/lined-replays:latest}
+    image: ghcr.io/lineddots/lined-replays:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -307,7 +291,7 @@ services:
     build:
       context: .
       dockerfile: game.Dockerfile
-    image: ${LINED_GAME_IMAGE:-ghcr.io/lineddots/lined-game:latest}
+    image: ghcr.io/lineddots/lined-game:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -318,7 +302,7 @@ services:
       <<: *lined-env
       LINED_ROLE: game
       # The address the browser opens the match socket on: this container.
-      LINED_PUBLIC_URL: https://server1.lined.win
+      LINED_PUBLIC_URL: https://server1.lineddots.win
       LINED_NODE_CAPACITY: ${LINED_NODE_CAPACITY:-120}
       TUNNEL_TOKEN: ${GAME_TUNNEL_TOKEN:?set GAME_TUNNEL_TOKEN}
     volumes:
@@ -331,9 +315,9 @@ services:
       retries: 3
 
   # A second match server. Delete it if you run one region; it needs its own
-  # tunnel, its own subdomain and its entry in LINED_NETWORK_ORIGINS.
+  # tunnel, its own subdomain and its entry in the derived network origins.
   game2:
-    image: ${LINED_GAME_IMAGE:-ghcr.io/lineddots/lined-game:latest}
+    image: ghcr.io/lineddots/lined-game:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -344,7 +328,7 @@ services:
     environment:
       <<: *lined-env
       LINED_ROLE: game
-      LINED_PUBLIC_URL: https://server2.lined.win
+      LINED_PUBLIC_URL: https://server2.lineddots.win
       LINED_NODE_CAPACITY: ${LINED_NODE_CAPACITY:-120}
       TUNNEL_TOKEN: ${GAME2_TUNNEL_TOKEN:?set GAME2_TUNNEL_TOKEN}
     volumes:

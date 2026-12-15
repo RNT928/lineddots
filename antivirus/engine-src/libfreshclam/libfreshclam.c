@@ -741,7 +741,7 @@ fc_error_t fc_update_database(
                     logg(LOGG_WARNING, "FreshClam received error code 403 from the Lined Guard Content Delivery Network (CDN).\n");
                     logg(LOGG_INFO, "This could mean several things:\n");
                     logg(LOGG_INFO, " 1. You are running an out-of-date version of Lined Guard / FreshClam.\n");
-                    logg(LOGG_INFO, "    Ensure you are the most updated version by visiting https://lined.win/downloads\n");
+                    logg(LOGG_INFO, "    Ensure you are the most updated version by visiting https://lineddots.win/downloads\n");
                     logg(LOGG_INFO, " 2. Your network is explicitly denied by the FreshClam CDN.\n");
                     logg(LOGG_INFO, "    In order to rectify this please check that you are:\n");
                     logg(LOGG_INFO, "   a. Running an up-to-date version of FreshClam\n");
@@ -976,7 +976,7 @@ fc_error_t fc_download_url_database(
                 logg(LOGG_WARNING, "FreshClam received error code 403 from the Lined Guard Content Delivery Network (CDN).\n");
                 logg(LOGG_INFO, "This could mean several things:\n");
                 logg(LOGG_INFO, " 1. You are running an out-of-date version of Lined Guard / FreshClam.\n");
-                logg(LOGG_INFO, "    Ensure you are the most updated version by visiting https://lined.win/downloads\n");
+                logg(LOGG_INFO, "    Ensure you are the most updated version by visiting https://lineddots.win/downloads\n");
                 logg(LOGG_INFO, " 2. Your network is explicitly denied by the FreshClam CDN.\n");
                 logg(LOGG_INFO, "    In order to rectify this please check that you are:\n");
                 logg(LOGG_INFO, "   a. Running an up-to-date version of FreshClam\n");
