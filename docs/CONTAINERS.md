@@ -135,22 +135,23 @@ room carries come from the same file. With nothing set, every URL is on the
 same origin as before.
 
 A passkey belongs to the page, not to the host that answers the ceremony: the
-browser signs the site's origin, so `LINED_RP_ID` names the domain
-(`lined.win`) and the auth container checks against `LINED_WEB_ORIGINS`. Without
-it, a passkey made on the site would be refused on `auth.lined.win`.
+browser signs the site's origin, so `LINED_RP_ID` is `lined.win` and the auth
+container checks against `LINED_WEB_ORIGINS` (`https://lined.win`). Without it,
+a passkey made on the site would be refused on `auth.lined.win`.
 
-Three settings make a cross-subdomain request work:
+The compose file fixes these values for lined.win. They do not live in `.env`:
 
-- `COOKIE_DOMAIN` (`lined.win`): the session cookie belongs to every subdomain,
-  so a login on the site is valid on the chat, on replays and on a match server.
-  The subdomains share one registrable domain, so `SameSite=Lax` still sends the
+- `COOKIE_DOMAIN=lined.win`: the session cookie belongs to every subdomain, so a
+  login on the site is valid on the chat, on replays and on a match server. The
+  subdomains share one registrable domain, so `SameSite=Lax` still sends the
   cookie and still blocks other sites.
-- `LINED_WEB_ORIGINS`: the site's origin. The chat, replays and game containers
-  answer its CORS preflight with credentials and accept its state-changing
-  calls. Any other origin gets no CORS headers and is refused.
-- `LINED_NETWORK_ORIGINS`: every public origin of the stack. The page's
-  connection policy and each container's socket origin check read it. A match
-  placed on server2 needs `server2` in this list.
+- `LINED_WEB_ORIGINS=https://lined.win`: the site's origin. The chat, replays and
+  game containers answer its CORS preflight with credentials and accept its
+  state-changing calls. Any other origin gets no CORS headers and is refused.
+- `LINED_NETWORK_ORIGINS`: every public origin of the stack
+  (`lined.win`, `auth`, `player`, `economy`, `moderation`, `chat`, `replays`,
+  `server1`, `server2`), fixed in compose. The page's connection policy and each
+  container's socket origin check read it.
 
 ## 4. Tunnels
 
@@ -232,13 +233,14 @@ Here each container owns its own port, so update by rebuilding the stack.
 Delete a service and its tunnel token; the rest keep running.
 
 - Drop `game2` for one region. Add it back when a second machine pays for itself.
-- Drop `auth`, `player`, `economy` or `moderation`: clear its `LINED_*_ORIGIN`
-  only if you do not need that feature. The site image does not copy those
-  routes, so it cannot serve them.
-- Drop `replays`: clear `LINED_REPLAYS_ORIGIN` only if you do not need shared
-  replays. The site image does not copy the replay routes.
-- Drop `chat`: clear `LINED_CHAT_ORIGIN` only if you do not need chat. The site
-  image does not copy the chat routes.
+- Drop `auth`, `player`, `economy` or `moderation`: remove the service, its
+  tunnel token and its origin in the compose file's fixed values, only if you do
+  not need that feature. The site image does not copy those routes, so it cannot
+  serve them.
+- Drop `replays`: remove the service and its tunnel token only if you do not need
+  shared replays. The site image does not copy the replay routes.
+- Drop `chat`: remove the service and its tunnel token only if you do not need
+  chat. The site image does not copy the chat routes.
 - Drop the database's public hostname: leave `DB_TUNNEL_TOKEN` empty. The `db`
   container keeps its own `db.Dockerfile`; only its tunnel stops.
 

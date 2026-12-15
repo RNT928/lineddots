@@ -49,27 +49,25 @@
 # picks a connector, not a machine, so a request can land where the work is not.
 #
 # Six containers too many? Delete a service and the tunnel token that goes with
-# it; the rest still run. Drop `replays` and its files go back to the site
-# container (LINED_REPLAYS_ORIGIN empty = same origin). Drop the db tunnel by
-# leaving DB_TUNNEL_TOKEN empty.
+# it only if you do not need that feature; the site image does not contain the
+# service routes. Drop the db tunnel by leaving DB_TUNNEL_TOKEN empty.
 
 name: lined
 
 x-tailed: &lined-env
   # Every app container shares the store, the cookie domain and the secret.
   DATABASE_URL: postgres://lined:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/lined
-  COOKIE_DOMAIN: ${LINED_DOMAIN:?set LINED_DOMAIN, e.g. lined.win}
+  # The domain and origins are fixed to lined.win for this stack.
+  COOKIE_DOMAIN: lined.win
   LINED_NODE_SECRET: ${LINED_NODE_SECRET:?set LINED_NODE_SECRET (16+ chars)}
-  # The site's page origin, so a split container accepts its CORS and socket.
-  LINED_WEB_ORIGINS: ${LINED_WEB_ORIGINS:?set LINED_WEB_ORIGINS, e.g. https://lined.win}
-  # The page's domain for passkeys, and the origin each part answers on.
-  LINED_RP_ID: ${LINED_RP_ID:?set LINED_RP_ID, e.g. lined.win}
-  LINED_AUTH_ORIGIN: ${LINED_AUTH_ORIGIN:?set LINED_AUTH_ORIGIN, e.g. https://auth.lined.win}
-  LINED_PLAYER_ORIGIN: ${LINED_PLAYER_ORIGIN:?set LINED_PLAYER_ORIGIN, e.g. https://player.lined.win}
-  LINED_ECONOMY_ORIGIN: ${LINED_ECONOMY_ORIGIN:?set LINED_ECONOMY_ORIGIN, e.g. https://economy.lined.win}
-  LINED_MODERATION_ORIGIN: ${LINED_MODERATION_ORIGIN:?set LINED_MODERATION_ORIGIN, e.g. https://moderation.lined.win}
+  LINED_WEB_ORIGINS: https://lined.win
+  LINED_RP_ID: lined.win
+  LINED_AUTH_ORIGIN: https://auth.lined.win
+  LINED_PLAYER_ORIGIN: https://player.lined.win
+  LINED_ECONOMY_ORIGIN: https://economy.lined.win
+  LINED_MODERATION_ORIGIN: https://moderation.lined.win
   # Every public origin of the stack; the page may open a socket on any of them.
-  LINED_NETWORK_ORIGINS: ${LINED_NETWORK_ORIGINS:?set LINED_NETWORK_ORIGINS}
+  LINED_NETWORK_ORIGINS: https://lined.win,https://auth.lined.win,https://player.lined.win,https://economy.lined.win,https://moderation.lined.win,https://chat.lined.win,https://replays.lined.win,https://server1.lined.win,https://server2.lined.win
   # The container's public port for its tunnel. Fixed: a platform-injected PORT
   # must not move the tunnel's origin.
   TUNNEL_PORT: 8787
@@ -112,9 +110,9 @@ services:
       <<: *lined-env
       LINED_ROLE: main
       # The origins the browser must reach on the other subdomains.
-      LINED_CHAT_ORIGIN: ${LINED_CHAT_ORIGIN:?set LINED_CHAT_ORIGIN, e.g. https://chat.lined.win}
-      LINED_GAME_ORIGIN: ${LINED_GAME_ORIGIN:?set LINED_GAME_ORIGIN, e.g. https://server1.lined.win}
-      LINED_REPLAYS_ORIGIN: ${LINED_REPLAYS_ORIGIN:?set LINED_REPLAYS_ORIGIN, e.g. https://replays.lined.win}
+      LINED_CHAT_ORIGIN: https://chat.lined.win
+      LINED_GAME_ORIGIN: https://server1.lined.win
+      LINED_REPLAYS_ORIGIN: https://replays.lined.win
       TUNNEL_TOKEN: ${SITE_TUNNEL_TOKEN:?set SITE_TUNNEL_TOKEN}
     volumes:
       - lined-site-data:/app/data
@@ -320,7 +318,7 @@ services:
       <<: *lined-env
       LINED_ROLE: game
       # The address the browser opens the match socket on: this container.
-      LINED_PUBLIC_URL: ${LINED_GAME_ORIGIN:?set LINED_GAME_ORIGIN}
+      LINED_PUBLIC_URL: https://server1.lined.win
       LINED_NODE_CAPACITY: ${LINED_NODE_CAPACITY:-120}
       TUNNEL_TOKEN: ${GAME_TUNNEL_TOKEN:?set GAME_TUNNEL_TOKEN}
     volumes:
@@ -346,7 +344,7 @@ services:
     environment:
       <<: *lined-env
       LINED_ROLE: game
-      LINED_PUBLIC_URL: ${LINED_GAME2_ORIGIN:?set LINED_GAME2_ORIGIN}
+      LINED_PUBLIC_URL: https://server2.lined.win
       LINED_NODE_CAPACITY: ${LINED_NODE_CAPACITY:-120}
       TUNNEL_TOKEN: ${GAME2_TUNNEL_TOKEN:?set GAME2_TUNNEL_TOKEN}
     volumes:
