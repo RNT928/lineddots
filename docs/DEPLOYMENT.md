@@ -203,18 +203,23 @@ public :PORT ──► supervisor ──► active slot (baked image, then app r
 the process that accepted it, so a match keeps running after an update.
 - A replaced slot is stopped when it has no WebSockets left (a match needs live
   sockets). `DRAIN_MAX_MS` is the hard cap for a socket that never closes.
-- The supervisor polls the GitHub release `app-latest`, downloads
-  `lined-app-<commit>.tar.gz`, unpacks it in `/tmp`, starts it, waits for
+- The supervisor polls the GitHub release `app-latest`, downloads the asset for
+  its image (`lined-app-`, `lined-auth-`, `lined-player-`, `lined-economy-`,
+  `lined-moderation-`, `lined-chat-`, `lined-replays-`, `lined-provider-` or
+  `lined-game-` plus the commit), unpacks it in `/tmp`, starts it, waits for
   `/api/health`, then switches. A missing asset (CI still building) is retried on
-the next poll.
+  the next poll.
 
-`.github/workflows/image.yml` publishes that asset on every `master` push. It
-does not deploy. Self-update is off by default: the supervisor runs the app
-behind the port and only proxies. Set `SELF_UPDATE=1` to poll the release feed
-and swap in new builds without replacing the container. A push that changes a
-file which lives *only* in the container (`Dockerfile`, `toolchain.Dockerfile`,
-`.dockerignore`, `scripts/docker-entrypoint.sh`, `scripts/supervisor.mjs`) still
-needs a new container, so redeploy the Railway service by hand after such a push.
+`.github/workflows/image.yml` publishes one asset per image on every `master`
+push: `lined-app-<commit>.tar.gz` for the site, plus `lined-auth-`, `lined-player-`,
+`lined-economy-`, `lined-moderation-`, `lined-chat-`, `lined-replays-`,
+`lined-provider-` and `lined-game-` assets for the other app images. Each
+supervisor detects its image and polls its own asset. This does not deploy.
+Self-update is on by default; staff can turn it off or ask for a check from
+Admin → Update. A push that changes a file which lives *only* in the container
+(`Dockerfile`, `toolchain.Dockerfile`, `.dockerignore`,
+`scripts/docker-entrypoint.sh`, `scripts/supervisor.mjs`) still needs a new
+container, so redeploy the Railway service by hand after such a push.
 
 The entrypoint also sends a start command that still launches the app directly
 (`lined run start`, `linedx server/index.ts`) through the supervisor when the
@@ -266,9 +271,9 @@ file.
 | `TRUST_PROXY_HOPS` | `1` on Railway, `0` elsewhere | Trusted ingress count; XFF proxies count from the right. The backend must be reachable only through those proxies. |
 | `TRUST_PROXY_HEADER` | `x-real-ip` on Railway, `x-forwarded-for` elsewhere | Railway overwrites the visitor IP in `X-Real-IP`; other proxies use the configured XFF chain. |
 | `ADMIN_USERNAMES` | _(unset)_                | Extra admin usernames (comma/space-separated, case-insensitive). Existing accounts promoted on boot; configured names cannot register. The first account on a fresh DB is already admin. |
-| `SELF_UPDATE`   | off                        | Set `1` to enable release polling; otherwise the supervisor only proxies.                         |
+| `SELF_UPDATE`   | on                         | Set `0` to start with release polling off; staff can also change it in Admin → Update.           |
 | `UPDATE_REPO`   | `lineddots/lineddots`      | GitHub repo the `app-latest` release comes from.                                                  |
-| `UPDATE_TAG`    | `app-latest`               | Release tag holding `lined-app-<commit>.tar.gz`.                                                  |
+| `UPDATE_TAG`    | `app-latest`               | Release tag holding the per-image update tarballs.                                               |
 | `POLL_MS`       | `300000`                   | How often the supervisor checks for a new release.                                                |
 | `DRAIN_MAX_MS`  | `1800000`                  | Hard cap before a replaced slot is stopped, even with a socket still open.                        |
 

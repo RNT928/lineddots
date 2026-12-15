@@ -222,9 +222,10 @@ The site uses `lineddots`. Each other app container has its own image, built fro
 its own target in `service.Dockerfile` (`auth`, `player`, `economy`,
 `moderation`, `chat` or `replays`).
 
-Self-update is off by default. The site supervisor owns the port and runs the
-app behind it. Each container owns its own port here, so update by rebuilding
-the stack.
+Every app image runs the supervisor, and self-update is on by default. The
+supervisor owns the port and runs the app behind it. Admin → Update shows the
+other compose containers and can turn self-update on or off for each one. Update
+by rebuilding the stack for changes that need a new image.
 
 ### Fewer containers
 

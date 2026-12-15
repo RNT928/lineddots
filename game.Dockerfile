@@ -28,8 +28,9 @@ RUN lined install --frozen-lockfile --prod
 # --- runtime ------------------------------------------------------------------
 FROM toolchain AS runtime
 WORKDIR /app
-# This image does not ship the release supervisor script, so the entrypoint
-# starts the server directly. A match server is replaced by a deploy.
+# Every app image ships the supervisor. It owns the public port and runs the
+# match server behind it, so staff can manage self-update from the admin
+# dashboard and live matches stay on the process that hosts them.
 ENV NODE_ENV=production \
     LINED_HOME=/opt/lined
 # gosu: the entrypoint fixes ownership of the data directory as root, then drops
@@ -73,6 +74,7 @@ RUN test ! -e server/services
 # progression and replay codec shared with the client.
 COPY src/game ./src/game
 COPY tsconfig*.json ./
+COPY scripts/supervisor.mjs ./scripts/supervisor.mjs
 RUN chown -R node:node /app
 # Fail the image build, not the deploy, if the toolchain is broken.
 RUN gosu node lined --version && gosu node node --version
@@ -80,7 +82,7 @@ COPY scripts/docker-entrypoint.sh /usr/local/bin/lined-entrypoint
 RUN chmod 755 /usr/local/bin/lined-entrypoint
 ENTRYPOINT ["lined-entrypoint"]
 EXPOSE 8787
-# No supervisor here: a match server owns its port and is replaced by a deploy,
-# not by an in-place release swap. Live matches finish on the process that hosts
-# them because draining (see docs/MULTI-SERVER.md) sends new matches elsewhere.
+# The supervisor owns the port and swaps releases in place. Live matches finish
+# on the process that hosts them; draining (see docs/MULTI-SERVER.md) sends new
+# matches elsewhere before a deploy.
 CMD ["linedx", "server/index.ts"]

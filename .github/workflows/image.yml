@@ -175,17 +175,17 @@ jobs:
           done
           exit 1
 
-      # The app the running container swaps in: the client build from the image
-      # plus the server sources it needs, in one small tarball. The commit is in
-      # the asset name so the supervisor can tell which build it is running.
-      - name: Publish the self-update release
+      # The apps the running containers swap in: the client build from the image
+      # plus one small tarball per image for the services, provider and game
+      # servers. Each container's supervisor picks its own asset. The commit is
+      # in the asset name so the supervisor can tell which build it is running.
+      - name: Publish the self-update releases
         if: steps.toolchain.outputs.changed != 'true' && steps.build.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           short="${GITHUB_SHA::12}"
-          asset="lined-app-${short}.tar.gz"
           image="ghcr.io/${{ github.repository }}:sha-${short}"
           # dist comes from the image that was just pushed, so the release serves
           # exactly the same client build. The server side is the checkout.
@@ -193,19 +193,37 @@ jobs:
           rm -rf dist
           docker cp appimg:/app/dist ./dist
           docker rm appimg >/dev/null
+          app_asset="lined-app-${short}.tar.gz"
           # The site image has no service routes. Keep server/services out of
           # the self-update package so the server starts only web,api,game.
-          tar --exclude='server/services' -czf "$asset" dist server src/game package.json tsconfig.json tsconfig.server.json
+          tar --exclude='server/services' -czf "$app_asset" dist server src/game package.json tsconfig.json tsconfig.server.json
+          assets=("$app_asset")
+          common=(server/*.ts server/*.mjs src/game package.json tsconfig.json tsconfig.server.json)
+          for svc in auth player economy moderation chat replays; do
+            asset="lined-${svc}-${short}.tar.gz"
+            if [ "$svc" = economy ]; then
+              # The economy routes share the player rate-limit helpers.
+              tar -czf "$asset" "${common[@]}" "server/services/${svc}" server/services/player/stats.ts
+            else
+              tar -czf "$asset" "${common[@]}" "server/services/${svc}"
+            fi
+            assets+=("$asset")
+          done
+          provider_asset="lined-provider-${short}.tar.gz"
+          tar -czf "$provider_asset" "${common[@]}" server/services/provider
+          game_asset="lined-game-${short}.tar.gz"
+          tar -czf "$game_asset" "${common[@]}"
+          assets+=("$provider_asset" "$game_asset")
           gh release view app-latest >/dev/null 2>&1 \
             || gh release create app-latest \
                  --title 'App releases' \
-                 --notes 'Self-update feed for the running container. Assets are replaced on every build; the newest asset name is the commit the container runs.'
+                 --notes 'Self-update feed for the running containers. Assets are replaced on every build; the newest asset name is the commit each container runs.'
           # Keep one release, not a growing pile: drop the previous app assets.
           gh release view app-latest --json assets --jq '.assets[].name' \
-            | grep -E '^lined-app-[0-9a-f]+\.tar\.gz$' \
+            | grep -E '^lined-(app|auth|player|economy|moderation|chat|replays|provider|game)-[0-9a-f]+\.tar\.gz$' \
             | while read -r old; do gh release delete-asset app-latest "$old" -y >/dev/null; done || true
-          gh release upload app-latest "$asset" --clobber
-          echo "published $asset"
+          gh release upload app-latest "${assets[@]}" --clobber
+          echo "published ${assets[*]}"
 
       # A change to a file that lives only in the container (Dockerfile,
       # toolchain.Dockerfile, .dockerignore, scripts/docker-entrypoint.sh,

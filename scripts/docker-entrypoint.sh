@@ -2,8 +2,8 @@
 set -eu
 
 # A start command that still launches the app directly goes through the
-# supervisor instead when the image ships one (the site image does; service
-# images do not). LINED_SUPERVISOR=0 also keeps the plain app start.
+# supervisor instead. Every app image ships one. LINED_SUPERVISOR=0 keeps the
+# plain app start.
 if [ "${LINED_SUPERVISOR:-1}" != "0" ] && [ -f /app/scripts/supervisor.mjs ]; then
   case " $* " in
     *" lined run start "*|*" lined run serve "*|*" server/index.ts "*|*" server/index.js "*|\

@@ -1016,7 +1016,7 @@ const supervisorBase = (): string => {
   return /^\d{2,5}$/.test(port ?? '') ? `http://127.0.0.1:${port}` : '';
 };
 
-type SupervisorState = { commit: string; updating: boolean };
+type SupervisorState = { commit: string; updating: boolean; selfUpdate: boolean };
 
 async function supervisorState(): Promise<SupervisorState | null> {
   const base = supervisorBase();
@@ -1027,10 +1027,11 @@ async function supervisorState(): Promise<SupervisorState | null> {
       signal: AbortSignal.timeout(SUPERVISOR_TIMEOUT_MS),
     });
     if (!res.ok) return null;
-    const body = (await res.json()) as { commit?: unknown; updating?: unknown };
+    const body = (await res.json()) as { commit?: unknown; updating?: unknown; selfUpdate?: unknown };
     return {
       commit: typeof body.commit === 'string' ? body.commit : '',
       updating: body.updating === true,
+      selfUpdate: body.selfUpdate === true,
     };
   } catch {
     return null;
@@ -1076,8 +1077,173 @@ adminRouter.get('/update', async (_req, res) => {
     running: sup?.commit ?? '',
     latest,
     updating: sup?.updating ?? false,
+    selfUpdate: sup?.selfUpdate ?? false,
+    supervisor: !!sup,
     checkedAt: Date.now(),
   });
+});
+
+// The other app containers of the split stack, by their compose service name.
+// Their supervisors listen on the same default port inside the compose network.
+// A deployment with only the site container gets no online entries.
+const FLEET_IDS = ['auth', 'player', 'economy', 'moderation', 'provider', 'chat', 'replays', 'game', 'game2'] as const;
+type FleetId = (typeof FLEET_IDS)[number];
+type FleetState = { id: FleetId; online: boolean; running: string; updating: boolean; selfUpdate: boolean };
+
+const FLEET_TIMEOUT_MS = 1_500;
+const fleetUrl = (id: FleetId, route: string): string => `http://${id}:8787${route}`;
+const fleetToken = (): string => process.env.LINED_NODE_SECRET ?? '';
+const isFleetId = (value: unknown): value is FleetId =>
+  typeof value === 'string' && (FLEET_IDS as readonly string[]).includes(value);
+
+async function fleetState(id: FleetId): Promise<FleetState> {
+  try {
+    const res = await fetch(fleetUrl(id, '/__supervisor/status'), {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(FLEET_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`http_${res.status}`);
+    const body = (await res.json()) as { commit?: unknown; updating?: unknown; selfUpdate?: unknown };
+    return {
+      id,
+      online: true,
+      running: typeof body.commit === 'string' ? body.commit : '',
+      updating: body.updating === true,
+      selfUpdate: body.selfUpdate === true,
+    };
+  } catch {
+    return { id, online: false, running: '', updating: false, selfUpdate: false };
+  }
+}
+
+adminRouter.get('/update/fleet', async (_req, res) => {
+  if (process.env.NODE_ENV !== 'production') {
+    res.json({ containers: [] });
+    return;
+  }
+  const containers = await Promise.all(FLEET_IDS.map((id) => fleetState(id)));
+  res.json({ containers });
+});
+
+async function fleetPost(
+  id: FleetId,
+  route: string,
+  payload: Record<string, unknown>,
+): Promise<{ ok: boolean; status: number; body: Record<string, unknown> }> {
+  const token = fleetToken();
+  if (!token) return { ok: false, status: 503, body: { ok: false, error: 'supervisor_unavailable' } };
+  try {
+    const r = await fetch(fleetUrl(id, route), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-supervisor-token': token },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(FLEET_TIMEOUT_MS + 4_000),
+    });
+    const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+    return { ok: r.ok, status: r.status, body };
+  } catch {
+    return { ok: false, status: 503, body: { ok: false, error: 'supervisor_unavailable' } };
+  }
+}
+
+adminRouter.post('/update/fleet/self-update', async (req, res) => {
+  if (denyToken(req, res)) return;
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const id = body.container;
+  const enabled = body.enabled;
+  if (!isFleetId(id)) {
+    res.status(400).json({ ok: false, error: 'container_required' });
+    return;
+  }
+  if (typeof enabled !== 'boolean') {
+    res.status(400).json({ ok: false, error: 'enabled_required' });
+    return;
+  }
+  const r = await fleetPost(id, '/__supervisor/self-update', { enabled });
+  const admin = (req as AdminRequest).admin;
+  logEvent({
+    event: 'admin.update_fleet_self_update',
+    actorId: admin.id,
+    actorName: admin.username,
+    targetId: id,
+    detail: { enabled, ok: r.ok, error: typeof r.body.error === 'string' ? r.body.error : '' },
+    ip: clientIp(req),
+  });
+  if (!r.ok) {
+    res.status(503).json({ ok: false, error: typeof r.body.error === 'string' ? r.body.error : 'supervisor_unavailable' });
+    return;
+  }
+  res.json({ ok: true, container: id, selfUpdate: r.body.selfUpdate === true });
+});
+
+adminRouter.post('/update/fleet/update', async (req, res) => {
+  if (denyToken(req, res)) return;
+  const id = ((req.body ?? {}) as Record<string, unknown>).container;
+  if (!isFleetId(id)) {
+    res.status(400).json({ ok: false, error: 'container_required' });
+    return;
+  }
+  const r = await fleetPost(id, '/__supervisor/update', {});
+  const admin = (req as AdminRequest).admin;
+  logEvent({
+    event: 'admin.update_fleet_request',
+    actorId: admin.id,
+    actorName: admin.username,
+    targetId: id,
+    detail: { ok: r.ok, error: typeof r.body.error === 'string' ? r.body.error : '' },
+    ip: clientIp(req),
+  });
+  if (!r.ok) {
+    res.status(503).json({ ok: false, error: typeof r.body.error === 'string' ? r.body.error : 'supervisor_unavailable' });
+    return;
+  }
+  res.json({ ok: true, container: id, updating: r.body.updating === true });
+});
+
+// Turn automatic self-update on or off for this container. The supervisor keeps
+// the setting in memory; a restart returns to the default (on unless the
+// container started with SELF_UPDATE=0).
+adminRouter.post('/update/self-update', async (req, res) => {
+  if (denyToken(req, res)) return;
+  const enabled = ((req.body ?? {}) as Record<string, unknown>).enabled;
+  if (typeof enabled !== 'boolean') {
+    res.status(400).json({ ok: false, error: 'enabled_required', selfUpdate: false });
+    return;
+  }
+  const base = supervisorBase();
+  const token = process.env.SUPERVISOR_TOKEN ?? '';
+  if (!base || !token) {
+    res.status(503).json({ ok: false, error: 'supervisor_unavailable', selfUpdate: false });
+    return;
+  }
+  try {
+    const r = await fetch(`${base}/__supervisor/self-update`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-supervisor-token': token },
+      body: JSON.stringify({ enabled }),
+      signal: AbortSignal.timeout(SUPERVISOR_TIMEOUT_MS),
+    });
+    const body = (await r.json().catch(() => ({}))) as { ok?: unknown; selfUpdate?: unknown; error?: unknown };
+    const admin = (req as AdminRequest).admin;
+    logEvent({
+      event: 'admin.update_self_update',
+      actorId: admin.id,
+      actorName: admin.username,
+      detail: { enabled, ok: r.ok, error: typeof body.error === 'string' ? body.error : '' },
+      ip: clientIp(req),
+    });
+    if (!r.ok) {
+      res.status(503).json({
+        ok: false,
+        error: typeof body.error === 'string' ? body.error : 'supervisor_unavailable',
+        selfUpdate: body.selfUpdate === true,
+      });
+      return;
+    }
+    res.json({ ok: true, selfUpdate: body.selfUpdate === true });
+  } catch {
+    res.status(503).json({ ok: false, error: 'supervisor_unavailable', selfUpdate: false });
+  }
 });
 
 adminRouter.post('/update', async (req, res) => {

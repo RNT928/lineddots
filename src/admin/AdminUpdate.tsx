@@ -14,13 +14,23 @@ type UpdateInfo = {
   running: string; // commit the supervisor serves, or '' when it cannot say
   latest: string; // newest published build, or ''
   updating: boolean; // a swap is warming up right now
+  selfUpdate: boolean; // automatic release polling is on
+  supervisor: boolean; // this container runs the supervisor
   checkedAt: number;
+};
+
+type FleetInfo = {
+  id: string;
+  online: boolean;
+  running: string;
+  updating: boolean;
+  selfUpdate: boolean;
 };
 
 const sha = (value: string): string => (/^[0-9a-f]{7,40}$/i.test(value) ? value.slice(0, 12) : '');
 
 // Read the reason too: a 503 carries why the supervisor refused (`self_update_off`
-// when the container runs without SELF_UPDATE).
+// when self-update is off).
 async function postUpdate(): Promise<{ ok: boolean; updating: boolean; error?: string } | null> {
   try {
     const r = await apiFetch('/api/admin/update', {
@@ -40,11 +50,48 @@ async function postUpdate(): Promise<{ ok: boolean; updating: boolean; error?: s
   }
 }
 
+async function postSelfUpdate(enabled: boolean): Promise<{ ok: boolean; selfUpdate: boolean; error?: string } | null> {
+  try {
+    const r = await apiFetch('/api/admin/update/self-update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ enabled }),
+    });
+    const body = (await r.json().catch(() => ({}))) as { ok?: unknown; selfUpdate?: unknown; error?: unknown };
+    return {
+      ok: r.ok && body.ok !== false,
+      selfUpdate: body.selfUpdate === true,
+      error: typeof body.error === 'string' ? body.error : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function postFleet(path: string, payload: Record<string, unknown>): Promise<{ ok: boolean; error?: string } | null> {
+  try {
+    const r = await apiFetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(payload),
+    });
+    const body = (await r.json().catch(() => ({}))) as { ok?: unknown; error?: unknown };
+    return { ok: r.ok && body.ok !== false, error: typeof body.error === 'string' ? body.error : undefined };
+  } catch {
+    return null;
+  }
+}
+
 export function AdminUpdateTab() {
   const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const [fleet, setFleet] = useState<FleetInfo[]>([]);
   const [loadErr, setLoadErr] = useState('');
   const [nudge, setNudge] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [toggleBusy, setToggleBusy] = useState(false);
+  const [fleetBusy, setFleetBusy] = useState('');
   const [msg, setMsg] = useState<Msg>(null);
 
   useEffect(() => {
@@ -59,6 +106,9 @@ export function AdminUpdateTab() {
         } else {
           setLoadErr(r.message);
         }
+      });
+      void getJSON<{ containers: FleetInfo[] }>('/api/admin/update/fleet').then((r) => {
+        if (live && r.ok) setFleet(r.data.containers);
       });
     };
     pull();
@@ -75,6 +125,48 @@ export function AdminUpdateTab() {
   const known = !!running && !!latest;
   const behind = known && !running.startsWith(latest) && !latest.startsWith(running);
   const updating = info?.updating ?? false;
+  const selfUpdate = info?.selfUpdate ?? false;
+
+  const toggleSelfUpdate = async () => {
+    setToggleBusy(true);
+    setMsg(null);
+    const r = await postSelfUpdate(!selfUpdate);
+    setToggleBusy(false);
+    if (!r || !r.ok) {
+      setMsg({ tone: 'err', text: 'Could not change self-update. Check that this container runs the supervisor.' });
+      return;
+    }
+    setMsg({
+      tone: 'ok',
+      text: r.selfUpdate
+        ? 'Self-update is on. The supervisor checks for a new build every five minutes.'
+        : 'Self-update is off. The supervisor keeps serving this build until you turn it on again.',
+    });
+    setNudge((n) => n + 1);
+  };
+
+  const fleetAction = async (id: string, action: 'toggle' | 'update', current: FleetInfo) => {
+    setFleetBusy(`${id}:${action}`);
+    setMsg(null);
+    const r =
+      action === 'toggle'
+        ? await postFleet('/api/admin/update/fleet/self-update', { container: id, enabled: !current.selfUpdate })
+        : await postFleet('/api/admin/update/fleet/update', { container: id });
+    setFleetBusy('');
+    if (!r || !r.ok) {
+      const why = r?.error === 'self_update_off' ? 'Turn self-update on first.' : 'The container did not take the request.';
+      setMsg({ tone: 'err', text: `Could not update ${id}. ${why}` });
+      return;
+    }
+    setMsg({
+      tone: 'ok',
+      text:
+        action === 'toggle'
+          ? `Self-update is now ${current.selfUpdate ? 'off' : 'on'} on ${id}.`
+          : `Asked ${id} to check for a new build now.`,
+    });
+    setNudge((n) => n + 1);
+  };
 
   const updateNow = async () => {
     setBusy(true);
@@ -86,8 +178,8 @@ export function AdminUpdateTab() {
         tone: 'err',
         text:
           r?.error === 'self_update_off'
-            ? 'This container runs with self-update off, so it only changes on a Railway deploy.'
-            : 'The supervisor did not take the request. Check that the container runs the self-updating image.',
+            ? 'Self-update is off. Turn it on first, then try Update now.'
+            : 'The supervisor did not take the request. Check that the container runs the supervisor.',
       });
       return;
     }
@@ -105,7 +197,7 @@ export function AdminUpdateTab() {
 
       <Plate
         title='App build'
-        sub='The running container checks the release feed every five minutes and swaps the app process behind its proxy. This asks for that check now.'
+        sub='The supervisor checks the release feed every five minutes and swaps the app process behind its proxy. Self-update is on by default. You can turn it off or ask for a check now.'
         right={
           <span className='flex items-center gap-2 text-[12px] uppercase tracking-[0.08em]'>
             <span className='adm-pulse' data-off={updating ? undefined : ''} aria-hidden />
@@ -141,20 +233,31 @@ export function AdminUpdateTab() {
               style={{ color: behind ? 'var(--adm-warn)' : 'var(--adm-ink-2)' }}
               data-update-state={behind ? 'behind' : known ? 'current' : 'unknown'}
             >
-              {behind
-                ? 'A newer build is published. Update now, or wait for the next five-minute check.'
-                : known
-                  ? 'Up to date.'
-                  : 'The running build or the published release could not be read.'}
+              {selfUpdate
+                ? behind
+                  ? 'A newer build is published. Update now, or wait for the next five-minute check.'
+                  : known
+                    ? 'Up to date.'
+                    : 'The running build or the published release could not be read.'
+                : 'Self-update is off. The supervisor only serves this build.'}
             </span>
             <span className='ml-auto flex flex-wrap items-center gap-2'>
+              <button
+                type='button'
+                className='adm-btn'
+                disabled={toggleBusy || !info?.supervisor}
+                onClick={() => void toggleSelfUpdate()}
+                data-action='update-self-update'
+              >
+                {selfUpdate ? 'Turn self-update off' : 'Turn self-update on'}
+              </button>
               <button type='button' className='adm-btn' onClick={() => setNudge((n) => n + 1)} data-action='update-check'>
                 Check for update
               </button>
               <button
                 type='button'
                 className='adm-btn primary'
-                disabled={busy || updating}
+                disabled={busy || updating || !selfUpdate}
                 onClick={() => void updateNow()}
                 data-action='update-now'
               >
@@ -169,6 +272,52 @@ export function AdminUpdateTab() {
           </p>
         </div>
       </Plate>
+
+      {fleet.some((c) => c.online) && (
+        <Plate
+          title='Containers'
+          sub='Supervisors on the other app containers. Self-update is on by default. Turn it off or ask one container for a check here.'
+        >
+          <div className='flex flex-col'>
+            {fleet
+              .filter((c) => c.online)
+              .map((c) => (
+                <div
+                  key={c.id}
+                  className='flex flex-wrap items-center gap-3 border-t border-[var(--adm-line)] py-3 first:border-t-0 first:pt-0 last:pb-0'
+                >
+                  <span className='font-mono text-[13px] text-[var(--adm-ink)]'>{c.id}</span>
+                  <span
+                    className='text-[13px]'
+                    style={{ color: c.updating ? 'var(--adm-warn)' : 'var(--adm-ink-2)' }}
+                  >
+                    {c.updating ? 'Updating' : c.selfUpdate ? 'Self-update on' : 'Self-update off'}
+                  </span>
+                  <span className='ml-auto flex flex-wrap items-center gap-2'>
+                    <button
+                      type='button'
+                      className='adm-btn'
+                      disabled={fleetBusy !== '' || !c.selfUpdate}
+                      onClick={() => void fleetAction(c.id, 'update', c)}
+                      data-action='fleet-update-now'
+                    >
+                      Update now
+                    </button>
+                    <button
+                      type='button'
+                      className='adm-btn'
+                      disabled={fleetBusy !== ''}
+                      onClick={() => void fleetAction(c.id, 'toggle', c)}
+                      data-action='fleet-toggle-self-update'
+                    >
+                      {c.selfUpdate ? 'Turn off' : 'Turn on'}
+                    </button>
+                  </span>
+                </div>
+              ))}
+          </div>
+        </Plate>
+      )}
     </div>
   );
 }

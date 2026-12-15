@@ -127,6 +127,6 @@ EXPOSE 8787
 # `docker run -v "$PWD/data:/app/data" …`.
 # The supervisor starts the baked app itself and polls for app releases, so a
 # normal deploy never replaces this container and live matches finish on the
-# process that hosts them. The supervisor only proxies by default; set
-# SELF_UPDATE=1 to poll for new releases.
+# process that hosts them. Self-update is on by default; staff can turn it off
+# from the admin dashboard, or start with SELF_UPDATE=0.
 CMD ["linedx", "scripts/supervisor.mjs"]

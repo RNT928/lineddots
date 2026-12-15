@@ -29,8 +29,8 @@ RUN lined install --frozen-lockfile --prod
 # --- runtime ------------------------------------------------------------------
 FROM toolchain AS runtime
 WORKDIR /app
-# This image does not ship the release supervisor script, so the entrypoint
-# starts the server directly. A service container is replaced by a deploy.
+# Every app image ships the supervisor. It owns the public port and runs the
+# service behind it, so staff can manage self-update from the admin dashboard.
 ENV NODE_ENV=production \
     LINED_HOME=/opt/lined
 # gosu: the entrypoint fixes ownership of the data directory as root, then drops
@@ -72,6 +72,7 @@ COPY --from=deps /prod/package.json ./
 COPY server/*.ts server/*.mjs ./server/
 COPY src/game ./src/game
 COPY tsconfig*.json ./
+COPY scripts/supervisor.mjs ./scripts/supervisor.mjs
 RUN chown -R node:node /app
 # Fail the image build, not the deploy, if the toolchain is broken.
 RUN gosu node lined --version && gosu node node --version

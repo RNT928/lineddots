@@ -17,18 +17,20 @@
 //   live sockets, so no sockets means no match in progress). A hard cap stops a
 //   forgotten slot after DRAIN_MAX_MS.
 //
-// Updates come from a GitHub release asset built by .github/workflows/image.yml
-// (dist + server + src/game + package.json + tsconfigs). The supervisor polls the
-// `app-latest` release, downloads the asset named after its commit, unpacks it in
-// a scratch dir, runs `linedx server/index.ts` there, waits for /api/health, then
-// switches. A missing asset (the CI build is still running) just means the next
-// poll has nothing to do.
+// Updates come from GitHub release assets built by .github/workflows/image.yml
+// (one per image: dist/server for the site, or the service/server/game files for
+// the other images). The supervisor detects which image it runs in, polls the
+// `app-latest` release, downloads that image's asset named after its commit,
+// unpacks it in a scratch dir, runs `linedx server/index.ts` there, waits for
+// /api/health, then switches. A missing asset (CI is still building) just means
+// the next poll has nothing to do.
 //
 // Env:
 //   PORT                 public port (default 8787; Railway injects it)
 //   APP_DIR              baked app dir (default /app)
 //   RELEASES_DIR         scratch dir for unpacked releases (default /tmp/lined-releases)
-//   SELF_UPDATE          set to 1 to poll for updates; off by default
+//   SELF_UPDATE          set to 0 to start with polling off; on by default
+//                        (staff can also turn it on/off from Admin → Update)
 //   UPDATE_FEED_URL      JSON with a `sha`, or a GitHub release with `assets`
 //                        (default: the app-latest release for REPO)
 //   RELEASES_BASE_URL    dir the release assets live under
@@ -57,7 +59,7 @@ const PORT = parseInt(process.env.PORT || '8787', 10);
 const TUNNEL_PORT = parseInt(process.env.TUNNEL_PORT || '8787', 10);
 const APP_DIR = path.resolve(process.env.APP_DIR || '/app');
 const RELEASES_DIR = path.resolve(process.env.RELEASES_DIR || path.join(os.tmpdir(), 'lined-releases'));
-const SELF_UPDATE = process.env.SELF_UPDATE === '1';
+let selfUpdate = process.env.SELF_UPDATE !== '0';
 const REPO = process.env.UPDATE_REPO || 'lineddots/lineddots';
 const UPDATE_TAG = process.env.UPDATE_TAG || 'app-latest';
 const UPDATE_FEED_URL =
@@ -74,12 +76,38 @@ const BOOT_TIMEOUT_MS = Math.max(10_000, parseInt(process.env.BOOT_TIMEOUT_MS ||
 const DATA_DIR = process.env.DATA_DIR || path.join(APP_DIR, 'data');
 const INTERNAL_HOST = '127.0.0.1';
 // The app child asks for an immediate poll through the control route below. The
-// token is made here and handed to the child only, so an outside caller cannot
-// make the container swap in a release.
-const CONTROL_TOKEN = process.env.SUPERVISOR_TOKEN || crypto.randomUUID();
+// token is handed to the child only, so an outside caller cannot make the
+// container swap in a release. In the split stack every app container shares
+// LINED_NODE_SECRET, so the site's admin dashboard can control the other
+// containers' supervisors too.
+const CONTROL_TOKEN = process.env.SUPERVISOR_TOKEN || process.env.LINED_NODE_SECRET || crypto.randomUUID();
 const PORT_BASE = parseInt(process.env.SLOT_PORT_BASE || '9100', 10);
 
 const APP_FILES = ['server', 'src/game', 'package.json', 'tsconfig.json', 'tsconfig.server.json'];
+
+// Which release asset this image uses. The image files say which image it is:
+// a service or provider image has one folder under server/services, the site
+// image has dist/, and the game image has neither services nor dist.
+const ASSET_MARKERS = [
+  ['lined-auth', 'server/services/auth/auth-routes.ts'],
+  ['lined-player', 'server/services/player/ranked.ts'],
+  ['lined-economy', 'server/services/economy/economy-routes.ts'],
+  ['lined-moderation', 'server/services/moderation/verdict-routes.ts'],
+  ['lined-chat', 'server/services/chat/chat.ts'],
+  ['lined-replays', 'server/services/replays/replays.ts'],
+  ['lined-provider', 'server/services/provider/provider.ts'],
+];
+function detectAssetPrefix() {
+  for (const [prefix, rel] of ASSET_MARKERS) {
+    if (fs.existsSync(path.join(APP_DIR, rel))) return prefix;
+  }
+  if (!fs.existsSync(path.join(APP_DIR, 'server/services'))) {
+    return fs.existsSync(path.join(APP_DIR, 'dist/index.html')) ? 'lined-app' : 'lined-game';
+  }
+  return 'lined-app';
+}
+const ASSET_PREFIX = detectAssetPrefix();
+const APP_HAS_DIST = fs.existsSync(path.join(APP_DIR, 'dist/index.html'));
 
 // Visitor identity for tunnel traffic. The Cloudflare edge sets CF-Connecting-IP
 // and drops any value the player sent; cloudflared forwards it here. Only
@@ -350,8 +378,9 @@ async function releaseSha() {
   const data = JSON.parse(await fetchText(UPDATE_FEED_URL));
   let sha = typeof data.sha === 'string' ? data.sha : '';
   if (!sha && Array.isArray(data.assets)) {
+    const pattern = new RegExp(`^${ASSET_PREFIX}-([0-9a-f]{7,40})\\.tar\\.gz$`);
     for (const asset of data.assets) {
-      const m = /^lined-app-([0-9a-f]{7,40})\.tar\.gz$/.exec(String(asset?.name || ''));
+      const m = pattern.exec(String(asset?.name || ''));
       if (m) {
         sha = m[1];
         break;
@@ -369,7 +398,7 @@ async function applyUpdate(sha) {
   let dir = '';
   try {
     log(`update available: ${short}`);
-    const asset = `lined-app-${short}.tar.gz`;
+    const asset = `${ASSET_PREFIX}-${short}.tar.gz`;
     const url = `${RELEASES_BASE_URL.replace(/\/$/, '')}/${UPDATE_TAG}/${asset}`;
     fs.mkdirSync(RELEASES_DIR, { recursive: true });
     dir = path.join(RELEASES_DIR, short);
@@ -381,7 +410,7 @@ async function applyUpdate(sha) {
     fs.rmSync(archive, { force: true });
 
     const missing = APP_FILES.filter((p) => !fs.existsSync(path.join(dir, p)));
-    if (!fs.existsSync(path.join(dir, 'dist/index.html'))) missing.push('dist/index.html');
+    if (APP_HAS_DIST && !fs.existsSync(path.join(dir, 'dist/index.html'))) missing.push('dist/index.html');
     if (missing.length) throw new Error(`release ${short} is missing ${missing.join(', ')}`);
 
     // Dependencies are shared: the image already installed production-only
@@ -449,29 +478,82 @@ function sendJSON(res, status, body) {
   res.end(text);
 }
 
+function controlAllowed(req, res) {
+  if (req.method !== 'POST') {
+    sendJSON(res, 405, { ok: false, error: 'post_required' });
+    return false;
+  }
+  const given = typeof req.headers['x-supervisor-token'] === 'string' ? req.headers['x-supervisor-token'] : '';
+  const a = Buffer.from(given);
+  const b = Buffer.from(CONTROL_TOKEN);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    sendJSON(res, 403, { ok: false, error: 'forbidden' });
+    return false;
+  }
+  return true;
+}
+
+function readBody(req, limit = 4096) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error('too_large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
 function handleRequest(req, res, tunnel = false) {
   // The admin console's Update tab asks for a poll now instead of waiting for
-  // the next tick. POST only, and only with the token the child was handed.
+  // the next tick, and can turn automatic self-update on or off. POST only, and
+  // only with the token the child was handed.
   if (req.url === '/__supervisor/update') {
     req.resume();
-    if (req.method !== 'POST') {
-      sendJSON(res, 405, { ok: false, error: 'post_required' });
-      return;
-    }
-    const given = typeof req.headers['x-supervisor-token'] === 'string' ? req.headers['x-supervisor-token'] : '';
-    const a = Buffer.from(given);
-    const b = Buffer.from(CONTROL_TOKEN);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      sendJSON(res, 403, { ok: false, error: 'forbidden' });
-      return;
-    }
-    if (!SELF_UPDATE || stopping) {
+    if (!controlAllowed(req, res)) return;
+    if (!selfUpdate || stopping) {
       sendJSON(res, 409, { ok: false, error: 'self_update_off', updating });
       return;
     }
     schedulePoll(0);
     log('update requested from the app');
     sendJSON(res, 200, { ok: true, updating });
+    return;
+  }
+  if (req.url === '/__supervisor/self-update') {
+    if (!controlAllowed(req, res)) {
+      req.resume();
+      return;
+    }
+    void readBody(req)
+      .then((text) => {
+        let enabled;
+        try {
+          enabled = JSON.parse(text || '{}').enabled;
+        } catch {
+          enabled = undefined;
+        }
+        if (typeof enabled !== 'boolean') {
+          sendJSON(res, 400, { ok: false, error: 'enabled_required', selfUpdate });
+          return;
+        }
+        selfUpdate = enabled;
+        if (!selfUpdate && pollTimer) {
+          clearTimeout(pollTimer);
+          pollTimer = null;
+        }
+        if (selfUpdate) schedulePoll(0);
+        log(`self-update ${selfUpdate ? 'on' : 'off'} from the admin dashboard`);
+        sendJSON(res, 200, { ok: true, selfUpdate });
+      })
+      .catch(() => sendJSON(res, 400, { ok: false, error: 'bad_request', selfUpdate }));
     return;
   }
   if (req.url === '/__supervisor/status') {
@@ -487,6 +569,7 @@ function handleRequest(req, res, tunnel = false) {
         sockets: s.sockets.size,
       })),
       updating,
+      selfUpdate,
     });
     return;
   }
@@ -580,7 +663,7 @@ server.on('upgrade', (req, socket, head) => handleUpgrade(req, socket, head, fal
 
 async function boot() {
   fs.mkdirSync(RELEASES_DIR, { recursive: true });
-  if (!fs.existsSync(path.join(APP_DIR, 'dist/index.html'))) {
+  if (ASSET_PREFIX === 'lined-app' && !APP_HAS_DIST) {
     fail(`no built client in ${APP_DIR}/dist — run this from the app image`);
   }
   const slot = spawnSlot(APP_DIR, 'image');
@@ -611,7 +694,7 @@ let pollTimer = null;
 
 /** Run a poll in `ms` unless one is already queued. */
 function schedulePoll(ms) {
-  if (pollTimer || stopping || !SELF_UPDATE) return;
+  if (pollTimer || stopping || !selfUpdate) return;
   pollTimer = setTimeout(() => {
     pollTimer = null;
     void poll();
@@ -622,7 +705,7 @@ function schedulePoll(ms) {
 let pollRunning = false;
 
 async function poll() {
-  if (!SELF_UPDATE || stopping) return;
+  if (!selfUpdate || stopping) return;
   // A control request can land during a poll (or a swap); keep one in flight and
   // let the next tick carry on, so the loop never runs twice or stops early.
   if (pollRunning) {
@@ -663,4 +746,4 @@ setInterval(() => {
 }, 15_000).unref();
 
 await boot();
-if (SELF_UPDATE) schedulePoll(5_000);
+if (selfUpdate) schedulePoll(5_000);

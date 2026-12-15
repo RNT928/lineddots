@@ -69,6 +69,7 @@ COPY server/*.ts server/*.mjs ./server/
 COPY server/services/provider ./server/services/provider
 COPY src/game ./src/game
 COPY tsconfig*.json ./
+COPY scripts/supervisor.mjs ./scripts/supervisor.mjs
 RUN chown -R node:node /app
 # Fail the image build, not the deploy, if the toolchain is broken.
 RUN gosu node lined --version && gosu node node --version
