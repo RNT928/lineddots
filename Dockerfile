@@ -1,6 +1,10 @@
 # syntax=docker/dockerfile:1
 #
-# Lined — the image Railway builds and runs.
+# Lined — the site image (also the all-in-one image Railway builds and runs).
+#
+# In the split stack (docker-compose.yml) this image runs the site only. The
+# other app containers use service.Dockerfile; the provider, game and database
+# have their own Dockerfiles.
 #
 # Everything here runs on our own toolchain, `tooling/lined` (the Rust Lined fork
 # that ships the `lined` command: Vite, Rolldown, Oxc, the package manager).

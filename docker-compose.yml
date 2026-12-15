@@ -22,18 +22,19 @@
 # on the compose network as `db:5432`, and the tunnel is for a human with psql,
 # a backup job or a migration. The password still guards every remote login.
 #
-# Four images, published to GitHub Container Registry by the Image and
+# Five images, published to GitHub Container Registry by the Image and
 # Containers workflows:
-#   ghcr.io/lineddots/lineddots     Dockerfile           site, auth, player,
-#                                                        economy, moderation,
-#                                                        chat, replays (they share
-#                                                        the client build)
+#   ghcr.io/lineddots/lineddots     Dockerfile           site (client + core API + its matches)
+#   ghcr.io/lineddots/lined-service service.Dockerfile  auth, player, economy,
+#                                                        moderation, chat, replays
+#                                                        (server only, no client)
 #   ghcr.io/lineddots/lined-provider provider.Dockerfile provider (no client)
 #   ghcr.io/lineddots/lined-game     game.Dockerfile     game, game2 (no client)
 #   ghcr.io/lineddots/lined-db       db.Dockerfile       db (PostgreSQL + a tunnel)
 # `docker compose up --build` builds them locally under these names; plain
-# `docker compose up` pulls them. Point LINED_APP_IMAGE / LINED_PROVIDER_IMAGE /
-# LINED_GAME_IMAGE / LINED_DB_IMAGE somewhere else to use your own registry.
+# `docker compose up` pulls them. Point LINED_APP_IMAGE / LINED_SERVICE_IMAGE /
+# LINED_PROVIDER_IMAGE / LINED_GAME_IMAGE / LINED_DB_IMAGE somewhere else to use
+# your own registry.
 #
 # Use:
 #   cp .env.stack.example .env
@@ -115,11 +116,7 @@ services:
     volumes:
       - lined-site-data:/app/data
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 60s
@@ -130,7 +127,12 @@ services:
   # one and the step that consumes it must be the same container. The session
   # cookie belongs to COOKIE_DOMAIN, so the site stays signed in.
   auth:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
+    # The service image is built once here and reused by player, economy,
+    # moderation, chat and replays.
+    build:
+      context: .
+      dockerfile: service.Dockerfile
+    image: ${LINED_SERVICE_IMAGE:-ghcr.io/lineddots/lined-service:latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -144,11 +146,7 @@ services:
     volumes:
       - lined-auth-data:/app/data
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 60s
@@ -157,7 +155,7 @@ services:
   # The player's own data. Reads and writes the store; holds no live socket
   # state, so it can restart or scale on its own.
   player:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
+    image: ${LINED_SERVICE_IMAGE:-ghcr.io/lineddots/lined-service:latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -169,11 +167,7 @@ services:
       LINED_SERVICES: player
       TUNNEL_TOKEN: ${PLAYER_TUNNEL_TOKEN:?set PLAYER_TUNNEL_TOKEN}
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 60s
@@ -182,7 +176,7 @@ services:
   # Credits and items: inventory, cases, inbox, market, trades. Same shape as
   # `player`: the store is the only state.
   economy:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
+    image: ${LINED_SERVICE_IMAGE:-ghcr.io/lineddots/lined-service:latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -194,11 +188,7 @@ services:
       LINED_SERVICES: economy
       TUNNEL_TOKEN: ${ECONOMY_TUNNEL_TOKEN:?set ECONOMY_TUNNEL_TOKEN}
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 60s
@@ -207,7 +197,7 @@ services:
   # Trust and safety: the verdict review queue, anti-cheat reports, telemetry and
   # feedback. The queue's sweeper runs here, once, not on every container.
   moderation:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
+    image: ${LINED_SERVICE_IMAGE:-ghcr.io/lineddots/lined-service:latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -219,11 +209,7 @@ services:
       LINED_SERVICES: moderation
       TUNNEL_TOKEN: ${MODERATION_TUNNEL_TOKEN:?set MODERATION_TUNNEL_TOKEN}
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 60s
@@ -252,18 +238,14 @@ services:
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
       TUNNEL_TOKEN: ${PROVIDER_TUNNEL_TOKEN:?set PROVIDER_TUNNEL_TOKEN}
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 60s
       retries: 3
 
   chat:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
+    image: ${LINED_SERVICE_IMAGE:-ghcr.io/lineddots/lined-service:latest}
     restart: unless-stopped
     # `site` carries the build for every app container: wait for it, so the image
     # exists before this container starts.
@@ -279,11 +261,7 @@ services:
     volumes:
       - lined-chat-data:/app/data
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 60s
@@ -294,7 +272,7 @@ services:
   # container they never queue behind the API, and their tunnel can have its own
   # Cloudflare cache rule.
   replays:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
+    image: ${LINED_SERVICE_IMAGE:-ghcr.io/lineddots/lined-service:latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -308,11 +286,7 @@ services:
     volumes:
       - lined-replays-data:/app/data
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 60s
@@ -340,11 +314,7 @@ services:
     volumes:
       - lined-game-data:/app/data
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 60s
@@ -371,11 +341,7 @@ services:
     volumes:
       - lined-game2-data:/app/data
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 60s

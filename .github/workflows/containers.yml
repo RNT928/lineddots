@@ -1,9 +1,11 @@
 name: Containers
 
-# Publishes the images the app image does not cover. The app image itself
-# (ghcr.io/lineddots/lineddots, the seven page/API containers) comes from
-# image.yml; these have their own Dockerfiles, so they are built and pushed here:
+# Publishes the images the site image does not cover. The site image itself
+# (ghcr.io/lineddots/lineddots) comes from image.yml; these have their own
+# Dockerfiles, so they are built and pushed here:
 #
+#   ghcr.io/lineddots/lined-service   service.Dockerfile  — auth, player, economy,
+#                                                          moderation, chat, replays
 #   ghcr.io/lineddots/lined-provider  provider.Dockerfile — the Cloudflare posture endpoint
 #   ghcr.io/lineddots/lined-game      game.Dockerfile     — a match server, no client
 #   ghcr.io/lineddots/lined-db        db.Dockerfile       — PostgreSQL + tunnel
@@ -48,6 +50,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: lined-service
+            file: service.Dockerfile
+            scope: service
           - name: lined-provider
             file: provider.Dockerfile
             scope: provider
@@ -93,9 +98,9 @@ jobs:
         if: steps.toolchain.outputs.changed != 'true'
         run: docker buildx create --name lined --driver docker-container --use
 
-      # The game and provider images compile nothing, but they start FROM the
-      # toolchain image. If that tag is missing, say so instead of failing with a
-      # pull error.
+      # The service, game and provider images compile nothing, but they start
+      # FROM the toolchain image. If that tag is missing, say so instead of
+      # failing with a pull error.
       - name: Check the toolchain image
         if: steps.toolchain.outputs.changed != 'true' && matrix.name != 'lined-db'
         run: |

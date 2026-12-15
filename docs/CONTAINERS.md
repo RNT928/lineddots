@@ -22,11 +22,12 @@ Nothing publishes a port. Each container dials out to Cloudflare, and Cloudflare
 sends the traffic back in, so the host needs no open inbound port and no public
 IP.
 
-Four images:
+Five images:
 
 | Image | Dockerfile | Containers |
 | --- | --- | --- |
-| `ghcr.io/lineddots/lineddots` | [`Dockerfile`](../Dockerfile) | site, auth, player, economy, moderation, chat, replays (they share the client build) |
+| `ghcr.io/lineddots/lineddots` | [`Dockerfile`](../Dockerfile) | site — the client, the shell, the core API and its own matches |
+| `ghcr.io/lineddots/lined-service` | [`service.Dockerfile`](../service.Dockerfile) | auth, player, economy, moderation, chat, replays — server only, no client, no `dist/` |
 | `ghcr.io/lineddots/lined-provider` | [`provider.Dockerfile`](../provider.Dockerfile) | provider — the Cloudflare posture poll, no client, no `dist/` |
 | `ghcr.io/lineddots/lined-game` | [`game.Dockerfile`](../game.Dockerfile) | game, game2 — the match server only, no client, no `dist/` |
 | `ghcr.io/lineddots/lined-db` | [`db.Dockerfile`](../db.Dockerfile) | db — PostgreSQL plus its tunnel connector |
@@ -39,14 +40,15 @@ the list stays short on purpose. The workflows publish them:
 | --- | --- | --- |
 | `lined-toolchain` | [`toolchain.yml`](../.github/workflows/toolchain.yml) | `tooling/lined` or `toolchain.Dockerfile` changes |
 | `lineddots` | [`image.yml`](../.github/workflows/image.yml) | any push to `master`, or a new toolchain |
+| `lined-service` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-provider` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-game` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-db` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 
 `docker compose up --build` builds the images locally under those same names;
 `docker compose up` pulls them instead. Set `LINED_APP_IMAGE`,
-`LINED_PROVIDER_IMAGE`, `LINED_GAME_IMAGE` or `LINED_DB_IMAGE` to use another
-registry.
+`LINED_SERVICE_IMAGE`, `LINED_PROVIDER_IMAGE`, `LINED_GAME_IMAGE` or
+`LINED_DB_IMAGE` to use another registry.
 
 ## 1. One container serves one part
 
@@ -203,8 +205,8 @@ once before pulling (`docker compose pull` instead of `--build`):
 echo "<a token with read:packages>" | docker login ghcr.io -u <your-user> --password-stdin
 ```
 
-The image is the same for every app container: compose builds it once (`site`)
-and reuses it.
+The site uses `lineddots`. The other app containers use `lined-service`, which
+compose builds once (`auth`) and reuses.
 
 `SELF_UPDATE=0` is set on purpose. The supervisor replays the app without
 replacing the container, which is right for one container that owns the port.
