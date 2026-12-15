@@ -60,8 +60,7 @@ type Part =
   | 'auth'
   | 'player'
   | 'economy'
-  | 'moderation'
-  | 'provider';
+  | 'moderation';
 const PARTS: readonly Part[] = [
   'web',
   'api',
@@ -72,7 +71,6 @@ const PARTS: readonly Part[] = [
   'player',
   'economy',
   'moderation',
-  'provider',
 ];
 const SERVICE_MARKERS: ReadonlyArray<readonly [Part, string]> = [
   ['auth', 'server/services/auth/auth-routes.ts'],
@@ -81,7 +79,6 @@ const SERVICE_MARKERS: ReadonlyArray<readonly [Part, string]> = [
   ['moderation', 'server/services/moderation/verdict-routes.ts'],
   ['chat', 'server/services/chat/chat.ts'],
   ['replays', 'server/services/replays/replays.ts'],
-  ['provider', 'server/services/provider/provider.ts'],
 ];
 const hasServiceFile = (rel: string): boolean => fs.existsSync(path.join(process.cwd(), rel));
 const presentServiceParts = SERVICE_MARKERS.filter(([, file]) => hasServiceFile(file)).map(
@@ -103,7 +100,6 @@ const RUN_AUTH = runs('auth');
 const RUN_PLAYER = runs('player');
 const RUN_ECONOMY = runs('economy');
 const RUN_MODERATION = runs('moderation');
-const RUN_PROVIDER = runs('provider');
 
 // The public origins of the other containers. In production the split stack
 // uses lineddots.win subdomains. In development the client keeps the same origin.
@@ -148,7 +144,6 @@ const replayRoutes = RUN_REPLAYS
       import('./services/replays/match-replays'),
     ])
   : null;
-const providerRoutes = RUN_PROVIDER ? await import('./services/provider/provider') : null;
 
 // Process-level safety net: a single uncaught throw (a `ws` internal error, a
 // timer callback, an unexpected exception) must NOT take the whole server — and
@@ -241,16 +236,8 @@ app.use(cookieParser());
 // site origin: CORS headers and the JSON preflight go first.
 app.use(allowCors);
 if (PARTS.some((part) => part !== 'web' && runs(part))) app.use('/api', protectApi);
-// The posture endpoint takes up to 1,000 devices, so it parses its own body.
 const jsonBody = express.json({ limit: '16kb', inflate: false });
-const providerPath = (pathname: string): boolean => pathname === '/' || pathname === '/posture';
-app.use((req, res, next) => {
-  if (RUN_PROVIDER && providerPath(req.path)) {
-    next();
-    return;
-  }
-  jsonBody(req, res, next);
-});
+app.use(jsonBody);
 if (RUN_WEB) {
   // Under-attack challenge endpoints + the browser-side solver (server/attack-mode.ts).
   app.use(attackRouter);
@@ -324,10 +311,6 @@ if (RUN_AUTH && authRoutes && authFactorRoutes && mailRoutes && mailboxRoutes &&
   app.use('/api', mailboxRoutes.mailboxRouter);
   app.use('/api', robotRoutes.robotRouter);
 }
-// Cloudflare One service provider: the device posture endpoint Cloudflare polls.
-// It answers at this container's root when the container serves nothing else,
-// and at /posture when the site shares the process.
-if (RUN_PROVIDER && providerRoutes) app.use(providerRoutes.createProviderRouter({ root: !RUN_WEB }));
 // Community chat: its own container in the split deployment, local with `all`.
 if (RUN_CHAT && chatRoutes) app.use('/api', chatRoutes.chatRouter);
 // Replays are the big uploads and downloads, so they get their own container

@@ -10,7 +10,7 @@
 # and stays small.
 #
 # The site keeps its own image (`Dockerfile`, ghcr.io/lineddots/lineddots) because
-# it serves the client. The provider, game and database keep their own images too.
+# it serves the client. The game and database keep their own images too.
 #
 # The toolchain image already provides `lined`, the `linedx` runner and our own
 # runtime (`/opt/lined-runtime/node`). Nothing here downloads a Node.js release.

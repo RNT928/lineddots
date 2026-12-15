@@ -4,8 +4,8 @@
 #
 # It runs the site and the matches the site hosts. The auth, player, economy,
 # moderation, chat and replays routes live under server/services and are not
-# copied into this image; those containers use service.Dockerfile. The provider,
-# game and database have their own Dockerfiles.
+# copied into this image; those containers use service.Dockerfile. The game
+# and database have their own Dockerfiles.
 #
 # Everything here runs on our own toolchain, `tooling/lined` (the Rust Lined fork
 # that ships the `lined` command: Vite, Rolldown, Oxc, the package manager).

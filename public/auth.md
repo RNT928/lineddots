@@ -132,9 +132,7 @@ compared without regard to case. `password` is 6 to 200 characters. `email` is
 optional. Errors are `bad_username`, `bad_password`, `bad_email`, `taken`,
 `reserved`, `profane`, `robot_required` and `rate_limited`.
 
-An address is optional, but a confirmed address helps: the stack can publish a
-Cloudflare Zero Trust posture score of 100 only for a verified address, and 50
-for an unverified one. Confirmation arrives as a link by email.
+An address is optional. Confirmation arrives as a link by email.
 
 Registration and sign-in both need that robot ticket, which is why the OAuth flow
 above needs a person at a browser for its consent step.

@@ -1086,7 +1086,7 @@ adminRouter.get('/update', async (_req, res) => {
 // The other app containers of the split stack, by their compose service name.
 // Their supervisors listen on the same default port inside the compose network.
 // A deployment with only the site container gets no online entries.
-const FLEET_IDS = ['auth', 'player', 'economy', 'moderation', 'provider', 'chat', 'replays', 'game', 'game2'] as const;
+const FLEET_IDS = ['auth', 'player', 'economy', 'moderation', 'chat', 'replays', 'game', 'game2'] as const;
 type FleetId = (typeof FLEET_IDS)[number];
 type FleetState = { id: FleetId; online: boolean; running: string; updating: boolean; selfUpdate: boolean };
 

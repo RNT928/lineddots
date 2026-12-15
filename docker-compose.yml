@@ -11,7 +11,6 @@
 #   player      player.lineddots.win      PLAYER_TUNNEL_TOKEN     stats, profile, season, shop, ranked
 #   economy     economy.lineddots.win     ECONOMY_TUNNEL_TOKEN    inventory, cases, inbox, market, trades
 #   moderation  moderation.lineddots.win  MODERATION_TUNNEL_TOKEN verdict, anti-cheat, telemetry, feedback
-#   provider    posture.lineddots.win     PROVIDER_TUNNEL_TOKEN   Cloudflare One posture endpoint
 #   chat        chat.lineddots.win        CHAT_TUNNEL_TOKEN       /api/chat, /ws/chat
 #   replays     replays.lineddots.win     REPLAYS_TUNNEL_TOKEN    /api/replays, /api/match-replays
 #   game        server1.lineddots.win     GAME_TUNNEL_TOKEN       /api/node/room, /ws/lined
@@ -22,7 +21,7 @@
 # on the compose network as `db:5432`, and the tunnel is for a human with psql,
 # a backup job or a migration. The password still guards every remote login.
 #
-# Ten images, published to GitHub Container Registry by the Image and
+# Nine images, published to GitHub Container Registry by the Image and
 # Containers workflows:
 #   ghcr.io/lineddots/lineddots     Dockerfile           site (client + core API + its matches)
 #   ghcr.io/lineddots/lined-auth     service.Dockerfile  auth
@@ -31,7 +30,6 @@
 #   ghcr.io/lineddots/lined-moderation service.Dockerfile moderation
 #   ghcr.io/lineddots/lined-chat     service.Dockerfile  chat
 #   ghcr.io/lineddots/lined-replays  service.Dockerfile  replays
-#   ghcr.io/lineddots/lined-provider provider.Dockerfile provider (no client)
 #   ghcr.io/lineddots/lined-game     game.Dockerfile     game, game2 (no client)
 #   ghcr.io/lineddots/lined-db       db.Dockerfile       db (PostgreSQL + a tunnel)
 # `docker compose up --build` builds them locally under these names; plain
@@ -200,34 +198,6 @@ services:
     environment:
       <<: *lined-env
       TUNNEL_TOKEN: ${MODERATION_TUNNEL_TOKEN:?set MODERATION_TUNNEL_TOKEN}
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
-      retries: 3
-
-  # The Cloudflare One service provider: Cloudflare polls it for a posture score
-  # per device. It sits behind a Cloudflare Access application (Service Auth), and
-  # verifies the Access JWT itself. See docs/POSTURE-PROVIDER.md.
-  provider:
-    build:
-      context: .
-      dockerfile: provider.Dockerfile
-    image: ghcr.io/lineddots/lined-provider:latest
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-      site:
-        condition: service_started
-    environment:
-      <<: *lined-env
-      # From Cloudflare Zero Trust: the team domain and the Access app's audience
-      # tag. Without both, the provider refuses every poll.
-      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
-      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
-      TUNNEL_TOKEN: ${PROVIDER_TUNNEL_TOKEN:?set PROVIDER_TUNNEL_TOKEN}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
       interval: 30s

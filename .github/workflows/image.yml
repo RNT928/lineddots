@@ -176,8 +176,8 @@ jobs:
           exit 1
 
       # The apps the running containers swap in: the client build from the image
-      # plus one small tarball per image for the services, provider and game
-      # servers. Each container's supervisor picks its own asset. The commit is
+      # plus one small tarball per image for the services and game servers.
+      # Each container's supervisor picks its own asset. The commit is
       # in the asset name so the supervisor can tell which build it is running.
       - name: Publish the self-update releases
         if: steps.toolchain.outputs.changed != 'true' && steps.build.outcome == 'success'
@@ -209,18 +209,16 @@ jobs:
             fi
             assets+=("$asset")
           done
-          provider_asset="lined-provider-${short}.tar.gz"
-          tar -czf "$provider_asset" "${common[@]}" server/services/provider
           game_asset="lined-game-${short}.tar.gz"
           tar -czf "$game_asset" "${common[@]}"
-          assets+=("$provider_asset" "$game_asset")
+          assets+=("$game_asset")
           gh release view app-latest >/dev/null 2>&1 \
             || gh release create app-latest \
                  --title 'App releases' \
                  --notes 'Self-update feed for the running containers. Assets are replaced on every build; the newest asset name is the commit each container runs.'
           # Keep one release, not a growing pile: drop the previous app assets.
           gh release view app-latest --json assets --jq '.assets[].name' \
-            | grep -E '^lined-(app|auth|player|economy|moderation|chat|replays|provider|game)-[0-9a-f]+\.tar\.gz$' \
+            | grep -E '^lined-(app|auth|player|economy|moderation|chat|replays|game)-[0-9a-f]+\.tar\.gz$' \
             | while read -r old; do gh release delete-asset app-latest "$old" -y >/dev/null; done || true
           gh release upload app-latest "${assets[@]}" --clobber
           echo "published ${assets[*]}"

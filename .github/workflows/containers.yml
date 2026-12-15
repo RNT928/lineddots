@@ -10,7 +10,6 @@ name: Containers
 #   ghcr.io/lineddots/lined-moderation service.Dockerfile — verdict, anti-cheat, feedback
 #   ghcr.io/lineddots/lined-chat      service.Dockerfile  — chat API and socket
 #   ghcr.io/lineddots/lined-replays   service.Dockerfile  — replay upload and download
-#   ghcr.io/lineddots/lined-provider  provider.Dockerfile — the Cloudflare posture endpoint
 #   ghcr.io/lineddots/lined-game      game.Dockerfile     — a match server, no client
 #   ghcr.io/lineddots/lined-db        db.Dockerfile       — PostgreSQL + tunnel
 #
@@ -77,10 +76,6 @@ jobs:
             file: service.Dockerfile
             scope: service-replays
             target: replays
-          - name: lined-provider
-            file: provider.Dockerfile
-            scope: provider
-            target: ''
           - name: lined-game
             file: game.Dockerfile
             scope: game
@@ -125,7 +120,7 @@ jobs:
         if: steps.toolchain.outputs.changed != 'true'
         run: docker buildx create --name lined --driver docker-container --use
 
-      # The service, game and provider images compile nothing, but they start
+      # The service and game images compile nothing, but they start
       # FROM the toolchain image. If that tag is missing, say so instead of
       # failing with a pull error.
       - name: Check the toolchain image

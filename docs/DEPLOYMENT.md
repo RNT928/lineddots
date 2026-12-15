@@ -205,15 +205,15 @@ the process that accepted it, so a match keeps running after an update.
   sockets). `DRAIN_MAX_MS` is the hard cap for a socket that never closes.
 - The supervisor polls the GitHub release `app-latest`, downloads the asset for
   its image (`lined-app-`, `lined-auth-`, `lined-player-`, `lined-economy-`,
-  `lined-moderation-`, `lined-chat-`, `lined-replays-`, `lined-provider-` or
-  `lined-game-` plus the commit), unpacks it in `/tmp`, starts it, waits for
+  `lined-moderation-`, `lined-chat-`, `lined-replays-` or `lined-game-` plus
+  the commit), unpacks it in `/tmp`, starts it, waits for
   `/api/health`, then switches. A missing asset (CI still building) is retried on
   the next poll.
 
 `.github/workflows/image.yml` publishes one asset per image on every `master`
 push: `lined-app-<commit>.tar.gz` for the site, plus `lined-auth-`, `lined-player-`,
-`lined-economy-`, `lined-moderation-`, `lined-chat-`, `lined-replays-`,
-`lined-provider-` and `lined-game-` assets for the other app images. Each
+`lined-economy-`, `lined-moderation-`, `lined-chat-`, `lined-replays-` and
+`lined-game-` assets for the other app images. Each
 supervisor detects its image and polls its own asset. This does not deploy.
 Self-update is on by default; staff can turn it off or ask for a check from
 Admin → Update. A push that changes a file which lives *only* in the container

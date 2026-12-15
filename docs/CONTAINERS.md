@@ -1,6 +1,6 @@
 # The split stack: one container per part, one tunnel per container
 
-`docker-compose.yml` runs Lined as eleven Lined containers on one host, plus a
+`docker-compose.yml` runs Lined as ten Lined containers on one host, plus a
 small `updater` container. Each Lined container has its own Cloudflare tunnel and
 its own subdomain.
 
@@ -11,7 +11,6 @@ browser / admin
   │  player.lineddots.win    ── tunnel ── player      stats, profile, shop, ranked
   │  economy.lineddots.win   ── tunnel ── economy     inventory, cases, market, trades
   │  moderation.lineddots.win ─ tunnel ── moderation  verdict, reports, telemetry
-  │  posture.lineddots.win   ── tunnel ── provider    Cloudflare One posture score
   │  chat.lineddots.win      ── tunnel ── chat        /api/chat, /ws/chat
   │  replays.lineddots.win   ── tunnel ── replays   /api/replays, /api/match-replays
   │  server1.lineddots.win   ── tunnel ── game      /api/node/room, /ws/lined
@@ -26,7 +25,7 @@ Nothing publishes a port. Each container dials out to Cloudflare, and Cloudflare
 sends the traffic back in, so the host needs no open inbound port and no public
 IP.
 
-Ten images:
+Nine images:
 
 | Image | Dockerfile | Container |
 | --- | --- | --- |
@@ -37,7 +36,6 @@ Ten images:
 | `ghcr.io/lineddots/lined-moderation` | [`service.Dockerfile`](../service.Dockerfile) | moderation — verdict, anti-cheat, feedback |
 | `ghcr.io/lineddots/lined-chat` | [`service.Dockerfile`](../service.Dockerfile) | chat — chat API and socket |
 | `ghcr.io/lineddots/lined-replays` | [`service.Dockerfile`](../service.Dockerfile) | replays — replay upload and download |
-| `ghcr.io/lineddots/lined-provider` | [`provider.Dockerfile`](../provider.Dockerfile) | provider — the Cloudflare posture poll, no client, no `dist/` |
 | `ghcr.io/lineddots/lined-game` | [`game.Dockerfile`](../game.Dockerfile) | game, game2 — the match server only, no client, no `dist/` |
 | `ghcr.io/lineddots/lined-db` | [`db.Dockerfile`](../db.Dockerfile) | db — PostgreSQL plus its tunnel connector |
 
@@ -55,7 +53,6 @@ workflows publish them:
 | `lined-moderation` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-chat` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-replays` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
-| `lined-provider` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-game` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-db` | [`containers.yml`](../.github/workflows/containers.yml) | `db.Dockerfile` or `scripts/db-entrypoint.sh` changes |
 
@@ -78,7 +75,6 @@ development has every folder, so it runs all parts. Nothing in the stack serves
 | player | `/api/stats`, `/api/profile`, `/api/season`, `/api/equip`, `/api/shop`, `/api/challenges`, `/api/challenge`, `/api/leaderboard`, `/api/ranked` | everything else |
 | economy | `/api/inventory`, `/api/cases`, `/api/inbox`, `/api/codes`, `/api/market`, `/api/trades`, `/api/players/:name/inventory` | everything else |
 | moderation | `/api/verdict`, `/api/anticheat/*`, `/api/telemetry`, `/api/feedback` | everything else |
-| provider | `POST /` and `POST /posture`: the Cloudflare One posture poll ([docs](POSTURE-PROVIDER.md)) | everything else |
 | chat | `/api/chat/*`, `/ws/chat` | everything else |
 | replays | `/api/replays`, `/api/match-replays` (upload and download) | everything else |
 | game, game2 | `/api/node/room`, `/ws/lined` | pages, API, chat, replays |
@@ -107,7 +103,6 @@ and it answers 404.
 | Career stats, profile, season, shop, equip, weekly challenge, leaderboard, ranked | player |
 | Inventory, cases, inbox, credits, market, trades | economy |
 | Verdict review queue, anti-cheat reports, telemetry, feedback | moderation |
-| Cloudflare One device posture score for a device's Lined account | provider |
 | Under-attack mode and its proof-of-work gate | site |
 | The store: accounts, stats, rooms, chat, replays | db |
 | Field-level encryption of selected columns: account emails, email links, TOTP secrets, private mail, chat messages, support tickets | all app containers (`server/db-crypto.ts`) |
@@ -182,7 +177,6 @@ Per container:
 | `player.lineddots.win` | CNAME | `<tunnel-player>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `economy.lineddots.win` | CNAME | `<tunnel-economy>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `moderation.lineddots.win` | CNAME | `<tunnel-moderation>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
-| `posture.lineddots.win` | CNAME | `<tunnel-provider>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `chat.lineddots.win` | CNAME | `<tunnel-chat>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `replays.lineddots.win` | CNAME | `<tunnel-replays>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
 | `server1.lineddots.win` | CNAME | `<tunnel-game>.cfargotunnel.com` | HTTP `localhost:8787` | Proxied |
@@ -299,7 +293,6 @@ Delete a service and its tunnel token; the rest keep running.
 - `https://lineddots.win/api/health` → `{"ok":true,"build":true}`.
 - `https://auth.lineddots.win/api/health`, `https://player.lineddots.win/api/health`,
   `https://economy.lineddots.win/api/health`, `https://moderation.lineddots.win/api/health`,
-  `https://posture.lineddots.win/api/health`,
   `https://chat.lineddots.win/api/health`, `https://replays.lineddots.win/api/health`,
   `https://server1.lineddots.win/api/health`, `https://server2.lineddots.win/api/health`
   → all `ok`.
@@ -316,9 +309,6 @@ Delete a service and its tunnel token; the rest keep running.
   match joins on that hostname.
 - `/admin → Operate → Servers` lists both game containers with their players and
   the time of their last beat.
-- `https://posture.lineddots.win/` → the provider's score table. A `POST` with a
-  signed-in Lined address scores `100`. Full setup in
-  [POSTURE-PROVIDER.md](POSTURE-PROVIDER.md).
 - `docker compose exec db pg_isready -U lined` → `accepting connections`. With
   `cloudflared access tcp --hostname db.lineddots.win --url 127.0.0.1:5432`
   opens the same store from your machine.

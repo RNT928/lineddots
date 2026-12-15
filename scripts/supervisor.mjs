@@ -86,8 +86,8 @@ const PORT_BASE = parseInt(process.env.SLOT_PORT_BASE || '9100', 10);
 const APP_FILES = ['server', 'src/game', 'package.json', 'tsconfig.json', 'tsconfig.server.json'];
 
 // Which release asset this image uses. The image files say which image it is:
-// a service or provider image has one folder under server/services, the site
-// image has dist/, and the game image has neither services nor dist.
+// a service image has one folder under server/services, the site image has
+// dist/, and the game image has neither services nor dist.
 const ASSET_MARKERS = [
   ['lined-auth', 'server/services/auth/auth-routes.ts'],
   ['lined-player', 'server/services/player/ranked.ts'],
@@ -95,7 +95,6 @@ const ASSET_MARKERS = [
   ['lined-moderation', 'server/services/moderation/verdict-routes.ts'],
   ['lined-chat', 'server/services/chat/chat.ts'],
   ['lined-replays', 'server/services/replays/replays.ts'],
-  ['lined-provider', 'server/services/provider/provider.ts'],
 ];
 function detectAssetPrefix() {
   for (const [prefix, rel] of ASSET_MARKERS) {

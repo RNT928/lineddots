@@ -1,4 +1,4 @@
 # The site image (lineddots) contains only the site and game server code.
 # Service-specific routes live in server/services and are copied by the service
-# images (service.Dockerfile, provider.Dockerfile, game.Dockerfile).
+# images (service.Dockerfile, game.Dockerfile).
 server/services/
