@@ -60,7 +60,6 @@ FROM toolchain AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=8787 \
-    LINED_SERVICES=web,api,game \
     LINED_HOME=/opt/lined
 # gosu: the entrypoint fixes ownership of the data volume as root, then drops
 # to the unprivileged user for the server.

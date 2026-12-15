@@ -5,9 +5,9 @@
 # Each service builds its own image from a target in this file: auth, player,
 # economy, moderation, chat or replays (for example `--target auth`). A target
 # copies only its own route folder and the shared server files it needs. The
-# target sets `LINED_SERVICES`, so the running container does not need the env
-# var. The image has no client bundle and no `dist/`, so it builds fast and stays
-# small.
+# server detects the part from that folder, so the running container needs no
+# part setting. The image has no client bundle and no `dist/`, so it builds fast
+# and stays small.
 #
 # The site keeps its own image (`Dockerfile`, ghcr.io/lineddots/lineddots) because
 # it serves the client. The provider, game and database keep their own images too.
@@ -86,38 +86,32 @@ CMD ["linedx", "server/index.ts"]
 
 # --- auth ---------------------------------------------------------------------
 FROM runtime AS auth
-ENV LINED_SERVICES=auth
 COPY server/services/auth ./server/services/auth
 RUN chown -R node:node /app
 
 # --- player -------------------------------------------------------------------
 FROM runtime AS player
-ENV LINED_SERVICES=player
 COPY server/services/player ./server/services/player
 RUN chown -R node:node /app
 
 # --- economy ------------------------------------------------------------------
 # The economy routes share the player rate-limit helpers in player/stats.ts.
 FROM runtime AS economy
-ENV LINED_SERVICES=economy
 COPY server/services/economy ./server/services/economy
 COPY server/services/player/stats.ts ./server/services/player/stats.ts
 RUN chown -R node:node /app
 
 # --- moderation ---------------------------------------------------------------
 FROM runtime AS moderation
-ENV LINED_SERVICES=moderation
 COPY server/services/moderation ./server/services/moderation
 RUN chown -R node:node /app
 
 # --- chat ---------------------------------------------------------------------
 FROM runtime AS chat
-ENV LINED_SERVICES=chat
 COPY server/services/chat ./server/services/chat
 RUN chown -R node:node /app
 
 # --- replays ------------------------------------------------------------------
 FROM runtime AS replays
-ENV LINED_SERVICES=replays
 COPY server/services/replays ./server/services/replays
 RUN chown -R node:node /app

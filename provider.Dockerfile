@@ -4,8 +4,9 @@
 #
 # It answers one route: the device posture poll Cloudflare Zero Trust sends to
 # posture.lineddots.win. No client bundle, no dist/, no page routes, no game socket.
-# `server/index.ts` starts only the `provider` part (LINED_SERVICES=provider), so
-# this image skips `lined build` and stays small and quick to build.
+# The image copies only the provider folder, so `server/index.ts` starts only
+# the `provider` part. This image skips `lined build` and stays small and quick
+# to build.
 #
 # It is separate from the app image (Dockerfile) for the same reason the game
 # image is: one subdomain, one Dockerfile, one image to publish and roll back.
@@ -30,7 +31,6 @@ WORKDIR /app
 ENV NODE_ENV=production \
     PORT=8787 \
     LINED_HOME=/opt/lined \
-    LINED_SERVICES=provider \
     LINED_SUPERVISOR=0
 # gosu: the entrypoint fixes ownership of the data directory as root, then drops
 # to the unprivileged user. The toolchain image creates that user as `node`.

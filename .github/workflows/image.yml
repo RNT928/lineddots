@@ -193,7 +193,9 @@ jobs:
           rm -rf dist
           docker cp appimg:/app/dist ./dist
           docker rm appimg >/dev/null
-          tar -czf "$asset" dist server src/game package.json tsconfig.json tsconfig.server.json
+          # The site image has no service routes. Keep server/services out of
+          # the self-update package so the server starts only web,api,game.
+          tar --exclude='server/services' -czf "$asset" dist server src/game package.json tsconfig.json tsconfig.server.json
           gh release view app-latest >/dev/null 2>&1 \
             || gh release create app-latest \
                  --title 'App releases' \

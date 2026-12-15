@@ -46,24 +46,11 @@ import { CDN, setCdnCache } from './cdn';
 const LINED_WS_PATH = '/ws/lined';
 const CHAT_WS_PATH = '/ws/chat';
 
-// Which parts of the system this process runs. `all` (the default) is the
-// single-container server: site, API, game socket and chat in one process.
-// docker-compose.yml splits them into containers, one list each:
-//   site       → web,api,game   pages + shell + core API + its own matches
-//   auth       → auth           sign in, register, 2FA, passkeys, email, robot
-//   player     → player         stats, profile, season, shop, leaderboard, ranked
-//   economy    → economy        inventory, cases, inbox, market, trades
-//   moderation → moderation     verdict queue, anti-cheat reports, telemetry, feedback
-//   provider   → provider       Cloudflare One custom device posture endpoint (POST /)
-//   chat       → chat           /api/chat and /ws/chat
-//   replays    → replays        /api/replays and /api/match-replays (big files)
-//   game       → game           /api/node/room and /ws/lined, placed by the site
-const SERVICES = new Set(
-  (process.env.LINED_SERVICES ?? 'all')
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean),
-);
+// Which parts this process runs. The image contents decide. A service image
+// copies only its own folder under server/services. The site image has no
+// server/services folder and runs web,api,game. A match server has no services
+// folder plus LINED_ROLE=game. A full checkout has every folder, so local
+// development runs all parts.
 type Part =
   | 'web'
   | 'api'
@@ -87,6 +74,27 @@ const PARTS: readonly Part[] = [
   'moderation',
   'provider',
 ];
+const SERVICE_MARKERS: ReadonlyArray<readonly [Part, string]> = [
+  ['auth', 'server/services/auth/auth-routes.ts'],
+  ['player', 'server/services/player/ranked.ts'],
+  ['economy', 'server/services/economy/economy-routes.ts'],
+  ['moderation', 'server/services/moderation/verdict-routes.ts'],
+  ['chat', 'server/services/chat/chat.ts'],
+  ['replays', 'server/services/replays/replays.ts'],
+  ['provider', 'server/services/provider/provider.ts'],
+];
+const hasServiceFile = (rel: string): boolean => fs.existsSync(path.join(process.cwd(), rel));
+const presentServiceParts = SERVICE_MARKERS.filter(([, file]) => hasServiceFile(file)).map(
+  ([part]) => part,
+);
+const detectedServices = (() => {
+  if (presentServiceParts.length === SERVICE_MARKERS.length) return ['all'];
+  if (presentServiceParts.length > 0) return presentServiceParts;
+  return (process.env.LINED_ROLE ?? '').trim().toLowerCase() === 'game'
+    ? ['game']
+    : ['web', 'api', 'game'];
+})();
+const SERVICES = new Set(detectedServices);
 const runs = (part: Part): boolean => SERVICES.has('all') || SERVICES.has(part);
 const RUN_WEB = runs('web');
 const RUN_API = runs('api');
@@ -98,11 +106,6 @@ const RUN_PLAYER = runs('player');
 const RUN_ECONOMY = runs('economy');
 const RUN_MODERATION = runs('moderation');
 const RUN_PROVIDER = runs('provider');
-if (PARTS.every((part) => !runs(part))) {
-  throw new Error(
-    `LINED_SERVICES=${[...SERVICES].join(',')} starts nothing: use ${PARTS.join(', ')} or all`,
-  );
-}
 
 // The public origins of the other containers. In production the split stack
 // uses lineddots.win subdomains. In development the client keeps the same origin.
@@ -537,8 +540,8 @@ server.on('error', (err) => console.error('[server] error', err));
 // (legit game messages are a few hundred bytes) so a modified client can't OOM
 // the process with one giant frame; perMessageDeflate off avoids decompression
 // amplification.
-// A null socket server means the part runs on another container
-// (LINED_SERVICES): an upgrade for it is refused here, not proxied.
+// A null socket server means the part runs on another container: an upgrade
+// for it is refused here, not proxied.
 let linedWss: WebSocketServer | null = null;
 if (RUN_GAME) {
   linedWss = new WebSocketServer({
@@ -588,8 +591,8 @@ const chatWsPerIp = new Map<string, number>();
 server.on('upgrade', (req, socket, head) => {
   const { url } = req;
   const pathname = url ? url.split('?')[0] : '';
-  // The socket of a part that runs on another container (LINED_SERVICES), or an
-  // unknown path: refuse it here.
+  // The socket of a part that runs on another container, or an unknown path:
+  // refuse it here.
   const target =
     pathname === CHAT_WS_PATH ? chatWss : pathname === LINED_WS_PATH ? linedWss : null;
   if (!target) {

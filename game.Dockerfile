@@ -4,8 +4,8 @@
 #
 # A game server runs matches and nothing else: no client bundle, no page routes,
 # no API beyond the room request the site sends. `server/index.ts` starts only
-# the `game` part (LINED_SERVICES=game), so this image skips the client build
-# and ships no `dist/`.
+# the `game` part (no service folder plus LINED_ROLE=game), so this image skips
+# the client build and ships no `dist/`.
 #
 # It is separate from the app image (Dockerfile) on purpose: a match server is
 # deployed to more machines than the site, in regions closer to players, and its
@@ -34,7 +34,6 @@ WORKDIR /app
 ENV NODE_ENV=production \
     PORT=8787 \
     LINED_HOME=/opt/lined \
-    LINED_SERVICES=game \
     LINED_ROLE=game \
     LINED_SUPERVISOR=0
 # gosu: the entrypoint fixes ownership of the data directory as root, then drops

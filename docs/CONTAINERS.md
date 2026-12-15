@@ -60,24 +60,25 @@ workflows publish them:
 
 ## 1. One container serves one part
 
-Each image bakes its `LINED_SERVICES` value in at build time: the site image runs
-`web,api,game`, and each service target runs its own part. Each service image
-copies only its own folder under `server/services` plus the shared server files.
-It does not copy the other services. Nothing in the stack serves "all" — that is
-the point of the split.
+Each image contains only the files for its part. The server reads the files on
+disk and starts the part they belong to. A service image has only its own folder
+under `server/services` plus the shared server files. The site image has none and
+runs `web,api,game`. A game image has none plus `LINED_ROLE=game`. Local
+development has every folder, so it runs all parts. Nothing in the stack serves
+"all" — that is the point of the split.
 
-| Container | `LINED_SERVICES` | Serves | Does not serve |
-| --- | --- | --- | --- |
-| site | `web,api,game` | The client (`dist/`), the shell, the server-rendered pages, the core API (lobby, friends, release, subscription, admin), and the matches it hosts itself | auth, player, economy, moderation, chat, replays |
-| auth | `auth` | `/api/auth/*`: sign in, register, logout, password, 2FA, passkeys, email links, the robot check | everything else |
-| player | `player` | `/api/stats`, `/api/profile`, `/api/season`, `/api/equip`, `/api/shop`, `/api/challenges`, `/api/challenge`, `/api/leaderboard`, `/api/ranked` | everything else |
-| economy | `economy` | `/api/inventory`, `/api/cases`, `/api/inbox`, `/api/codes`, `/api/market`, `/api/trades`, `/api/players/:name/inventory` | everything else |
-| moderation | `moderation` | `/api/verdict`, `/api/anticheat/*`, `/api/telemetry`, `/api/feedback` | everything else |
-| provider | `provider` | `POST /` and `POST /posture`: the Cloudflare One posture poll ([docs](POSTURE-PROVIDER.md)) | everything else |
-| chat | `chat` | `/api/chat/*`, `/ws/chat` | everything else |
-| replays | `replays` | `/api/replays`, `/api/match-replays` (upload and download) | everything else |
-| game, game2 | `game` | `/api/node/room`, `/ws/lined` | pages, API, chat, replays |
-| db | — | PostgreSQL on `db:5432` and on `db.lineddots.win` | — |
+| Container | Serves | Does not serve |
+| --- | --- | --- |
+| site | The client (`dist/`), the shell, the server-rendered pages, the core API (lobby, friends, release, subscription, admin), and the matches it hosts itself | auth, player, economy, moderation, chat, replays |
+| auth | `/api/auth/*`: sign in, register, logout, password, 2FA, passkeys, email links, the robot check | everything else |
+| player | `/api/stats`, `/api/profile`, `/api/season`, `/api/equip`, `/api/shop`, `/api/challenges`, `/api/challenge`, `/api/leaderboard`, `/api/ranked` | everything else |
+| economy | `/api/inventory`, `/api/cases`, `/api/inbox`, `/api/codes`, `/api/market`, `/api/trades`, `/api/players/:name/inventory` | everything else |
+| moderation | `/api/verdict`, `/api/anticheat/*`, `/api/telemetry`, `/api/feedback` | everything else |
+| provider | `POST /` and `POST /posture`: the Cloudflare One posture poll ([docs](POSTURE-PROVIDER.md)) | everything else |
+| chat | `/api/chat/*`, `/ws/chat` | everything else |
+| replays | `/api/replays`, `/api/match-replays` (upload and download) | everything else |
+| game, game2 | `/api/node/room`, `/ws/lined` | pages, API, chat, replays |
+| db | PostgreSQL on `db:5432` and on `db.lineddots.win` | — |
 
 A container refuses the sockets and the routes of a part it does not run. Ask
 the chat container for `/ws/lined` and it closes the socket; ask it for `/api/stats`
