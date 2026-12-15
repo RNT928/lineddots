@@ -65,8 +65,10 @@ registry.
 ## 1. One container serves one part
 
 Each image bakes its `LINED_SERVICES` value in at build time: the site image runs
-`web,api,game`, and each service image runs its own part. Nothing in the stack
-serves "all" — that is the point of the split.
+`web,api,game`, and each service target runs its own part. Each service image
+copies only its own folder under `server/services` plus the shared server files.
+It does not copy the other services. Nothing in the stack serves "all" — that is
+the point of the split.
 
 | Container | `LINED_SERVICES` | Serves | Does not serve |
 | --- | --- | --- | --- |
@@ -218,7 +220,8 @@ echo "<a token with read:packages>" | docker login ghcr.io -u <your-user> --pass
 ```
 
 The site uses `lineddots`. Each other app container has its own image, built from
-`service.Dockerfile` with its own `LINED_SERVICES` value.
+its own target in `service.Dockerfile` (`auth`, `player`, `economy`,
+`moderation`, `chat` or `replays`).
 
 `SELF_UPDATE=0` is set on purpose. The supervisor replays the app without
 replacing the container, which is right for one container that owns the port.
@@ -230,11 +233,12 @@ Delete a service and its tunnel token; the rest keep running.
 
 - Drop `game2` for one region. Add it back when a second machine pays for itself.
 - Drop `auth`, `player`, `economy` or `moderation`: clear its `LINED_*_ORIGIN`
-  and add its part to the site's list (`web,api,game,auth` and so on). One site
-  container can serve any of them.
-- Drop `replays`: clear `LINED_REPLAYS_ORIGIN` and the site serves them again.
-- Drop `chat`: clear `LINED_CHAT_ORIGIN` and set `LINED_SERVICES=web,api,game,chat`
-  on the site.
+  only if you do not need that feature. The site image does not copy those
+  routes, so it cannot serve them.
+- Drop `replays`: clear `LINED_REPLAYS_ORIGIN` only if you do not need shared
+  replays. The site image does not copy the replay routes.
+- Drop `chat`: clear `LINED_CHAT_ORIGIN` only if you do not need chat. The site
+  image does not copy the chat routes.
 - Drop the database's public hostname: leave `DB_TUNNEL_TOKEN` empty. The `db`
   container keeps its own `db.Dockerfile`; only its tunnel stops.
 

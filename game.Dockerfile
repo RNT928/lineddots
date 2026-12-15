@@ -71,9 +71,11 @@ RUN apt-get update \
     && cloudflared --version
 COPY --from=deps /prod/node_modules ./node_modules
 COPY --from=deps /prod/package.json ./
-# The server and the THREE-free game modules it imports at runtime: the rules,
-# maps, items, progression and replay codec shared with the client.
-COPY server ./server
+# The shared server files only. A game server runs no service routes.
+COPY server/*.ts server/*.mjs ./server/
+RUN test ! -e server/services
+# The THREE-free game modules it imports at runtime: the rules, maps, items,
+# progression and replay codec shared with the client.
 COPY src/game ./src/game
 COPY tsconfig*.json ./
 RUN chown -R node:node /app

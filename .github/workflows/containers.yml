@@ -56,39 +56,39 @@ jobs:
           - name: lined-auth
             file: service.Dockerfile
             scope: service-auth
-            services: auth
+            target: auth
           - name: lined-player
             file: service.Dockerfile
             scope: service-player
-            services: player
+            target: player
           - name: lined-economy
             file: service.Dockerfile
             scope: service-economy
-            services: economy
+            target: economy
           - name: lined-moderation
             file: service.Dockerfile
             scope: service-moderation
-            services: moderation
+            target: moderation
           - name: lined-chat
             file: service.Dockerfile
             scope: service-chat
-            services: chat
+            target: chat
           - name: lined-replays
             file: service.Dockerfile
             scope: service-replays
-            services: replays
+            target: replays
           - name: lined-provider
             file: provider.Dockerfile
             scope: provider
-            services: provider
+            target: ''
           - name: lined-game
             file: game.Dockerfile
             scope: game
-            services: game
+            target: ''
           - name: lined-db
             file: db.Dockerfile
             scope: db
-            services: db
+            target: ''
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -144,12 +144,16 @@ jobs:
         run: |
           set -euo pipefail
           image="ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}"
+          target_args=()
+          if [ -n "${{ matrix.target }}" ]; then
+            target_args+=(--target "${{ matrix.target }}")
+          fi
           docker buildx build \
             --progress=plain \
             --platform linux/amd64 \
             --file "${{ matrix.file }}" \
+            "${target_args[@]}" \
             --build-arg "TOOLCHAIN_IMAGE=$TOOLCHAIN_IMAGE:latest" \
-            --build-arg "LINED_SERVICES=${{ matrix.services }}" \
             --tag "$image:latest" \
             --tag "$image:sha-${GITHUB_SHA::12}" \
             --cache-from "type=gha,scope=${{ matrix.scope }}" \

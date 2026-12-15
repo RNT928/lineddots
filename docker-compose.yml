@@ -133,8 +133,7 @@ services:
     build:
       context: .
       dockerfile: service.Dockerfile
-      args:
-        LINED_SERVICES: auth
+      target: auth
     image: ${LINED_AUTH_IMAGE:-ghcr.io/lineddots/lined-auth:latest}
     restart: unless-stopped
     depends_on:
@@ -160,8 +159,7 @@ services:
     build:
       context: .
       dockerfile: service.Dockerfile
-      args:
-        LINED_SERVICES: player
+      target: player
     image: ${LINED_PLAYER_IMAGE:-ghcr.io/lineddots/lined-player:latest}
     restart: unless-stopped
     depends_on:
@@ -185,8 +183,7 @@ services:
     build:
       context: .
       dockerfile: service.Dockerfile
-      args:
-        LINED_SERVICES: economy
+      target: economy
     image: ${LINED_ECONOMY_IMAGE:-ghcr.io/lineddots/lined-economy:latest}
     restart: unless-stopped
     depends_on:
@@ -210,8 +207,7 @@ services:
     build:
       context: .
       dockerfile: service.Dockerfile
-      args:
-        LINED_SERVICES: moderation
+      target: moderation
     image: ${LINED_MODERATION_IMAGE:-ghcr.io/lineddots/lined-moderation:latest}
     restart: unless-stopped
     depends_on:
@@ -261,8 +257,7 @@ services:
     build:
       context: .
       dockerfile: service.Dockerfile
-      args:
-        LINED_SERVICES: chat
+      target: chat
     image: ${LINED_CHAT_IMAGE:-ghcr.io/lineddots/lined-chat:latest}
     restart: unless-stopped
     depends_on:
@@ -290,8 +285,7 @@ services:
     build:
       context: .
       dockerfile: service.Dockerfile
-      args:
-        LINED_SERVICES: replays
+      target: replays
     image: ${LINED_REPLAYS_IMAGE:-ghcr.io/lineddots/lined-replays:latest}
     restart: unless-stopped
     depends_on:

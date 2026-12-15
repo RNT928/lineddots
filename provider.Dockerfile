@@ -66,8 +66,9 @@ RUN apt-get update \
     && cloudflared --version
 COPY --from=deps /prod/node_modules ./node_modules
 COPY --from=deps /prod/package.json ./
-# The server and the shared game modules its store layer imports.
-COPY server ./server
+# The shared server files, the provider folder and the shared game modules.
+COPY server/*.ts server/*.mjs ./server/
+COPY server/services/provider ./server/services/provider
 COPY src/game ./src/game
 COPY tsconfig*.json ./
 RUN chown -R node:node /app

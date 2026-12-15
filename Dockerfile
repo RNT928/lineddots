@@ -104,11 +104,12 @@ RUN apt-get update \
 COPY --from=build /prod/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/package.json ./
-# The server and the shared (THREE-free) game modules it imports at runtime:
-# src/game/{constants,arena-data,types}.ts.
-COPY server ./server
-# The site image must not contain the service routes (Dockerfile.dockerignore).
+# The shared server files only. The site image must not contain the service
+# routes under server/services.
+COPY server/*.ts server/*.mjs ./server/
 RUN test ! -e server/services
+# The shared (THREE-free) game modules it imports at runtime:
+# src/game/{constants,arena-data,types}.ts.
 COPY src/game ./src/game
 COPY tsconfig*.json ./
 # The supervisor owns the public port and swaps app releases without replacing

@@ -2,11 +2,12 @@
 #
 # Lined — the server-only image for one split-stack service.
 #
-# Each service uses this file with its own `LINED_SERVICES` build argument and
-# its own image: lined-auth, lined-player, lined-economy, lined-moderation,
-# lined-chat and lined-replays. The Dockerfile bakes the part into the image, so
-# the running container does not need the env var. The image has no client bundle
-# and no `dist/`, so it builds fast and stays small.
+# Each service builds its own image from a target in this file: auth, player,
+# economy, moderation, chat or replays (for example `--target auth`). A target
+# copies only its own route folder and the shared server files it needs. The
+# target sets `LINED_SERVICES`, so the running container does not need the env
+# var. The image has no client bundle and no `dist/`, so it builds fast and stays
+# small.
 #
 # The site keeps its own image (`Dockerfile`, ghcr.io/lineddots/lineddots) because
 # it serves the client. The provider, game and database keep their own images too.
@@ -27,18 +28,13 @@ RUN lined install --frozen-lockfile --prod
 
 # --- runtime ------------------------------------------------------------------
 FROM toolchain AS runtime
-ARG LINED_SERVICES
 WORKDIR /app
-# The service part is fixed at build time: auth, player, economy, moderation,
-# chat or replays. The build fails if the arg is missing.
-RUN test -n "$LINED_SERVICES"
 # The entrypoint otherwise turns `server/index.ts` into the in-place release
 # supervisor (scripts/supervisor.mjs), which this image does not ship: a service
 # container is replaced by a deploy. LINED_SUPERVISOR=0 keeps the direct start.
 ENV NODE_ENV=production \
     PORT=8787 \
     LINED_HOME=/opt/lined \
-    LINED_SERVICES=${LINED_SERVICES} \
     LINED_SUPERVISOR=0
 # gosu: the entrypoint fixes ownership of the data directory as root, then drops
 # to the unprivileged user. The toolchain image creates that user as `node`.
@@ -74,8 +70,9 @@ RUN apt-get update \
     && cloudflared --version
 COPY --from=deps /prod/node_modules ./node_modules
 COPY --from=deps /prod/package.json ./
-# The server and the shared game modules its store layer imports.
-COPY server ./server
+# The shared server files and the shared game modules the store layer imports.
+# Each service target below copies its own folder under server/services.
+COPY server/*.ts server/*.mjs ./server/
 COPY src/game ./src/game
 COPY tsconfig*.json ./
 RUN chown -R node:node /app
@@ -86,3 +83,41 @@ RUN chmod 755 /usr/local/bin/lined-entrypoint
 ENTRYPOINT ["lined-entrypoint"]
 EXPOSE 8787
 CMD ["linedx", "server/index.ts"]
+
+# --- auth ---------------------------------------------------------------------
+FROM runtime AS auth
+ENV LINED_SERVICES=auth
+COPY server/services/auth ./server/services/auth
+RUN chown -R node:node /app
+
+# --- player -------------------------------------------------------------------
+FROM runtime AS player
+ENV LINED_SERVICES=player
+COPY server/services/player ./server/services/player
+RUN chown -R node:node /app
+
+# --- economy ------------------------------------------------------------------
+# The economy routes share the player rate-limit helpers in player/stats.ts.
+FROM runtime AS economy
+ENV LINED_SERVICES=economy
+COPY server/services/economy ./server/services/economy
+COPY server/services/player/stats.ts ./server/services/player/stats.ts
+RUN chown -R node:node /app
+
+# --- moderation ---------------------------------------------------------------
+FROM runtime AS moderation
+ENV LINED_SERVICES=moderation
+COPY server/services/moderation ./server/services/moderation
+RUN chown -R node:node /app
+
+# --- chat ---------------------------------------------------------------------
+FROM runtime AS chat
+ENV LINED_SERVICES=chat
+COPY server/services/chat ./server/services/chat
+RUN chown -R node:node /app
+
+# --- replays ------------------------------------------------------------------
+FROM runtime AS replays
+ENV LINED_SERVICES=replays
+COPY server/services/replays ./server/services/replays
+RUN chown -R node:node /app
