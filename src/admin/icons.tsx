@@ -25,15 +25,6 @@ function Svg({
   );
 }
 
-export function Search(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <circle cx='11' cy='11' r='7' />
-      <path d='m16.5 16.5 4.5 4.5' />
-    </Svg>
-  );
-}
-
 export function LayoutDashboard(props: IconProps) {
   return (
     <Svg {...props}>
@@ -193,22 +184,6 @@ export function PanelLeftOpen(props: IconProps) {
     <Svg {...props}>
       <rect x='3' y='3' width='18' height='18' rx='2' />
       <path d='M9 3v18M14 9l3 3-3 3' />
-    </Svg>
-  );
-}
-
-export function Command(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d='M18 3a3 3 0 0 0-3 3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 0 0 0-6Z' />
-    </Svg>
-  );
-}
-
-export function X(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d='M18 6 6 18M6 6l12 12' />
     </Svg>
   );
 }

@@ -35,7 +35,6 @@ import {
   Blocks,
   ChevronDown,
   ChevronRight,
-  Command,
   CreditCard,
   Gift,
   Globe,
@@ -49,14 +48,12 @@ import {
   PanelLeftOpen,
   Play,
   RefreshCw,
-  Search,
   Server,
   Settings,
   Shield,
   Ticket,
   UserPlus,
   Users,
-  X,
   type IconProps,
 } from './admin/icons';
 
@@ -84,14 +81,13 @@ type Tab =
   | 'feedback'
   | 'update';
 
-type NavAction = 'search' | 'logout';
+type NavAction = 'logout';
 
 type NavItemData = {
   id: string;
   title: string;
   icon: Icon;
   badge?: number | string;
-  shortcut?: string;
   children?: NavItemData[];
   tab?: Tab;
   href?: string;
@@ -106,7 +102,6 @@ type NavGroupData = {
 const NAV_GROUPS: NavGroupData[] = [
   {
     items: [
-      { id: 'search', title: 'Search', icon: Search, shortcut: '⌘K', action: 'search' },
       { id: 'overview', title: 'Overview', icon: LayoutDashboard, tab: 'overview' },
       {
         id: 'group:analytics',
@@ -201,7 +196,6 @@ const TAB_TITLE = Object.fromEntries(
   FLAT_ITEMS.filter((i) => i.tab).map((i) => [i.tab, i.title]),
 ) as Record<Tab, string>;
 
-const SEARCH_ITEMS = FLAT_ITEMS.filter((i) => i.tab || i.href);
 const ALL_TABS = FLAT_ITEMS.filter((i) => i.tab).map((i) => i.tab as Tab);
 const RANGED: ReadonlySet<Tab> = new Set(['overview', 'engagement', 'economy']);
 
@@ -328,11 +322,6 @@ function NavItem({
         </span>
 
         <span className='flex items-center gap-2'>
-          {item.shortcut && (
-            <kbd className='hidden h-5 items-center justify-center rounded-[4px] border border-border/50 bg-background/50 px-1.5 font-mono text-[10px] font-medium text-muted-foreground/60 shadow-xs group-hover:inline-flex'>
-              {item.shortcut}
-            </kbd>
-          )}
           {!!count && (
             <span className='flex h-5 min-w-[20px] items-center justify-center rounded-full bg-primary/10 px-1.5 text-[10px] font-medium text-primary'>
               {count}
@@ -422,87 +411,6 @@ function SidebarNav({
   );
 }
 
-function SearchPalette({
-  query,
-  onQuery,
-  onClose,
-  onSelect,
-}: {
-  query: string;
-  onQuery: (value: string) => void;
-  onClose: () => void;
-  onSelect: (item: NavItemData) => void;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const q = query.trim().toLowerCase();
-  const results = SEARCH_ITEMS.filter((item) => !q || item.title.toLowerCase().includes(q));
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-
-  return (
-    <div className='absolute inset-0 z-50 flex items-start justify-center bg-background/40 px-4 pt-[15vh] backdrop-blur-sm'>
-      <div className='absolute inset-0' onClick={onClose} />
-      <div className='relative w-full max-w-xl overflow-hidden rounded-xl border border-border/50 bg-card shadow-2xl'>
-        <div className='flex items-center border-b border-border/50 px-4'>
-          <Search className='mr-3 h-[18px] w-[18px] shrink-0 text-muted-foreground/70' strokeWidth={1.5} />
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(e) => onQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && results[0]) {
-                e.preventDefault();
-                onSelect(results[0]);
-              }
-            }}
-            className='flex-1 bg-transparent py-4 text-[14px] text-foreground outline-none placeholder:text-muted-foreground/50'
-            placeholder='Search sections…'
-            aria-label='Search admin sections'
-          />
-          <kbd className='ml-2 hidden h-5 items-center justify-center rounded-[4px] border border-white/10 bg-white/10 px-1.5 font-mono text-[10px] font-medium text-muted-foreground/70 sm:inline-flex'>
-            ESC
-          </kbd>
-          <button
-            type='button'
-            onClick={onClose}
-            aria-label='Close search'
-            className='ml-3 rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-white/10 hover:text-foreground'
-          >
-            <X className='h-[18px] w-[18px]' strokeWidth={1.5} />
-          </button>
-        </div>
-        {results.length > 0 ? (
-          <div className='max-h-80 overflow-y-auto p-2'>
-            {results.map((item) => (
-              <button
-                key={item.id}
-                type='button'
-                onClick={() => onSelect(item)}
-                className='flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-[13px] text-foreground/80 transition-colors hover:bg-white/5 hover:text-foreground'
-              >
-                <item.icon className='h-4 w-4 text-muted-foreground' strokeWidth={1.5} />
-                <span>{item.title}</span>
-                {item.href && (
-                  <span className='ml-auto text-[11px] text-muted-foreground'>opens page</span>
-                )}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className='flex flex-col items-center justify-center p-2 py-8'>
-            <Command className='mb-2 h-6 w-6 text-muted-foreground/30' strokeWidth={1.5} />
-            <p className='text-[13px] font-medium text-muted-foreground'>
-              {q ? 'No sections match that search.' : 'Type a section name…'}
-            </p>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export default function AdminDashboard() {
   const auth = useAuth();
   const [{ tab, player }, setRoute] = useState(readHash);
@@ -510,8 +418,6 @@ export default function AdminDashboard() {
   const [live, setLive] = useState<LiveCounts | null>(null);
   const [openFeedback, setOpenFeedback] = useState<number | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 1024);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState('');
   const isAdmin = !!auth.account?.isAdmin;
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -519,17 +425,10 @@ export default function AdminDashboard() {
     const h = `#${t}${p ? `/${encodeURIComponent(p)}` : ''}`;
     if (window.location.hash !== h) window.history.replaceState(null, '', h);
     setRoute({ tab: t, player: p });
-    setSearchOpen(false);
-    setQuery('');
     scroller.current?.scrollTo({ top: 0 });
   }, []);
 
   const activate = (item: NavItemData) => {
-    if (item.action === 'search') {
-      setQuery('');
-      setSearchOpen(true);
-      return;
-    }
     if (item.action === 'logout') {
       void auth.logout().then(() => window.location.assign('/'));
       return;
@@ -545,20 +444,6 @@ export default function AdminDashboard() {
     const on = () => setRoute(readHash());
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setQuery('');
-        setSearchOpen(true);
-      } else if (e.key === 'Escape') {
-        setSearchOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   useEffect(() => {
@@ -665,31 +550,6 @@ export default function AdminDashboard() {
                 />
               </div>
             )}
-            <button
-              type='button'
-              onClick={() => {
-                setQuery('');
-                setSearchOpen(true);
-              }}
-              className='hidden h-8 w-56 items-center gap-2 rounded-md border border-border/50 bg-background/60 px-3 text-[12px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground md:flex'
-            >
-              <Search className='h-4 w-4' strokeWidth={1.5} />
-              <span className='flex-1 text-left'>Search sections…</span>
-              <kbd className='rounded-[4px] border border-border/50 bg-white/5 px-1.5 font-mono text-[10px]'>
-                ⌘K
-              </kbd>
-            </button>
-            <button
-              type='button'
-              onClick={() => {
-                setQuery('');
-                setSearchOpen(true);
-              }}
-              aria-label='Search sections'
-              className='rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground md:hidden'
-            >
-              <Search className='h-[18px] w-[18px]' strokeWidth={1.5} />
-            </button>
             <div className='flex items-center gap-2'>
               <span className='hidden text-[12px] text-muted-foreground sm:inline'>{username}</span>
               <div
@@ -766,18 +626,6 @@ export default function AdminDashboard() {
         </main>
       </div>
 
-      {searchOpen && (
-        <SearchPalette
-          query={query}
-          onQuery={setQuery}
-          onClose={() => setSearchOpen(false)}
-          onSelect={(item) => {
-            setSearchOpen(false);
-            setQuery('');
-            activate(item);
-          }}
-        />
-      )}
     </div>
   );
 }
