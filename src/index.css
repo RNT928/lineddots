@@ -14,6 +14,15 @@
     'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono:
     'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+
+  /* Dark surface tokens for the staff admin shell. */
+  --color-background: #06080c;
+  --color-foreground: #e7edf4;
+  --color-card: #0c1016;
+  --color-border: #1b2430;
+  --color-primary: #5be3ff;
+  --color-primary-foreground: #041016;
+  --color-muted-foreground: #9ba9b9;
 }
 
 /* ── Self-hosted fonts (OFL, public/fonts/LICENSE.txt) ────────────────────
