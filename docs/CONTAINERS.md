@@ -199,8 +199,8 @@ psql "postgres://lined:<password>@127.0.0.1:5432/lined"
 - The hostname is only useful with `cloudflared access`, and PostgreSQL asks for
   the password from every remote client. Use a long password, and rotate it if
   it ever leaves your machine.
-- If you do not want a public hostname for the store, leave `DB_TUNNEL_TOKEN`
-  empty: the container then runs plain PostgreSQL on the compose network.
+- `DB_TUNNEL_TOKEN` is required. The `db` container always starts its own
+  tunnel connector for `db.lineddots.win`.
 
 ## 5. Start it
 
@@ -239,8 +239,6 @@ Delete a service and its tunnel token; the rest keep running.
   shared replays. The site image does not copy the replay routes.
 - Drop `chat`: remove the service and its tunnel token only if you do not need
   chat. The site image does not copy the chat routes.
-- Drop the database's public hostname: leave `DB_TUNNEL_TOKEN` empty. The `db`
-  container keeps its own `db.Dockerfile`; only its tunnel stops.
 
 ## 6. What stays on the site, and why
 
@@ -267,7 +265,7 @@ Delete a service and its tunnel token; the rest keep running.
   players (or the invite code) on one machine, and they stay where the lobby is.
   The site is also the fallback when no game container answers, so a game
   container outage degrades to one machine instead of a dead lobby.
-- **The database keeps its tunnel optional.** The app containers reach it as
+- **The database has its own tunnel.** The app containers reach it as
   `db:5432` on the compose network; `db.lineddots.win` exists for a human with
   `cloudflared access` and `psql`. It is a TCP hostname, behind the password, and
   it publishes no port on the host.
@@ -298,5 +296,5 @@ Delete a service and its tunnel token; the rest keep running.
   signed-in Lined address scores `100`. Full setup in
   [POSTURE-PROVIDER.md](POSTURE-PROVIDER.md).
 - `docker compose exec db pg_isready -U lined` → `accepting connections`. With
-  `DB_TUNNEL_TOKEN` set, `cloudflared access tcp --hostname db.lineddots.win --url
-  127.0.0.1:5432` opens the same store from your machine.
+  `cloudflared access tcp --hostname db.lineddots.win --url 127.0.0.1:5432`
+  opens the same store from your machine.

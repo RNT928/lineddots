@@ -47,7 +47,7 @@
 #
 # Six containers too many? Delete a service and the tunnel token that goes with
 # it only if you do not need that feature; the site image does not contain the
-# service routes. Drop the db tunnel by leaving DB_TUNNEL_TOKEN empty.
+# service routes. Every remaining container, including db, needs its tunnel token.
 
 name: lined
 
@@ -68,8 +68,8 @@ services:
       POSTGRES_USER: lined
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: lined
-      # Optional: without it the store is reachable on the compose network only.
-      TUNNEL_TOKEN: ${DB_TUNNEL_TOKEN:-}
+      # Required: the database reaches Cloudflare through its own tunnel.
+      TUNNEL_TOKEN: ${DB_TUNNEL_TOKEN:?set DB_TUNNEL_TOKEN}
     volumes:
       - lined-db:/var/lib/postgresql/data
     healthcheck:
