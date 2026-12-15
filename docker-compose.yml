@@ -1,391 +1,42 @@
-# Lined — the split deployment.
+# Lined — the single-container stack.
 #
-# Each part of the system runs in its own container and answers on its own
-# subdomain through its own Cloudflare tunnel. Nothing publishes a port: every
-# container dials out to Cloudflare, so the host needs no open inbound port and
-# no public IP.
-#
-#   container   subdomain             tunnel token            runs
-#   site        lined.win             SITE_TUNNEL_TOKEN       pages, core API, its own matches
-#   auth        auth.lined.win        AUTH_TUNNEL_TOKEN       sign in, register, 2FA, passkeys, email
-#   player      player.lined.win      PLAYER_TUNNEL_TOKEN     stats, profile, season, shop, ranked
-#   economy     economy.lined.win     ECONOMY_TUNNEL_TOKEN    inventory, cases, inbox, market, trades
-#   moderation  moderation.lined.win  MODERATION_TUNNEL_TOKEN verdict, anti-cheat, telemetry, feedback
-#   provider    posture.lined.win     PROVIDER_TUNNEL_TOKEN   Cloudflare One posture endpoint
-#   chat        chat.lined.win        CHAT_TUNNEL_TOKEN       /api/chat, /ws/chat
-#   replays     replays.lined.win     REPLAYS_TUNNEL_TOKEN    /api/replays, /api/match-replays
-#   game        server1.lined.win     GAME_TUNNEL_TOKEN       /api/node/room, /ws/lined
-#   game2       server2.lined.win     GAME2_TUNNEL_TOKEN      the same, a second match server
-#   db          db.lined.win (TCP)    DB_TUNNEL_TOKEN         PostgreSQL
-#
-# The database's hostname is a TCP hostname: the app containers reach the store
-# on the compose network as `db:5432`, and the tunnel is for a human with psql,
-# a backup job or a migration. The password still guards every remote login.
-#
-# Four images, published to GitHub Container Registry by the Image and
-# Containers workflows:
-#   ghcr.io/lineddots/lineddots     Dockerfile           site, auth, player,
-#                                                        economy, moderation,
-#                                                        chat, replays (they share
-#                                                        the client build)
-#   ghcr.io/lineddots/lined-provider provider.Dockerfile provider (no client)
-#   ghcr.io/lineddots/lined-game     game.Dockerfile     game, game2 (no client)
-#   ghcr.io/lineddots/lined-db       db.Dockerfile       db (PostgreSQL + a tunnel)
-# `docker compose up --build` builds them locally under these names; plain
-# `docker compose up` pulls them. Point LINED_APP_IMAGE / LINED_PROVIDER_IMAGE /
-# LINED_GAME_IMAGE / LINED_DB_IMAGE somewhere else to use your own registry.
+# One image, one process: the pages, API, auth, economy, chat, replays, and
+# matches all run in this container. The image is built from the root Dockerfile
+# and published as ghcr.io/lineddots/lineddots.
 #
 # Use:
-#   cp .env.stack.example .env
-#   # fill in the tunnel tokens and your secrets
+#   cp .env.example .env      # optional settings; fill in what you need
 #   docker compose up -d --build
 #
-# One tunnel per container, and never two containers on one tunnel: Cloudflare
-# picks a connector, not a machine, so a request can land where the work is not.
-#
-# Six containers too many? Delete a service and the tunnel token that goes with
-# it; the rest still run. Drop `replays` and its files go back to the site
-# container (LINED_REPLAYS_ORIGIN empty = same origin). Drop the db tunnel by
-# leaving DB_TUNNEL_TOKEN empty.
+# The SQLite database lives under /app/data. Keep the volume so data survives
+# container replacement. Cloudflare Tunnel starts only when TUNNEL_TOKEN is set.
 
 name: lined
 
-x-tailed: &lined-env
-  # Every app container shares the store, the cookie domain and the secret.
-  DATABASE_URL: postgres://lined:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/lined
-  COOKIE_DOMAIN: ${LINED_DOMAIN:?set LINED_DOMAIN, e.g. lined.win}
-  LINED_NODE_SECRET: ${LINED_NODE_SECRET:?set LINED_NODE_SECRET (16+ chars)}
-  # The site's page origin, so a split container accepts its CORS and socket.
-  LINED_WEB_ORIGINS: ${LINED_WEB_ORIGINS:?set LINED_WEB_ORIGINS, e.g. https://lined.win}
-  # The page's domain for passkeys, and the origin each part answers on.
-  LINED_RP_ID: ${LINED_RP_ID:?set LINED_RP_ID, e.g. lined.win}
-  LINED_AUTH_ORIGIN: ${LINED_AUTH_ORIGIN:?set LINED_AUTH_ORIGIN, e.g. https://auth.lined.win}
-  LINED_PLAYER_ORIGIN: ${LINED_PLAYER_ORIGIN:?set LINED_PLAYER_ORIGIN, e.g. https://player.lined.win}
-  LINED_ECONOMY_ORIGIN: ${LINED_ECONOMY_ORIGIN:?set LINED_ECONOMY_ORIGIN, e.g. https://economy.lined.win}
-  LINED_MODERATION_ORIGIN: ${LINED_MODERATION_ORIGIN:?set LINED_MODERATION_ORIGIN, e.g. https://moderation.lined.win}
-  # Every public origin of the stack; the page may open a socket on any of them.
-  LINED_NETWORK_ORIGINS: ${LINED_NETWORK_ORIGINS:?set LINED_NETWORK_ORIGINS}
-  # The container's public port for its tunnel. Fixed: a platform-injected PORT
-  # must not move the tunnel's origin.
-  TUNNEL_PORT: 8787
-  # The supervisor replays the app itself; a release swap is per container here,
-  # so keep it a plain proxy and update by rebuilding the stack.
-  SELF_UPDATE: 0
-  NODE_ENV: production
-
 services:
-  db:
-    build:
-      context: .
-      dockerfile: db.Dockerfile
-    image: ${LINED_DB_IMAGE:-ghcr.io/lineddots/lined-db:latest}
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: lined
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-      POSTGRES_DB: lined
-      # Optional: without it the store is reachable on the compose network only.
-      TUNNEL_TOKEN: ${DB_TUNNEL_TOKEN:-}
-    volumes:
-      - lined-db:/var/lib/postgresql/data
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U lined -d lined']
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  site:
+  lined:
     build:
       context: .
       dockerfile: Dockerfile
     image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
     restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
+    ports:
+      - "${LINED_PORT:-8787}:8787"
+    env_file:
+      - path: .env
+        required: false
     environment:
-      <<: *lined-env
-      LINED_SERVICES: web,api,game
-      LINED_ROLE: main
-      # The origins the browser must reach on the other subdomains.
-      LINED_CHAT_ORIGIN: ${LINED_CHAT_ORIGIN:?set LINED_CHAT_ORIGIN, e.g. https://chat.lined.win}
-      LINED_GAME_ORIGIN: ${LINED_GAME_ORIGIN:?set LINED_GAME_ORIGIN, e.g. https://server1.lined.win}
-      LINED_REPLAYS_ORIGIN: ${LINED_REPLAYS_ORIGIN:?set LINED_REPLAYS_ORIGIN, e.g. https://replays.lined.win}
-      TUNNEL_TOKEN: ${SITE_TUNNEL_TOKEN:?set SITE_TUNNEL_TOKEN}
+      PORT: 8787
+      TUNNEL_PORT: 8787
+      DATA_DIR: /app/data
     volumes:
-      - lined-site-data:/app/data
+      - lined-data:/app/data
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
-      retries: 3
-
-  # Sign in, register, 2FA, passkeys, email links and the robot check. One process
-  # because a login ticket and a robot ticket live in memory: the step that mints
-  # one and the step that consumes it must be the same container. The session
-  # cookie belongs to COOKIE_DOMAIN, so the site stays signed in.
-  auth:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-      site:
-        condition: service_started
-    environment:
-      <<: *lined-env
-      LINED_SERVICES: auth
-      TUNNEL_TOKEN: ${AUTH_TUNNEL_TOKEN:?set AUTH_TUNNEL_TOKEN}
-    volumes:
-      - lined-auth-data:/app/data
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
-      retries: 3
-
-  # The player's own data. Reads and writes the store; holds no live socket
-  # state, so it can restart or scale on its own.
-  player:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-      site:
-        condition: service_started
-    environment:
-      <<: *lined-env
-      LINED_SERVICES: player
-      TUNNEL_TOKEN: ${PLAYER_TUNNEL_TOKEN:?set PLAYER_TUNNEL_TOKEN}
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
-      retries: 3
-
-  # Credits and items: inventory, cases, inbox, market, trades. Same shape as
-  # `player`: the store is the only state.
-  economy:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-      site:
-        condition: service_started
-    environment:
-      <<: *lined-env
-      LINED_SERVICES: economy
-      TUNNEL_TOKEN: ${ECONOMY_TUNNEL_TOKEN:?set ECONOMY_TUNNEL_TOKEN}
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
-      retries: 3
-
-  # Trust and safety: the verdict review queue, anti-cheat reports, telemetry and
-  # feedback. The queue's sweeper runs here, once, not on every container.
-  moderation:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-      site:
-        condition: service_started
-    environment:
-      <<: *lined-env
-      LINED_SERVICES: moderation
-      TUNNEL_TOKEN: ${MODERATION_TUNNEL_TOKEN:?set MODERATION_TUNNEL_TOKEN}
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
-      retries: 3
-
-  # The Cloudflare One service provider: Cloudflare polls it for a posture score
-  # per device. It sits behind a Cloudflare Access application (Service Auth), and
-  # verifies the Access JWT itself. See docs/POSTURE-PROVIDER.md.
-  provider:
-    build:
-      context: .
-      dockerfile: provider.Dockerfile
-    image: ${LINED_PROVIDER_IMAGE:-ghcr.io/lineddots/lined-provider:latest}
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-      site:
-        condition: service_started
-    environment:
-      <<: *lined-env
-      LINED_SERVICES: provider
-      # From Cloudflare Zero Trust: the team domain and the Access app's audience
-      # tag. Without both, the provider refuses every poll.
-      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
-      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
-      TUNNEL_TOKEN: ${PROVIDER_TUNNEL_TOKEN:?set PROVIDER_TUNNEL_TOKEN}
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
-      retries: 3
-
-  chat:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
-    restart: unless-stopped
-    # `site` carries the build for every app container: wait for it, so the image
-    # exists before this container starts.
-    depends_on:
-      db:
-        condition: service_healthy
-      site:
-        condition: service_started
-    environment:
-      <<: *lined-env
-      LINED_SERVICES: chat
-      TUNNEL_TOKEN: ${CHAT_TUNNEL_TOKEN:?set CHAT_TUNNEL_TOKEN}
-    volumes:
-      - lined-chat-data:/app/data
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
-      retries: 3
-
-  # Replays are the biggest files the site moves: a shared replay is up to 12 MB,
-  # and a match replay is megabytes of every player's frames. On their own
-  # container they never queue behind the API, and their tunnel can have its own
-  # Cloudflare cache rule.
-  replays:
-    image: ${LINED_APP_IMAGE:-ghcr.io/lineddots/lineddots:latest}
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-      site:
-        condition: service_started
-    environment:
-      <<: *lined-env
-      LINED_SERVICES: replays
-      TUNNEL_TOKEN: ${REPLAYS_TUNNEL_TOKEN:?set REPLAYS_TUNNEL_TOKEN}
-    volumes:
-      - lined-replays-data:/app/data
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
-      retries: 3
-
-  game:
-    build:
-      context: .
-      dockerfile: game.Dockerfile
-    image: ${LINED_GAME_IMAGE:-ghcr.io/lineddots/lined-game:latest}
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-      site:
-        condition: service_started
-    environment:
-      <<: *lined-env
-      LINED_SERVICES: game
-      LINED_ROLE: game
-      # The address the browser opens the match socket on: this container.
-      LINED_PUBLIC_URL: ${LINED_GAME_ORIGIN:?set LINED_GAME_ORIGIN}
-      LINED_NODE_CAPACITY: ${LINED_NODE_CAPACITY:-120}
-      TUNNEL_TOKEN: ${GAME_TUNNEL_TOKEN:?set GAME_TUNNEL_TOKEN}
-    volumes:
-      - lined-game-data:/app/data
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
-      retries: 3
-
-  # A second match server. Delete it if you run one region; it needs its own
-  # tunnel, its own subdomain and its entry in LINED_NETWORK_ORIGINS.
-  game2:
-    image: ${LINED_GAME_IMAGE:-ghcr.io/lineddots/lined-game:latest}
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-      # `game` builds lined-game, so wait for it: the image must exist first.
-      game:
-        condition: service_started
-    environment:
-      <<: *lined-env
-      LINED_SERVICES: game
-      LINED_ROLE: game
-      LINED_PUBLIC_URL: ${LINED_GAME2_ORIGIN:?set LINED_GAME2_ORIGIN}
-      LINED_NODE_CAPACITY: ${LINED_NODE_CAPACITY:-120}
-      TUNNEL_TOKEN: ${GAME2_TUNNEL_TOKEN:?set GAME2_TUNNEL_TOKEN}
-    volumes:
-      - lined-game2-data:/app/data
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 60s
       retries: 3
 
 volumes:
-  lined-db:
-  lined-auth-data:
-  lined-site-data:
-  lined-chat-data:
-  lined-replays-data:
-  lined-game-data:
-  lined-game2-data:
+  lined-data:

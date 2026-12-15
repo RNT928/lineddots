@@ -8,20 +8,13 @@
 // base URL) and the relations a crawler looks for — `service-desc` for the
 // machine description, `service-doc` for the human one, `status` for health.
 //
-// The API has one base URL, whatever the deployment: `/api` on the site. In the
-// split stack some of those routes answer on a sibling host (leaderboards on
-// player.lined.win, replays on replays.lined.win); the OpenAPI document lists
-// them as extra servers, and the anchor stays the site's `/api`, which is where
-// a person starts.
+// The API has one base URL: `/api` on the same origin as the page.
 
 import { Router, type Request, type RequestHandler } from 'express';
 
-// LINED_WEB_ORIGINS is the stack's public page origin; the first entry is the
-// site. Without it (single container), the origin the request arrived on is
-// right, so the document is built per request from the forwarded scheme/host.
+// The origin is built per request from the forwarded scheme and host, so a
+// tunnel, a PaaS domain and localhost all work with no configuration.
 export function siteOrigin(req: Request): string {
-  const configured = (process.env.LINED_WEB_ORIGINS ?? '').split(',')[0]?.trim();
-  if (configured) return configured.replace(/\/+$/, '');
   const proto = String(req.headers['x-forwarded-proto'] ?? req.protocol).split(',')[0]!.trim();
   const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(',')[0]!.trim();
   return `${proto === 'http' ? 'http' : 'https'}://${host || 'lined.win'}`;
@@ -32,10 +25,6 @@ const OPENAPI_TYPE = 'application/vnd.oai.openapi+json;version=3.1';
 // The public surface: what an agent can call without a session, plus the four
 // calls that make one. Every path is listed once, with the host it answers on.
 function openapi(origin: string): Record<string, unknown> {
-  const site = origin;
-  const player = (process.env.LINED_PLAYER_ORIGIN ?? '').trim().replace(/\/+$/, '') || site;
-  const auth = (process.env.LINED_AUTH_ORIGIN ?? '').trim().replace(/\/+$/, '') || site;
-  const replays = (process.env.LINED_REPLAYS_ORIGIN ?? '').trim().replace(/\/+$/, '') || site;
   const json = { 'application/json': { schema: { type: 'object' } } };
   return {
     openapi: '3.1.0',
@@ -51,10 +40,7 @@ function openapi(origin: string): Record<string, unknown> {
       license: { name: 'See the repository' },
     },
     servers: [
-      { url: site, description: 'Site: health, live count' },
-      { url: player, description: 'Player: leaderboard, stats, profile' },
-      { url: auth, description: 'Auth: register, sign in, session' },
-      { url: replays, description: 'Replays: stored replay data' },
+      { url: origin, description: 'Lined: pages, API, auth and replays' },
     ],
     paths: {
       '/api/health': {

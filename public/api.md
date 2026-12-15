@@ -10,11 +10,7 @@ one. Agent sign-in details live in [auth.md](https://lineddots.win/auth.md).
 https://lineddots.win
 ```
 
-All routes start with `/api`. A split deployment (see the repository's
-`docs/CONTAINERS.md`) serves some of them on sibling subdomains — the paths stay
-the same, so `https://player.<domain>/api/leaderboard` replaces
-`https://lineddots.win/api/leaderboard`. The discovery documents always name the
-host that serves them.
+All routes start with `/api` on the same host as the pages.
 
 ## Reads need no credentials
 
@@ -38,9 +34,8 @@ The session is the `igsession` cookie, set by `/api/auth/login` on sign-in. It i
 `HttpOnly`, `SameSite=Lax`, `Secure` in production, and lasts 30 days.
 
 Send it back as `Cookie: igsession=<value>`. A write request from a browser must
-also carry `Origin: https://lineddots.win`, or another page origin of the stack;
-otherwise the API answers `403 {"error":"origin_forbidden"}`. A non-browser
-client can leave `Origin` out.
+also carry `Origin: https://lineddots.win`; otherwise the API answers
+`403 {"error":"origin_forbidden"}`. A non-browser client can leave `Origin` out.
 
 ```
 POST https://lineddots.win/api/auth/login      {"username","password","robot"}
