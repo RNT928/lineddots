@@ -1628,7 +1628,9 @@ export function createUser(u: {
   // first signups cannot both be "first"; every later account is a plain player
   // until an existing admin promotes it.
   const isFirst = sqlite.transaction(() => {
-    const n = (sqlite.prepare(`SELECT COUNT(*) AS n FROM lined_users`).get() as { n: number }).n;
+    const n = Number(
+      (sqlite.prepare(`SELECT COUNT(*) AS n FROM lined_users`).get() as { n: number }).n,
+    );
     insertUserStmt.run({
       ...u,
       email: encryptOptionalDbText(u.email),
@@ -1841,6 +1843,18 @@ export function setAdmin(id: string, value: boolean): boolean {
 // designate an additional account via an env var — register first, set the var,
 // redeploy. (The very first account on a fresh DB is already admin — see
 // createUser.) Returns the number of rows flipped.
+// Repair missing staff access after an older or partial setup: when the store
+// has accounts but no admin, the first account becomes admin. Idempotent and
+// safe on every boot; returns the promoted account id, or '' when nothing changed.
+export function ensureFirstAdmin(): string {
+  const admins = adminCount();
+  if (admins > 0) return '';
+  const first = sqlite
+    .prepare(`SELECT id FROM lined_users ORDER BY created_at ASC, id ASC LIMIT 1`)
+    .get() as { id: string } | undefined;
+  if (!first) return '';
+  return setAdmin(first.id, true) ? first.id : '';
+}
 export function syncAdminsFromEnv(usernamesLower: string[]): number {
   if (usernamesLower.length === 0) return 0;
   const ph = usernamesLower.map(() => '?').join(',');

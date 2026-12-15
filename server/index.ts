@@ -24,7 +24,7 @@ import { subscriptionRouter } from './subscription';
 import { friendsRouter, setFriendPresenceSource } from './friends';
 import { mountProfilePages } from './profile-pages';
 import { adminApiTokenEnabled, adminRouter, setLiveCountsSource } from './admin';
-import { syncAdminsFromEnv } from './db';
+import { ensureFirstAdmin, syncAdminsFromEnv } from './db';
 import { attachLinedWs, createRoomForNode } from './lined-game';
 import { NODE_ROLE, nodeSecretMatches, startNodeHeartbeat } from './nodes';
 import {
@@ -351,6 +351,10 @@ if (RUN_WEB) {
   const admins = adminUsernamesFromEnv();
   const n = syncAdminsFromEnv(admins);
   if (admins.length) console.log(`[admin] ADMIN_USERNAMES=[${admins.join(', ')}] — ${n} synced`);
+  // If the store has accounts but no admin (for example an account created
+  // before admin flags were written), promote the first account so the install
+  // never stays locked out of moderation.
+  if (ensureFirstAdmin()) console.log('[admin] promoted the first account to admin');
 }
 
 // Agent discovery: the RFC 9727 API catalog and the OpenAPI document it points
