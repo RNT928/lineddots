@@ -465,6 +465,8 @@ if (hasBuild && RUN_WEB) {
     '/chat',
     // Verdict review queue: a trust role behind an exam, never indexed.
     '/verdict',
+    // Player mailbox: signed-in only and private, so it never goes in the index.
+    '/mail',
   ]);
   // Shared replay links (/r/<id>) are per-link, unlisted pages: the client route
   // renders the rewatch, so the shell must answer for them too.
