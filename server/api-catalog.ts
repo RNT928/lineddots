@@ -34,8 +34,8 @@ function openapi(origin: string): Record<string, unknown> {
       summary: 'Public reads, and the four calls that create or use a Lined session.',
       description:
         'Lined is a browser FPS. Reads are public. A session is the igsession cookie ' +
-        'set by the auth service; see ' + origin + '/api.md. Writes from a browser ' +
-        'must send an Origin header that matches a page origin of the stack.',
+        'set by the sign-in routes; see ' + origin + '/api.md. Writes from a browser ' +
+        'must send an Origin header that matches the page origin.',
       contact: { url: origin + '/support' },
       license: { name: 'See the repository' },
     },
