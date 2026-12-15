@@ -6,9 +6,9 @@
 // allowlist + a rate limit. Logged to the audit table as event 'funnel'.
 
 import { Router } from 'express';
-import { accountId } from './auth';
-import { logEvent } from './db';
-import { clientIp } from './security';
+import { accountId } from '../../auth';
+import { logEvent } from '../../db';
+import { clientIp } from '../../security';
 
 export const FUNNEL_STEPS = ['menu', 'match_start', 'practice_start'] as const;
 export type FunnelStep = (typeof FUNNEL_STEPS)[number];

@@ -1,4 +1,4 @@
-import { clientIp } from './security';
+import { clientIp } from '../../security';
 // Player feedback / bug reports. The in-game form (FeedbackModal) POSTs here; the
 // admin panel reads them back via /api/admin/metrics/feedback. Guests may submit
 // (identity = '' like the stats API). This is free-text shown only to admins — it
@@ -6,8 +6,8 @@ import { clientIp } from './security';
 // length caps + a tight rate limit to blunt spam.
 
 import { Router, type Request } from 'express';
-import { accountId } from './auth';
-import { FEEDBACK_TYPES, findUserById, logEvent, submitFeedback, type FeedbackType } from './db';
+import { accountId } from '../../auth';
+import { FEEDBACK_TYPES, findUserById, logEvent, submitFeedback, type FeedbackType } from '../../db';
 
 export const feedbackRouter = Router();
 

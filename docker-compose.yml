@@ -110,7 +110,6 @@ services:
         condition: service_healthy
     environment:
       <<: *lined-env
-      LINED_SERVICES: web,api,game
       LINED_ROLE: main
       # The origins the browser must reach on the other subdomains.
       LINED_CHAT_ORIGIN: ${LINED_CHAT_ORIGIN:?set LINED_CHAT_ORIGIN, e.g. https://chat.lined.win}

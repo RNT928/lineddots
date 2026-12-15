@@ -1,11 +1,11 @@
 // Direct trade offers (docs/economy.md §5). Offers are immutable; accept
 // re-validates every item + credit and swaps atomically; offers expire after 48 h.
 
-import { sqlite } from './sqlite';
-import { containsProfanity } from './profanity';
-import { levelForXp } from '../src/game/progression';
-import { TRADE, type ItemInstanceWire } from '../src/game/items/types';
-import { addCredits, audit, econState, ensureOnboarded, getItemRow, itemEvent, q, toWire, unequipUids } from './economy';
+import { sqlite } from '../../sqlite';
+import { containsProfanity } from '../../profanity';
+import { levelForXp } from '../../../src/game/progression';
+import { TRADE, type ItemInstanceWire } from '../../../src/game/items/types';
+import { addCredits, audit, econState, ensureOnboarded, getItemRow, itemEvent, q, toWire, unequipUids } from '../../economy';
 
 export type TradeGate = { ok: true } | { ok: false; reason: 'guest' | 'level' | 'matches' | 'age'; need?: number };
 

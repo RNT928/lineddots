@@ -14,11 +14,11 @@
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import type { WebSocket, WebSocketServer } from 'ws';
-import { sqlite } from './sqlite';
-import { accountId, accountIdFromCookieHeader } from './auth';
-import { findUserById, isAdminId, logEvent } from './db';
-import { clientIp, RateLimiter } from './security';
-import { containsProfanity } from './profanity';
+import { sqlite } from '../../sqlite';
+import { accountId, accountIdFromCookieHeader } from '../../auth';
+import { findUserById, isAdminId, logEvent } from '../../db';
+import { clientIp, RateLimiter } from '../../security';
+import { containsProfanity } from '../../profanity';
 
 const MAX_BODY = 2000;
 const PAGE = 50;

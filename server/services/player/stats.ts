@@ -1,4 +1,4 @@
-import { clientIp } from './security';
+import { clientIp } from '../../security';
 // Account-bound player stats API.
 //
 // Progression is tied to a registered account (see server/auth.ts). A guest (no
@@ -17,8 +17,8 @@ import {
   getStats,
   logEvent,
   recordMatch,
-} from './db';
-import { accountId } from './auth';
+} from '../../db';
+import { accountId } from '../../auth';
 
 // The progression identity for a request: the logged-in account, or '' (guest).
 function playerId(req: Request): string {

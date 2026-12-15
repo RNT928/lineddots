@@ -15,7 +15,7 @@
 
 import { timingSafeEqual } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
-import { accountId } from './auth';
+import { accountId } from '../../auth';
 import {
   createMailAddress,
   deleteMail,
@@ -28,9 +28,9 @@ import {
   mailUserIdFor,
   markMailRead,
   unreadMailCount,
-} from './db';
-import { MAIL_DOMAIN, mailConfigured, normalizeEmail, sendMail } from './mail';
-import { clientIp, RateLimiter } from './security';
+} from '../../db';
+import { MAIL_DOMAIN, mailConfigured, normalizeEmail, sendMail } from '../../mail';
+import { clientIp, RateLimiter } from '../../security';
 
 export const mailboxRouter = Router();
 

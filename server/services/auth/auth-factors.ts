@@ -43,9 +43,9 @@ import {
   takeChallenge,
   touchPasskey,
   type PasskeyRecord,
-} from './db';
-import { accountId, mintSession, publicUser, verifyUserPassword } from './auth';
-import { clientIp, RateLimiter, pageOrigins, requestOrigin } from './security';
+} from '../../db';
+import { accountId, mintSession, publicUser, verifyUserPassword } from '../../auth';
+import { clientIp, RateLimiter, pageOrigins, requestOrigin } from '../../security';
 
 const RP_NAME = 'Lined';
 const CHALLENGE_TTL_MS = 5 * 60_000;

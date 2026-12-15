@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1
 #
-# Lined — the site image (also the all-in-one image Railway builds and runs).
+# Lined — the site image (ghcr.io/lineddots/lineddots).
 #
-# In the split stack (docker-compose.yml) this image runs the site only. The
-# other app containers use service.Dockerfile; the provider, game and database
-# have their own Dockerfiles.
+# It runs the site and the matches the site hosts. The auth, player, economy,
+# moderation, chat and replays routes live under server/services and are not
+# copied into this image; those containers use service.Dockerfile. The provider,
+# game and database have their own Dockerfiles.
 #
 # Everything here runs on our own toolchain, `tooling/lined` (the Rust Lined fork
 # that ships the `lined` command: Vite, Rolldown, Oxc, the package manager).
@@ -59,6 +60,7 @@ FROM toolchain AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=8787 \
+    LINED_SERVICES=web,api,game \
     LINED_HOME=/opt/lined
 # gosu: the entrypoint fixes ownership of the data volume as root, then drops
 # to the unprivileged user for the server.
@@ -105,6 +107,8 @@ COPY --from=build /app/package.json ./
 # The server and the shared (THREE-free) game modules it imports at runtime:
 # src/game/{constants,arena-data,types}.ts.
 COPY server ./server
+# The site image must not contain the service routes (Dockerfile.dockerignore).
+RUN test ! -e server/services
 COPY src/game ./src/game
 COPY tsconfig*.json ./
 # The supervisor owns the public port and swaps app releases without replacing

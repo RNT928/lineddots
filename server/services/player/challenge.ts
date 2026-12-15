@@ -15,12 +15,12 @@ import {
   getWeeklyReplayGz,
   recordWeeklyChallenge,
   storeWeeklyReplay,
-} from './db';
-import { accountId } from './auth';
-import { WEEKLY_CHALLENGE_FRAG_LIMIT, WEEKLY_CHALLENGE_MAP } from '../src/game/constants';
-import { summarizeReplay } from '../src/game/replay-codec';
-import { RateLimiter } from './security';
-import { CDN, setCdnCache } from './cdn';
+} from '../../db';
+import { accountId } from '../../auth';
+import { WEEKLY_CHALLENGE_FRAG_LIMIT, WEEKLY_CHALLENGE_MAP } from '../../../src/game/constants';
+import { summarizeReplay } from '../../../src/game/replay-codec';
+import { RateLimiter } from '../../security';
+import { CDN, setCdnCache } from '../../cdn';
 
 export const challengeRouter = Router();
 

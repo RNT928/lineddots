@@ -1,9 +1,11 @@
 # Deployment
 
-Lined ships as **one game-server process** that serves the built client, the
-stats API, and the `/ws/lined` game socket on a single port (default
-`8787`). There's nothing else to run — no separate API tier, no external
-services. Put a TLS terminator / reverse proxy in front and you're live.
+The main image ships as **one game-server process** that serves the built client,
+the site API, and the `/ws/lined` game socket on a single port (default `8787`).
+The auth, player, economy, moderation, chat and replays routes live in separate
+images; run the split stack in [`docker-compose.yml`](../docker-compose.yml) for
+the full feature set (see [CONTAINERS.md](CONTAINERS.md)). Put a TLS terminator /
+reverse proxy in front and the site is live.
 
 For what the process actually does, see the [README](../README.md) and
 [ARCHITECTURE](./ARCHITECTURE.md).

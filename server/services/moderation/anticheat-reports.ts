@@ -9,8 +9,8 @@
 // or hostname is accepted from the client.
 
 import { Router } from 'express';
-import { logEvent } from './db';
-import { clientIp } from './security';
+import { logEvent } from '../../db';
+import { clientIp } from '../../security';
 
 export const GUARD_EVENTS = ['guard_start', 'guard_refused'] as const;
 export type GuardEvent = (typeof GUARD_EVENTS)[number];

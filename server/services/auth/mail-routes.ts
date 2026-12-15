@@ -8,7 +8,7 @@
 // whether an address belongs to an account.
 
 import { Router } from 'express';
-import { accountId, resetUserPassword } from './auth';
+import { accountId, resetUserPassword } from '../../auth';
 import {
   clearEmailTokens,
   consumeEmailToken,
@@ -18,15 +18,15 @@ import {
   setUserEmail,
   userIdForEmail,
   userContact,
-} from './db';
+} from '../../db';
 import {
   hashEmailToken,
   mailConfigured,
   normalizeEmail,
   sendResetEmail,
   sendVerifyEmail,
-} from './mail';
-import { clientIp, RateLimiter, requestOrigin } from './security';
+} from '../../mail';
+import { clientIp, RateLimiter, requestOrigin } from '../../security';
 
 export const mailRouter = Router();
 

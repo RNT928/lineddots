@@ -64,10 +64,9 @@ registry.
 
 ## 1. One container serves one part
 
-Each service image bakes its `LINED_SERVICES` value into the image at build time.
-The site gets `web,api,game` from `docker-compose.yml`. Unset on the main image
-means `all`: one process serves everything, which is the single-container server.
-Nothing in the stack serves "all" — that is the point of the split.
+Each image bakes its `LINED_SERVICES` value in at build time: the site image runs
+`web,api,game`, and each service image runs its own part. Nothing in the stack
+serves "all" — that is the point of the split.
 
 | Container | `LINED_SERVICES` | Serves | Does not serve |
 | --- | --- | --- | --- |

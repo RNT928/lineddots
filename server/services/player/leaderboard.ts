@@ -8,8 +8,8 @@
 // /api, exposing GET /api/leaderboard.
 
 import { Router } from 'express';
-import { getLeaderboard, getPlayerRank, type LeaderWindow } from './db';
-import { accountId } from './auth';
+import { getLeaderboard, getPlayerRank, type LeaderWindow } from '../../db';
+import { accountId } from '../../auth';
 
 type Sort = 'kills' | 'wins' | 'accuracy';
 const SORTS: readonly Sort[] = ['kills', 'wins', 'accuracy'];

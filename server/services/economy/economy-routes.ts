@@ -1,12 +1,12 @@
-import { clientIp } from './security';
+import { clientIp } from '../../security';
 // REST surface of the v3 economy (docs/economy.md §10). Mounted at /api.
 // Cookie auth (the account id IS the identity); every write is rate-limited and
 // runs in one DB transaction (economy.ts / market.ts / trades.ts).
 
 import { Router, type Request, type Response } from 'express';
-import { accountId } from './auth';
-import { isPlus } from './db';
-import { allowPost, rateKeyFor } from './stats';
+import { accountId } from '../../auth';
+import { isPlus } from '../../db';
+import { allowPost, rateKeyFor } from '../player/stats';
 import {
   casesInfo,
   ensureOnboarded,
@@ -18,9 +18,9 @@ import {
   publicInventory,
   q,
   salvageItems,
-} from './economy';
+} from '../../economy';
 import { browse, buyListing, listItem, myListings, netHash, priceHistory, unlistItem } from './market';
-import { claimMessage, inboxCounts, inboxOf, markRead, redeemCode } from './rewards';
+import { claimMessage, inboxCounts, inboxOf, markRead, redeemCode } from '../../rewards';
 import { acceptTrade, cancelTrade, createOffer, declineTrade, listTrades, tradeGate } from './trades';
 
 export const economyRouter = Router();

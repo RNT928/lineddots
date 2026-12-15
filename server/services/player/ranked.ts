@@ -9,8 +9,8 @@ import {
   getRankedProfile,
   getRankedSeasonInfo,
   type RankedScope,
-} from './db';
-import { accountId } from './auth';
+} from '../../db';
+import { accountId } from '../../auth';
 
 export const rankedRouter = Router();
 

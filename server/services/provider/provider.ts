@@ -21,8 +21,8 @@
 
 import { createPublicKey, verify as verifySignature, type JsonWebKey, type KeyObject } from 'node:crypto';
 import express, { Router, type Request, type Response } from 'express';
-import { userContact, userIdForEmail } from './db';
-import { clientIp, RateLimiter } from './security';
+import { userContact, userIdForEmail } from '../../db';
+import { clientIp, RateLimiter } from '../../security';
 
 const SCORE_VERIFIED = 100;
 const SCORE_UNVERIFIED = 50;

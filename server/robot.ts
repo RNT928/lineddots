@@ -12,27 +12,27 @@
 // automation pay per attempt and lock out plain HTTP clients that just POST
 // username/password.
 
-import { Router, type Request } from 'express';
+import type { Request } from 'express';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { clientIp, RateLimiter } from './security';
 import { powSatisfied } from './pow';
 
-const CHALLENGE_TTL = 2 * 60_000;
-const TICKET_TTL = 3 * 60_000;
-const HOLD_MIN = 850;
-const HOLD_MAX = 1350;
+export const CHALLENGE_TTL = 2 * 60_000;
+export const TICKET_TTL = 3 * 60_000;
+export const HOLD_MIN = 850;
+export const HOLD_MAX = 1350;
 // A release this many ms early still counts: the browser measures the hold, and
 // a real press can end a frame or two before the ring rounds up.
-const HOLD_SLACK = 200;
+export const HOLD_SLACK = 200;
 // Nobody gets credit for a 30 second "hold" (a script parking on the page).
-const HOLD_CAP = 15_000;
-const MAX_RECORDS = 20_000;
+export const HOLD_CAP = 15_000;
+export const MAX_RECORDS = 20_000;
 
 const production = process.env.NODE_ENV === 'production';
 
 // Difficulty in leading zero bits. ~130k hashes at 17, ~260k at 18 — a fraction
 // of a second in the browser, but a real cost multiplied across a botnet.
-const POW_BITS = (() => {
+export const POW_BITS = (() => {
   const raw = process.env.ROBOT_POW_BITS;
   const n = raw === undefined ? (production ? 18 : 12) : Number(raw);
   return Number.isFinite(n) ? Math.max(0, Math.min(24, Math.floor(n))) : 18;
@@ -42,89 +42,30 @@ const POW_BITS = (() => {
 // invalidating them just means the client verifies again.
 const SECRET = process.env.ROBOT_SECRET?.trim() || randomBytes(32).toString('hex');
 
-type Challenge = { ip: string; seed: string; holdMs: number; expiresAt: number };
-type Ticket = { ip: string; expiresAt: number; used: boolean };
+export type Challenge = { ip: string; seed: string; holdMs: number; expiresAt: number };
+export type Ticket = { ip: string; expiresAt: number; used: boolean };
 
-const challenges = new Map<string, Challenge>();
-const tickets = new Map<string, Ticket>();
+export const challenges = new Map<string, Challenge>();
+export const tickets = new Map<string, Ticket>();
 
-const challengeHits = new RateLimiter(20, 60_000);
-const verifyHits = new RateLimiter(12, 60_000);
+export const challengeHits = new RateLimiter(20, 60_000);
+export const verifyHits = new RateLimiter(12, 60_000);
 
 // Expired records are dropped lazily; the hard cap keeps a flood of challenges
 // from growing the maps without bound.
-function sweep(now: number): void {
+export function sweep(now: number): void {
   if (challenges.size < MAX_RECORDS && tickets.size < MAX_RECORDS) return;
   for (const [k, c] of challenges) if (now >= c.expiresAt) challenges.delete(k);
   for (const [k, t] of tickets) if (t.used || now >= t.expiresAt) tickets.delete(k);
 }
 
-const sign = (id: string, ip: string, exp: number): string =>
+export const sign = (id: string, ip: string, exp: number): string =>
   createHmac('sha256', SECRET).update(`${id}|${ip}|${exp}`).digest('hex');
 
 const TICKET_ID_RE = /^[a-f0-9]{16,64}$/;
-const NONCE_RE = /^\d{1,10}$/;
+export const NONCE_RE = /^\d{1,10}$/;
 
-export const robotRouter = Router();
 
-// Hand out a challenge: id, PoW seed and difficulty, and how long to hold.
-robotRouter.post('/auth/robot/challenge', (req, res) => {
-  const now = Date.now();
-  const ip = clientIp(req);
-  if (!challengeHits.allow(ip, now)) {
-    res.status(429).json({ error: 'rate_limited' });
-    return;
-  }
-  sweep(now);
-  const id = randomBytes(12).toString('hex');
-  const challenge: Challenge = {
-    ip,
-    seed: randomBytes(16).toString('hex'),
-    holdMs: HOLD_MIN + Math.floor(Math.random() * (HOLD_MAX - HOLD_MIN + 1)),
-    expiresAt: now + CHALLENGE_TTL,
-  };
-  challenges.set(id, challenge);
-  res.json({
-    id,
-    seed: challenge.seed,
-    bits: POW_BITS,
-    holdMs: challenge.holdMs,
-    expiresAt: challenge.expiresAt,
-  });
-});
-
-// Check the hold and the proof of work, then sign a ticket. The challenge is
-// single-use either way, so a failed attempt has to start again from scratch.
-robotRouter.post('/auth/robot/verify', (req, res) => {
-  const now = Date.now();
-  const ip = clientIp(req);
-  if (!verifyHits.allow(ip, now)) {
-    res.status(429).json({ error: 'rate_limited' });
-    return;
-  }
-  const body = (req.body ?? {}) as Record<string, unknown>;
-  const id = typeof body.id === 'string' ? body.id.slice(0, 64) : '';
-  const nonce = typeof body.nonce === 'string' ? body.nonce.slice(0, 16) : '';
-  const heldMs = typeof body.heldMs === 'number' && Number.isFinite(body.heldMs) ? body.heldMs : -1;
-  const challenge = id ? challenges.get(id) : undefined;
-  if (!challenge || challenge.ip !== ip || now >= challenge.expiresAt) {
-    res.status(400).json({ error: 'robot_expired' });
-    return;
-  }
-  challenges.delete(id);
-  if (heldMs + HOLD_SLACK < challenge.holdMs || heldMs > HOLD_CAP || !NONCE_RE.test(nonce)) {
-    res.status(400).json({ error: 'robot_failed' });
-    return;
-  }
-  if (!powSatisfied(challenge.seed, nonce, POW_BITS)) {
-    res.status(400).json({ error: 'robot_failed' });
-    return;
-  }
-  const expiresAt = now + TICKET_TTL;
-  const ticketId = randomBytes(12).toString('hex');
-  tickets.set(ticketId, { ip, expiresAt, used: false });
-  res.json({ ticket: `${ticketId}.${expiresAt}.${sign(ticketId, ip, expiresAt)}`, expiresAt });
-});
 
 type Decoded = { ticket: Ticket } | { error: string };
 

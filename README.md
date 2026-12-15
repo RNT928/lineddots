@@ -195,10 +195,12 @@ the page body, then any JSON-LD), with `Vary: Accept` and an estimated
 `x-markdown-tokens` count. A browser sends no such header, so it keeps getting
 HTML. See [`server/markdown.ts`](server/markdown.ts).
 
-In production the **single game server** (default port `8787`) serves the built
-client from `dist/`, the APIs under `/api`, and the game socket at
-`/ws/lined` — all on one port. Put any TLS terminator / reverse proxy /
-CDN in front of it; the WebSocket rides the same origin. See
+In production the main image (default port `8787`) serves the built client from
+`dist/`, the site and game APIs under `/api`, and the game socket at `/ws/lined`
+— all on one port. For auth, player, economy, moderation, chat and replays, run
+the split stack in [`docker-compose.yml`](docker-compose.yml) (see
+[`docs/CONTAINERS.md`](docs/CONTAINERS.md)). Put any TLS terminator / reverse
+proxy / CDN in front of it; the WebSocket rides the same origin. See
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the Railway + Cloudflare setup
 the live site runs on.
 

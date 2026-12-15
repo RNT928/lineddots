@@ -10,11 +10,11 @@
 
 import zlib from 'node:zlib';
 import express, { Router, type Request } from 'express';
-import { findUserById, getSharedReplay, storeSharedReplay } from './db';
-import { accountId } from './auth';
-import { summarizeReplay } from '../src/game/replay-codec';
-import { RateLimiter } from './security';
-import { CDN, setCdnCache } from './cdn';
+import { findUserById, getSharedReplay, storeSharedReplay } from '../../db';
+import { accountId } from '../../auth';
+import { summarizeReplay } from '../../../src/game/replay-codec';
+import { RateLimiter } from '../../security';
+import { CDN, setCdnCache } from '../../cdn';
 
 export const replaysRouter = Router();
 

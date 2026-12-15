@@ -11,11 +11,11 @@
 
 import zlib from 'node:zlib';
 import express, { Router, type Request } from 'express';
-import { findUserById, getMatchReplay, storeMatchReplay } from './db';
-import { accountId } from './auth';
-import { clientIp, RateLimiter } from './security';
-import { summarizeReplay } from '../src/game/replay-codec';
-import { CDN, setCdnCache } from './cdn';
+import { findUserById, getMatchReplay, storeMatchReplay } from '../../db';
+import { accountId } from '../../auth';
+import { clientIp, RateLimiter } from '../../security';
+import { summarizeReplay } from '../../../src/game/replay-codec';
+import { CDN, setCdnCache } from '../../cdn';
 
 export const matchReplaysRouter = Router();
 

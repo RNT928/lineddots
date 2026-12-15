@@ -15,29 +15,12 @@ import path from 'node:path';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { statsRouter } from './stats';
-import { leaderboardRouter } from './leaderboard';
-import { rankedRouter } from './ranked';
-import { challengeRouter } from './challenge';
-import { replaysRouter } from './replays';
-import { matchReplaysRouter } from './match-replays';
-import { feedbackRouter } from './feedback';
-import { telemetryRouter } from './telemetry';
-import { guardReportRouter } from './anticheat-reports';
 import { releaseRouter } from './release';
 import { mountSeoPages, NOT_FOUND_HTML } from './seo-pages';
 import { mountTicketPages } from './tickets';
-import { economyRouter } from './economy-routes';
-import { startTradeSweep } from './trades';
-import { authRouter, accountId, adminUsernamesFromEnv } from './auth';
-// Account email: confirm an address, reset a forgotten password (server/mail.ts).
-import { mailRouter } from './mail-routes';
-import { mailboxRouter } from './mailbox';
-// Authenticator-app second factor and passkeys (the routes live with the crypto).
-import { authFactorsRouter } from './auth-factors';
+import { accountId, adminUsernamesFromEnv } from './auth';
 // Lined Plus: the Stripe subscription, its webhook and the customer portal.
 import { subscriptionRouter } from './subscription';
-import { robotRouter } from './robot';
 import { friendsRouter, setFriendPresenceSource } from './friends';
 import { mountProfilePages } from './profile-pages';
 import { adminApiTokenEnabled, adminRouter, setLiveCountsSource } from './admin';
@@ -47,12 +30,9 @@ import { nodeSecretMatches, startNodeHeartbeat } from './nodes';
 import { allowCors, allowedOrigin, clientIp, pageOrigins, protectApi } from './security';
 import { attackGate, attackRouter, startAttackAutoDetector } from './attack-mode';
 import { markdownNegotiation } from './markdown';
-import { createProviderRouter } from './provider';
 import { apiCatalogRouter, discoveryLinkHeaders } from './api-catalog';
 import { agentEndpointsRouter } from './agent-endpoints';
 import { createOAuthRouter } from './oauth';
-import { attachChatWs, chatRouter } from './chat';
-import { startVerdictSweeper, verdictRouter } from './verdict';
 import { CDN, setCdnCache } from './cdn';
 
 const LINED_WS_PATH = '/ws/lined';
@@ -127,6 +107,40 @@ const AUTH_ORIGIN = trimOrigin(process.env.LINED_AUTH_ORIGIN);
 const PLAYER_ORIGIN = trimOrigin(process.env.LINED_PLAYER_ORIGIN);
 const ECONOMY_ORIGIN = trimOrigin(process.env.LINED_ECONOMY_ORIGIN);
 const MODERATION_ORIGIN = trimOrigin(process.env.LINED_MODERATION_ORIGIN);
+
+// Service routes live under server/services. The site image does not copy that
+// folder, so these imports run only for the part a container serves.
+const authRoutes = RUN_AUTH ? await import('./services/auth/auth-routes') : null;
+const authFactorRoutes = RUN_AUTH ? await import('./services/auth/auth-factors') : null;
+const mailRoutes = RUN_AUTH ? await import('./services/auth/mail-routes') : null;
+const mailboxRoutes = RUN_AUTH ? await import('./services/auth/mailbox') : null;
+const robotRoutes = RUN_AUTH ? await import('./services/auth/robot-routes') : null;
+const playerRoutes = RUN_PLAYER
+  ? await Promise.all([
+      import('./services/player/stats'),
+      import('./services/player/leaderboard'),
+      import('./services/player/ranked'),
+      import('./services/player/challenge'),
+    ])
+  : null;
+const economyRoutes = RUN_ECONOMY ? await import('./services/economy/economy-routes') : null;
+const tradeRoutes = RUN_ECONOMY ? await import('./services/economy/trades') : null;
+const moderationRoutes = RUN_MODERATION
+  ? await Promise.all([
+      import('./services/moderation/feedback'),
+      import('./services/moderation/telemetry'),
+      import('./services/moderation/anticheat-reports'),
+      import('./services/moderation/verdict-routes'),
+    ])
+  : null;
+const chatRoutes = RUN_CHAT ? await import('./services/chat/chat') : null;
+const replayRoutes = RUN_REPLAYS
+  ? await Promise.all([
+      import('./services/replays/replays'),
+      import('./services/replays/match-replays'),
+    ])
+  : null;
+const providerRoutes = RUN_PROVIDER ? await import('./services/provider/provider') : null;
 
 // Process-level safety net: a single uncaught throw (a `ws` internal error, a
 // timer callback, an unexpected exception) must NOT take the whole server — and
@@ -278,44 +292,47 @@ if (RUN_API) {
 }
 // The player's own data: career stats, profile, season, shop, leaderboard, ranked
 // and the weekly challenge. Reads and writes the store, no live socket state.
-if (RUN_PLAYER) {
-  app.use('/api', statsRouter);
-  app.use('/api', leaderboardRouter);
-  app.use('/api', rankedRouter);
-  app.use('/api', challengeRouter);
+if (RUN_PLAYER && playerRoutes) {
+  const [stats, leaderboard, ranked, challenge] = playerRoutes;
+  app.use('/api', stats.statsRouter);
+  app.use('/api', leaderboard.leaderboardRouter);
+  app.use('/api', ranked.rankedRouter);
+  app.use('/api', challenge.challengeRouter);
 }
 // Credits and items: inventory, cases, inbox, market, trades.
-if (RUN_ECONOMY) app.use('/api', economyRouter);
+if (RUN_ECONOMY && economyRoutes) app.use('/api', economyRoutes.economyRouter);
 // Trust and safety: the verdict queue, anti-cheat reports, telemetry, feedback.
-if (RUN_MODERATION) {
-  app.use('/api', verdictRouter);
-  app.use('/api', guardReportRouter);
-  app.use('/api', telemetryRouter);
-  app.use('/api', feedbackRouter);
+if (RUN_MODERATION && moderationRoutes) {
+  const [feedback, telemetry, reports, verdict] = moderationRoutes;
+  app.use('/api', verdict.verdictRouter);
+  app.use('/api', reports.guardReportRouter);
+  app.use('/api', telemetry.telemetryRouter);
+  app.use('/api', feedback.feedbackRouter);
 }
 // Sign in, register, 2FA, passkeys, email links and the robot check. They share
 // one process because a login ticket and a robot ticket live in memory: the
 // login that mints one and the step that consumes it must be the same container.
-if (RUN_AUTH) {
-  app.use('/api', authRouter);
-  app.use('/api', authFactorsRouter);
-  app.use('/api', mailRouter);
+if (RUN_AUTH && authRoutes && authFactorRoutes && mailRoutes && mailboxRoutes && robotRoutes) {
+  app.use('/api', authRoutes.authRouter);
+  app.use('/api', authFactorRoutes.authFactorsRouter);
+  app.use('/api', mailRoutes.mailRouter);
   // Player mailboxes: claim an address, read, send. Same container as auth
   // because every call either needs the session or the inbound mail secret.
-  app.use('/api', mailboxRouter);
-  app.use('/api', robotRouter);
+  app.use('/api', mailboxRoutes.mailboxRouter);
+  app.use('/api', robotRoutes.robotRouter);
 }
 // Cloudflare One service provider: the device posture endpoint Cloudflare polls.
 // It answers at this container's root when the container serves nothing else,
 // and at /posture when the site shares the process.
-if (RUN_PROVIDER) app.use(createProviderRouter({ root: !RUN_WEB }));
+if (RUN_PROVIDER && providerRoutes) app.use(providerRoutes.createProviderRouter({ root: !RUN_WEB }));
 // Community chat: its own container in the split deployment, local with `all`.
-if (RUN_CHAT) app.use('/api', chatRouter);
+if (RUN_CHAT && chatRoutes) app.use('/api', chatRoutes.chatRouter);
 // Replays are the big uploads and downloads, so they get their own container
 // (and their own tunnel): the game socket never queues behind a 12 MB file.
-if (RUN_REPLAYS) {
-  app.use('/api', replaysRouter);
-  app.use('/api', matchReplaysRouter);
+if (RUN_REPLAYS && replayRoutes) {
+  const [replays, matchReplays] = replayRoutes;
+  app.use('/api', replays.replaysRouter);
+  app.use('/api', matchReplays.matchReplaysRouter);
 }
 
 // Main server → game server: create a placed match (docs/MULTI-SERVER.md). Only
@@ -545,13 +562,13 @@ if (RUN_GAME) {
 // Community chat's live socket (server/chat.ts). Its own server + caps: a chat
 // tab is not a game client and must not eat the game's connection budget.
 let chatWss: WebSocketServer | null = null;
-if (RUN_CHAT) {
+if (RUN_CHAT && chatRoutes) {
   chatWss = new WebSocketServer({
     noServer: true,
     maxPayload: 2 * 1024,
     perMessageDeflate: false,
   });
-  attachChatWs(chatWss);
+  chatRoutes.attachChatWs(chatWss);
   chatWss.on('error', (err) => console.error('[chat ws] server error', err));
 }
 
@@ -656,8 +673,8 @@ const wsHeartbeat = setInterval(() => {
   }
 }, 15_000);
 wsHeartbeat.unref();
-if (RUN_ECONOMY) startTradeSweep(); // expire stale trade offers (48 h)
-if (RUN_MODERATION) startVerdictSweeper(); // close due review cases and grade the votes
+if (RUN_ECONOMY && tradeRoutes) tradeRoutes.startTradeSweep(); // expire stale trade offers (48 h)
+if (RUN_MODERATION && moderationRoutes) moderationRoutes[3].startVerdictSweeper(); // close due review cases and grade the votes
 
 server.listen(port, host, () => {
   const parts = PARTS.filter((part) => runs(part));

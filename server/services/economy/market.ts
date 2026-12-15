@@ -3,7 +3,7 @@
 // the owner flips, events + audit are written. All amounts are integers.
 
 import { createHash } from 'node:crypto';
-import { sqlite } from './sqlite';
+import { sqlite } from '../../sqlite';
 import {
   addCredits,
   audit,
@@ -16,10 +16,10 @@ import {
   toWire,
   unequipUids,
   type ItemRow,
-} from './economy';
-import { MARKET, TIER_META, type ItemInstanceWire, type ItemSlot, type Tier, TIERS } from '../src/game/items/types';
+} from '../../economy';
+import { MARKET, TIER_META, type ItemInstanceWire, type ItemSlot, type Tier, TIERS } from '../../../src/game/items/types';
 import { tradeGate } from './trades';
-import { ITEM_DEFS, itemDef } from '../src/game/items/catalog';
+import { ITEM_DEFS, itemDef } from '../../../src/game/items/catalog';
 
 const PAGE_SIZE = 30;
 // Anti-funnel caps (rolling 24 h). A buyer spends ≤ MARKET_DAILY_SPEND; a seller
