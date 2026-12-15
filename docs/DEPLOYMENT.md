@@ -266,8 +266,9 @@ other variables keep their defaults.
 | --------------- | -------------------------- | ------------------------------------------------------------------------------------------------ |
 | `PORT`          | `8787`                     | Port the game server listens on (set this to the PaaS-injected port).                            |
 | `HOST`          | `0.0.0.0` (prod)           | Bind address.                                                                                     |
-| `DATA_DIR`      | `./data`                   | Directory for runtime data (the SQLite DB). Point this at your mounted volume if not `/app/data`.|
-| `DATABASE_PATH` | `./data/lined.sqlite`   | Explicit DB file path (overrides `DATA_DIR`).                                                     |
+| `DATABASE_URL`  | _(unset)_                  | Postgres connection string. Required in production; use the same value on every app container. Unset is allowed only in local development, where SQLite is used. |
+| `DATA_DIR`      | `./data`                   | Local-development data directory for the SQLite DB.                                               |
+| `DATABASE_PATH` | `./data/lined.sqlite`      | Explicit local SQLite file path (overrides `DATA_DIR`).                                           |
 | `TUNNEL_TOKEN`  | _(unset)_                  | Cloudflare Tunnel token. Set it to start `cloudflared` in the container; unset runs the image as before. |
 | `TUNNEL_PORT`   | `8787`                     | Loopback port the tunnel uses as its origin. The supervisor listens here too when it differs from `PORT`. |
 | `LINED_ROLE`    | _(unset)_                  | `main` = site + match placement, `game` = runs matches for a main server. Unset = single server. See [MULTI-SERVER.md](MULTI-SERVER.md). |

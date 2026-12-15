@@ -284,8 +284,9 @@ and encrypts selected sensitive database columns. The rest are optional:
 | --------------- | ------------------ | -------------------------------------------------------------- |
 | `PORT`          | `8787`             | Port the game server listens on.                               |
 | `HOST`          | `0.0.0.0` (prod)   | Bind address.                                                  |
-| `DATA_DIR`      | `./data`           | Directory for runtime data (the SQLite DB).                    |
-| `DATABASE_PATH` | `./data/lined.sqlite` | Explicit DB file path (overrides `DATA_DIR`).           |
+| `DATABASE_URL`  | _(unset)_          | Postgres connection string. Required in production; same value on every app container. Local development uses SQLite when unset. |
+| `DATA_DIR`      | `./data`           | Local-development data directory for the SQLite DB.            |
+| `DATABASE_PATH` | `./data/lined.sqlite` | Explicit local SQLite file path (overrides `DATA_DIR`).    |
 | `ADMIN_USERNAMES` | _(unset)_        | Extra account names auto-promoted to admin. The first account on a fresh DB is admin already. |
 | `LINED_DB_ENCRYPTION_KEY` | _(unset)_ | Required in production. AES-256-GCM key for account emails, 2FA secrets, mail, chat and ticket text. |
 

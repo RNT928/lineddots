@@ -280,6 +280,10 @@ Delete a service and its tunnel token; the rest keep running.
   `db:5432` on the compose network; `db.lineddots.win` exists for a human with
   `cloudflared access` and `psql`. It is a TCP hostname, behind the password, and
   it publishes no port on the host.
+- **Every app container uses the shared Postgres store.** Production refuses to
+  start without `DATABASE_URL`, so a missing variable cannot silently fall back
+  to a container-local SQLite file and split accounts or sessions across
+  services.
 - **Only selected fields are encrypted, not the whole database.** App containers
   encrypt sensitive columns with AES-256-GCM using `LINED_DB_ENCRYPTION_KEY`:
   account emails (plus a keyed lookup hash), email-link addresses, TOTP secrets,

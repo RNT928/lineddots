@@ -27,6 +27,12 @@ function open(): Database.Database {
     console.log('[db] using PostgreSQL from DATABASE_URL');
     return createPgDatabase(process.env.DATABASE_URL!) as unknown as Database.Database;
   }
+  // Production must use the shared database service. A missing URL used to
+  // fall back to a container-local SQLite file, so services silently split
+  // accounts, sessions and progression across different stores.
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('DATABASE_URL is required in production; connect to the Postgres database service');
+  }
   const sqlite = new Database(databasePath);
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('busy_timeout = 5000');
