@@ -63,7 +63,7 @@ workflows publish them:
 Each image contains only the files for its part. The server reads the files on
 disk and starts the part they belong to. A service image has only its own folder
 under `server/services` plus the shared server files. The site image has none and
-runs `web,api,game`. A game image has none plus `LINED_ROLE=game`. Local
+runs `web,api,game`. A game image has none and no `dist/`. Local
 development has every folder, so it runs all parts. Nothing in the stack serves
 "all" — that is the point of the split.
 
@@ -222,9 +222,9 @@ The site uses `lineddots`. Each other app container has its own image, built fro
 its own target in `service.Dockerfile` (`auth`, `player`, `economy`,
 `moderation`, `chat` or `replays`).
 
-`SELF_UPDATE=0` is set on purpose. The supervisor replays the app without
-replacing the container, which is right for one container that owns the port.
-Here each container owns its own port, so update by rebuilding the stack.
+Self-update is off by default. The site supervisor owns the port and runs the
+app behind it. Each container owns its own port here, so update by rebuilding
+the stack.
 
 ### Fewer containers
 

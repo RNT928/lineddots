@@ -13,13 +13,26 @@
 // is told which hostname to open its match socket on. No game packet crosses
 // the main server, so a match costs no extra hop.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { heartbeatNode, listLiveNodes, type LiveNodeRow } from './db';
 
 export type NodeRole = 'single' | 'main' | 'game';
 
-const rawRole = (process.env.LINED_ROLE ?? '').trim().toLowerCase();
-export const NODE_ROLE: NodeRole =
-  rawRole === 'main' || rawRole === 'game' ? rawRole : 'single';
+// The image layout sets the role. The site image has dist/ and no service
+// folder (main). The game image has no dist/ and no service folder (game).
+// A full checkout has service folders, so it stays single unless overridden.
+function detectNodeRole(): NodeRole {
+  const raw = (process.env.LINED_ROLE ?? '').trim().toLowerCase();
+  if (raw === 'main' || raw === 'game') return raw;
+  const root = process.cwd();
+  if (!fs.existsSync(path.join(root, 'server/services'))) {
+    return fs.existsSync(path.join(root, 'dist/index.html')) ? 'main' : 'game';
+  }
+  return 'single';
+}
+
+export const NODE_ROLE: NodeRole = detectNodeRole();
 
 // This machine's public origin, no trailing slash. Empty = local-only.
 export const NODE_PUBLIC_URL = (process.env.LINED_PUBLIC_URL ?? '').trim().replace(/\/+$/, '');

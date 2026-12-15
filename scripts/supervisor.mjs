@@ -25,10 +25,10 @@
 // poll has nothing to do.
 //
 // Env:
-//   PORT                 public port (Railway injects it)
+//   PORT                 public port (default 8787; Railway injects it)
 //   APP_DIR              baked app dir (default /app)
 //   RELEASES_DIR         scratch dir for unpacked releases (default /tmp/lined-releases)
-//   SELF_UPDATE          1 (default) to poll for updates, 0 to only proxy
+//   SELF_UPDATE          set to 1 to poll for updates; off by default
 //   UPDATE_FEED_URL      JSON with a `sha`, or a GitHub release with `assets`
 //                        (default: the app-latest release for REPO)
 //   RELEASES_BASE_URL    dir the release assets live under
@@ -57,7 +57,7 @@ const PORT = parseInt(process.env.PORT || '8787', 10);
 const TUNNEL_PORT = parseInt(process.env.TUNNEL_PORT || '8787', 10);
 const APP_DIR = path.resolve(process.env.APP_DIR || '/app');
 const RELEASES_DIR = path.resolve(process.env.RELEASES_DIR || path.join(os.tmpdir(), 'lined-releases'));
-const SELF_UPDATE = process.env.SELF_UPDATE !== '0';
+const SELF_UPDATE = process.env.SELF_UPDATE === '1';
 const REPO = process.env.UPDATE_REPO || 'lineddots/lineddots';
 const UPDATE_TAG = process.env.UPDATE_TAG || 'app-latest';
 const UPDATE_FEED_URL =

@@ -29,9 +29,7 @@ RUN lined install --frozen-lockfile --prod
 FROM toolchain AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
-    PORT=8787 \
-    LINED_HOME=/opt/lined \
-    LINED_SUPERVISOR=0
+    LINED_HOME=/opt/lined
 # gosu: the entrypoint fixes ownership of the data directory as root, then drops
 # to the unprivileged user. The toolchain image creates that user as `node`.
 #

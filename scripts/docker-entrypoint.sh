@@ -2,10 +2,9 @@
 set -eu
 
 # A start command that still launches the app directly goes through the
-# supervisor instead: the Railway dashboard's start command outranks
-# railway.json, and a plain app start would skip the self-update path.
-# LINED_SUPERVISOR=0 keeps the plain app start.
-if [ "${LINED_SUPERVISOR:-1}" != "0" ]; then
+# supervisor instead when the image ships one (the site image does; service
+# images do not). LINED_SUPERVISOR=0 also keeps the plain app start.
+if [ "${LINED_SUPERVISOR:-1}" != "0" ] && [ -f /app/scripts/supervisor.mjs ]; then
   case " $* " in
     *" lined run start "*|*" lined run serve "*|*" server/index.ts "*|*" server/index.js "*|\
     *" npm start "*|*" npm run start "*|*" yarn start "*|*" pnpm start "*)

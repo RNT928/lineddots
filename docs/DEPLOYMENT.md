@@ -209,18 +209,17 @@ the process that accepted it, so a match keeps running after an update.
 the next poll.
 
 `.github/workflows/image.yml` publishes that asset on every `master` push. It
-does not deploy. Every push is picked up by the running container within one
-poll (five minutes by default), except a push that changes a file which lives
-*only* in the container: `Dockerfile`, `toolchain.Dockerfile`, `.dockerignore`,
-`scripts/docker-entrypoint.sh`, `scripts/supervisor.mjs`. Those need a new
-container, so redeploy the Railway service by hand after such a push.
-Docker builds in `docker run` (no Railway) get the same behavior, and
-`SELF_UPDATE=0` keeps the supervisor as a plain proxy.
+does not deploy. Self-update is off by default: the supervisor runs the app
+behind the port and only proxies. Set `SELF_UPDATE=1` to poll the release feed
+and swap in new builds without replacing the container. A push that changes a
+file which lives *only* in the container (`Dockerfile`, `toolchain.Dockerfile`,
+`.dockerignore`, `scripts/docker-entrypoint.sh`, `scripts/supervisor.mjs`) still
+needs a new container, so redeploy the Railway service by hand after such a push.
 
 The entrypoint also sends a start command that still launches the app directly
-(`lined run start`, `linedx server/index.ts`) through the supervisor, because the
-Railway dashboard's start command outranks `railway.json`. `LINED_SUPERVISOR=0`
-turns that rewrite off.
+(`lined run start`, `linedx server/index.ts`) through the supervisor when the
+image ships `scripts/supervisor.mjs`, because the Railway dashboard's start
+command outranks `railway.json`.
 
 **Known limits**
 
@@ -267,7 +266,7 @@ file.
 | `TRUST_PROXY_HOPS` | `1` on Railway, `0` elsewhere | Trusted ingress count; XFF proxies count from the right. The backend must be reachable only through those proxies. |
 | `TRUST_PROXY_HEADER` | `x-real-ip` on Railway, `x-forwarded-for` elsewhere | Railway overwrites the visitor IP in `X-Real-IP`; other proxies use the configured XFF chain. |
 | `ADMIN_USERNAMES` | _(unset)_                | Extra admin usernames (comma/space-separated, case-insensitive). Existing accounts promoted on boot; configured names cannot register. The first account on a fresh DB is already admin. |
-| `SELF_UPDATE`   | `1`                        | `0` turns off release polling; the supervisor then only proxies.                                  |
+| `SELF_UPDATE`   | off                        | Set `1` to enable release polling; otherwise the supervisor only proxies.                         |
 | `UPDATE_REPO`   | `lineddots/lineddots`      | GitHub repo the `app-latest` release comes from.                                                  |
 | `UPDATE_TAG`    | `app-latest`               | Release tag holding `lined-app-<commit>.tar.gz`.                                                  |
 | `POLL_MS`       | `300000`                   | How often the supervisor checks for a new release.                                                |

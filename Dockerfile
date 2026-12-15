@@ -59,7 +59,6 @@ RUN lined install --frozen-lockfile --prod
 FROM toolchain AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
-    PORT=8787 \
     LINED_HOME=/opt/lined
 # gosu: the entrypoint fixes ownership of the data volume as root, then drops
 # to the unprivileged user for the server.
@@ -128,5 +127,6 @@ EXPOSE 8787
 # `docker run -v "$PWD/data:/app/data" …`.
 # The supervisor starts the baked app itself and polls for app releases, so a
 # normal deploy never replaces this container and live matches finish on the
-# process that hosts them. Set SELF_UPDATE=0 to only proxy.
+# process that hosts them. The supervisor only proxies by default; set
+# SELF_UPDATE=1 to poll for new releases.
 CMD ["linedx", "scripts/supervisor.mjs"]

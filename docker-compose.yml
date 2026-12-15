@@ -52,17 +52,10 @@
 name: lined
 
 x-tailed: &lined-env
-  # Every app container shares the store, the cookie domain and the secret.
+  # Every app container shares the store and the node secret.
   DATABASE_URL: postgres://lined:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/lined
   # The server derives the cookie domain and all origins from lineddots.win.
   LINED_NODE_SECRET: ${LINED_NODE_SECRET:?set LINED_NODE_SECRET (16+ chars)}
-  # The container's public port for its tunnel. Fixed: a platform-injected PORT
-  # must not move the tunnel's origin.
-  TUNNEL_PORT: 8787
-  # The supervisor replays the app itself; a release swap is per container here,
-  # so keep it a plain proxy and update by rebuilding the stack.
-  SELF_UPDATE: 0
-  NODE_ENV: production
 
 services:
   db:
@@ -96,7 +89,6 @@ services:
         condition: service_healthy
     environment:
       <<: *lined-env
-      LINED_ROLE: main
       TUNNEL_TOKEN: ${SITE_TUNNEL_TOKEN:?set SITE_TUNNEL_TOKEN}
     volumes:
       - lined-site-data:/app/data
@@ -300,7 +292,6 @@ services:
         condition: service_started
     environment:
       <<: *lined-env
-      LINED_ROLE: game
       # The address the browser opens the match socket on: this container.
       LINED_PUBLIC_URL: https://server1.lineddots.win
       LINED_NODE_CAPACITY: ${LINED_NODE_CAPACITY:-120}
@@ -327,7 +318,6 @@ services:
         condition: service_started
     environment:
       <<: *lined-env
-      LINED_ROLE: game
       LINED_PUBLIC_URL: https://server2.lineddots.win
       LINED_NODE_CAPACITY: ${LINED_NODE_CAPACITY:-120}
       TUNNEL_TOKEN: ${GAME2_TUNNEL_TOKEN:?set GAME2_TUNNEL_TOKEN}

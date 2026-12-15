@@ -29,13 +29,10 @@ RUN lined install --frozen-lockfile --prod
 # --- runtime ------------------------------------------------------------------
 FROM toolchain AS runtime
 WORKDIR /app
-# The entrypoint otherwise turns `server/index.ts` into the in-place release
-# supervisor (scripts/supervisor.mjs), which this image does not ship: a service
-# container is replaced by a deploy. LINED_SUPERVISOR=0 keeps the direct start.
+# This image does not ship the release supervisor script, so the entrypoint
+# starts the server directly. A service container is replaced by a deploy.
 ENV NODE_ENV=production \
-    PORT=8787 \
-    LINED_HOME=/opt/lined \
-    LINED_SUPERVISOR=0
+    LINED_HOME=/opt/lined
 # gosu: the entrypoint fixes ownership of the data directory as root, then drops
 # to the unprivileged user. The toolchain image creates that user as `node`.
 #

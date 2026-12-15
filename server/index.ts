@@ -26,7 +26,7 @@ import { mountProfilePages } from './profile-pages';
 import { adminApiTokenEnabled, adminRouter, setLiveCountsSource } from './admin';
 import { syncAdminsFromEnv } from './db';
 import { attachLinedWs, createRoomForNode } from './lined-game';
-import { nodeSecretMatches, startNodeHeartbeat } from './nodes';
+import { NODE_ROLE, nodeSecretMatches, startNodeHeartbeat } from './nodes';
 import {
   allowCors,
   allowedOrigin,
@@ -49,8 +49,8 @@ const CHAT_WS_PATH = '/ws/chat';
 // Which parts this process runs. The image contents decide. A service image
 // copies only its own folder under server/services. The site image has no
 // server/services folder and runs web,api,game. A match server has no services
-// folder plus LINED_ROLE=game. A full checkout has every folder, so local
-// development runs all parts.
+// folder and no dist. A full checkout has every folder, so local development
+// runs all parts.
 type Part =
   | 'web'
   | 'api'
@@ -90,9 +90,7 @@ const presentServiceParts = SERVICE_MARKERS.filter(([, file]) => hasServiceFile(
 const detectedServices = (() => {
   if (presentServiceParts.length === SERVICE_MARKERS.length) return ['all'];
   if (presentServiceParts.length > 0) return presentServiceParts;
-  return (process.env.LINED_ROLE ?? '').trim().toLowerCase() === 'game'
-    ? ['game']
-    : ['web', 'api', 'game'];
+  return NODE_ROLE === 'game' ? ['game'] : ['web', 'api', 'game'];
 })();
 const SERVICES = new Set(detectedServices);
 const runs = (part: Part): boolean => SERVICES.has('all') || SERVICES.has(part);
