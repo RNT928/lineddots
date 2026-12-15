@@ -8,6 +8,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
 import Database from 'better-sqlite3';
 import { createPgDatabase } from './pg-bridge';
 
@@ -20,20 +21,74 @@ export const databasePath = process.env.DATABASE_PATH
   ? path.resolve(process.env.DATABASE_PATH)
   : path.join(dataDir, 'lined.sqlite');
 
-// The shared database lives behind db.lineddots.win. Every app image starts a
+// The shared database lives behind db.lineddots.win. Every app container runs a
 // local cloudflared access TCP proxy at 127.0.0.1:5432 (see
-// scripts/docker-entrypoint.sh). With no DATABASE_URL, build the connection
-// from that hardcoded tunnel host using the shared POSTGRES_PASSWORD.
+// scripts/docker-entrypoint.sh). Older images do not have that entrypoint yet,
+// so the server also starts the proxy itself when the port is not open. With no
+// DATABASE_URL, build the connection from the hardcoded tunnel host using the
+// shared POSTGRES_PASSWORD.
+const TUNNEL_DB_HOSTNAME = 'db.lineddots.win';
+const TUNNEL_LOCAL_PORT = 5432;
+const TUNNEL_LOCAL_URL = `127.0.0.1:${TUNNEL_LOCAL_PORT}`;
 const explicitDatabaseUrl = (process.env.DATABASE_URL ?? '').trim();
 const tunnelPassword = process.env.POSTGRES_PASSWORD ?? '';
 const tunnelDatabaseUrl = tunnelPassword
-  ? `postgres://lined:${encodeURIComponent(tunnelPassword)}@127.0.0.1:5432/lined`
+  ? `postgres://lined:${encodeURIComponent(tunnelPassword)}@${TUNNEL_LOCAL_URL}/lined`
   : '';
 const databaseUrl = explicitDatabaseUrl || tunnelDatabaseUrl;
 export const usingPostgres = !!databaseUrl;
 
+function tunnelPortOpen(): boolean {
+  const probe = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      `const s=require('node:net').connect(${TUNNEL_LOCAL_PORT},'127.0.0.1');s.on('connect',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),500);`,
+    ],
+    { stdio: 'ignore', timeout: 1_500 },
+  );
+  return probe.status === 0;
+}
+
+function ensureDbTunnelProxy(): void {
+  if (tunnelPortOpen()) return;
+  console.log(
+    `[db-tunnel] starting cloudflared access tcp for ${TUNNEL_DB_HOSTNAME} on ${TUNNEL_LOCAL_URL}`,
+  );
+  const child = spawn(
+    'cloudflared',
+    ['access', 'tcp', '--hostname', TUNNEL_DB_HOSTNAME, '--url', TUNNEL_LOCAL_URL],
+    { stdio: ['ignore', 'inherit', 'inherit'] },
+  );
+  let spawnError = '';
+  child.on('error', (err) => {
+    spawnError = err.message;
+    console.error('[db-tunnel] cloudflared failed to start:', err.message);
+  });
+  process.once('exit', () => {
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      /* already gone */
+    }
+  });
+  const stopAt = Date.now() + 15_000;
+  while (Date.now() < stopAt) {
+    if (tunnelPortOpen()) {
+      console.log(`[db-tunnel] local proxy ready on ${TUNNEL_LOCAL_URL}`);
+      return;
+    }
+    if (spawnError || child.exitCode !== null) break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+  }
+  throw new Error(
+    `could not start cloudflared access tcp for ${TUNNEL_DB_HOSTNAME}${spawnError ? `: ${spawnError}` : ''}`,
+  );
+}
+
 function open(): Database.Database {
   if (usingPostgres) {
+    if (!explicitDatabaseUrl) ensureDbTunnelProxy();
     console.log(
       explicitDatabaseUrl
         ? '[db] using PostgreSQL from DATABASE_URL'

@@ -197,7 +197,8 @@ psql "postgres://lined:<password>@127.0.0.1:5432/lined"
   `DATABASE_URL`. Without `DATABASE_URL` (for example on Railway), every app
   container starts `cloudflared access tcp --hostname db.lineddots.win --url
   127.0.0.1:5432` and builds the connection from the shared
-  `POSTGRES_PASSWORD`.
+  `POSTGRES_PASSWORD`. The app also starts that proxy itself when the local port
+  is closed, so a self-updated release works in an older container image.
 - A human connects to `db.lineddots.win` with `cloudflared access`, and
   PostgreSQL asks for the password from every remote client. Use a long
   password, and rotate it if it ever leaves your machine.
