@@ -193,11 +193,14 @@ cloudflared access tcp --hostname db.lineddots.win --url 127.0.0.1:5432
 psql "postgres://lined:<password>@127.0.0.1:5432/lined"
 ```
 
-- The app containers never use the tunnel: they dial `db:5432` on the compose
-  network.
-- The hostname is only useful with `cloudflared access`, and PostgreSQL asks for
-  the password from every remote client. Use a long password, and rotate it if
-  it ever leaves your machine.
+- Compose containers use `db:5432` on the compose network through
+  `DATABASE_URL`. Without `DATABASE_URL` (for example on Railway), every app
+  container starts `cloudflared access tcp --hostname db.lineddots.win --url
+  127.0.0.1:5432` and builds the connection from the shared
+  `POSTGRES_PASSWORD`.
+- A human connects to `db.lineddots.win` with `cloudflared access`, and
+  PostgreSQL asks for the password from every remote client. Use a long
+  password, and rotate it if it ever leaves your machine.
 - `DB_TUNNEL_TOKEN` is required. The `db` container always starts its own
   tunnel connector for `db.lineddots.win`.
 
@@ -276,14 +279,17 @@ Delete a service and its tunnel token; the rest keep running.
   players (or the invite code) on one machine, and they stay where the lobby is.
   The site is also the fallback when no game container answers, so a game
   container outage degrades to one machine instead of a dead lobby.
-- **The database has its own tunnel.** The app containers reach it as
-  `db:5432` on the compose network; `db.lineddots.win` exists for a human with
-  `cloudflared access` and `psql`. It is a TCP hostname, behind the password, and
-  it publishes no port on the host.
+- **The database has its own tunnel.** Compose containers reach it as
+  `db:5432` on the compose network. Each app container also runs a local
+  `cloudflared access` proxy to `db.lineddots.win` at `127.0.0.1:5432`, so a
+  deployment without `DATABASE_URL` still uses the shared Postgres store. It is
+  behind the password and publishes no port on the host. If the hostname has a
+  Cloudflare Access policy, set the same `TUNNEL_SERVICE_TOKEN_ID` and
+  `TUNNEL_SERVICE_TOKEN_SECRET` on every app container.
 - **Every app container uses the shared Postgres store.** Production refuses to
-  start without `DATABASE_URL`, so a missing variable cannot silently fall back
-  to a container-local SQLite file and split accounts or sessions across
-  services.
+  start without `DATABASE_URL` or `POSTGRES_PASSWORD`, so a missing variable
+  cannot silently fall back to a container-local SQLite file and split accounts
+  or sessions across services.
 - **Only selected fields are encrypted, not the whole database.** App containers
   encrypt sensitive columns with AES-256-GCM using `LINED_DB_ENCRYPTION_KEY`:
   account emails (plus a keyed lookup hash), email-link addresses, TOTP secrets,

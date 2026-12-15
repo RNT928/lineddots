@@ -18,8 +18,9 @@
 #   db          db.lineddots.win (TCP)    DB_TUNNEL_TOKEN         PostgreSQL
 #
 # The database's hostname is a TCP hostname: the app containers reach the store
-# on the compose network as `db:5432`, and the tunnel is for a human with psql,
-# a backup job or a migration. The password still guards every remote login.
+# on the compose network as `db:5432`. Each app container also starts a local
+# cloudflared access proxy to db.lineddots.win on 127.0.0.1:5432, used when no
+# DATABASE_URL is set. The password still guards every remote login.
 #
 # Nine images, published to GitHub Container Registry by the Image and
 # Containers workflows:

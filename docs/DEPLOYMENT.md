@@ -266,7 +266,8 @@ other variables keep their defaults.
 | --------------- | -------------------------- | ------------------------------------------------------------------------------------------------ |
 | `PORT`          | `8787`                     | Port the game server listens on (set this to the PaaS-injected port).                            |
 | `HOST`          | `0.0.0.0` (prod)           | Bind address.                                                                                     |
-| `DATABASE_URL`  | _(unset)_                  | Postgres connection string. Required in production; use the same value on every app container. Unset is allowed only in local development, where SQLite is used. |
+| `DATABASE_URL`  | _(unset)_                  | Postgres connection string. When unset in production, the app uses `postgres://lined:<POSTGRES_PASSWORD>@127.0.0.1:5432/lined` through the container's `db.lineddots.win` tunnel proxy. Unset with no `POSTGRES_PASSWORD` is allowed only in local development, where SQLite is used. |
+| `POSTGRES_PASSWORD` | _(unset)_              | Shared database password. Used to build the tunnel connection when `DATABASE_URL` is unset. |
 | `DATA_DIR`      | `./data`                   | Local-development data directory for the SQLite DB.                                               |
 | `DATABASE_PATH` | `./data/lined.sqlite`      | Explicit local SQLite file path (overrides `DATA_DIR`).                                           |
 | `TUNNEL_TOKEN`  | _(unset)_                  | Cloudflare Tunnel token. Set it to start `cloudflared` in the container; unset runs the image as before. |

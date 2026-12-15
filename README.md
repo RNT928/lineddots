@@ -87,7 +87,7 @@ Deep dives: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) ·
 | Styling      | Tailwind CSS v4                                                     |
 | Game server  | [`ws`](https://github.com/websockets/ws) on the `lined` runtime (this repo's fork of Node.js, `tooling/lined/engine`), run via `linedx` |
 | HTTP / API   | Express (static client + stats/auth/admin APIs)                     |
-| Store        | SQLite via `better-sqlite3` (WAL), **or PostgreSQL when `DATABASE_URL` is set** — the same SQL through a synchronous bridge and a dialect-compat layer. No ORM, no migration framework (schema is created idempotently in code). |
+| Store        | SQLite via `better-sqlite3` (WAL), **or PostgreSQL through `DATABASE_URL` or the `db.lineddots.win` tunnel** — the same SQL through a synchronous bridge and a dialect-compat layer. No ORM, no migration framework (schema is created idempotently in code). |
 | Language     | TypeScript end to end (the optional Windows client in `native/` is C++ / D3D11) |
 
 No game engine and no game-networking library: Three.js draws the world, `ws`
@@ -284,7 +284,8 @@ and encrypts selected sensitive database columns. The rest are optional:
 | --------------- | ------------------ | -------------------------------------------------------------- |
 | `PORT`          | `8787`             | Port the game server listens on.                               |
 | `HOST`          | `0.0.0.0` (prod)   | Bind address.                                                  |
-| `DATABASE_URL`  | _(unset)_          | Postgres connection string. Required in production; same value on every app container. Local development uses SQLite when unset. |
+| `DATABASE_URL`  | _(unset)_          | Postgres connection string. In production without it, the app uses the `db.lineddots.win` tunnel proxy and `POSTGRES_PASSWORD`. Local development uses SQLite when both are unset. |
+| `POSTGRES_PASSWORD` | _(unset)_      | Shared database password for the `db.lineddots.win` tunnel connection. |
 | `DATA_DIR`      | `./data`           | Local-development data directory for the SQLite DB.            |
 | `DATABASE_PATH` | `./data/lined.sqlite` | Explicit local SQLite file path (overrides `DATA_DIR`).    |
 | `ADMIN_USERNAMES` | _(unset)_        | Extra account names auto-promoted to admin. The first account on a fresh DB is admin already. |

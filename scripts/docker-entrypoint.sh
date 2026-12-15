@@ -24,7 +24,7 @@ fi
 # move the origin. WebSockets (/ws/lined, /ws/chat) travel the same tunnel.
 #
 # Without the token nothing starts, so the image behaves exactly as before.
-run_tunnel() {
+run_cloudflared() {
   if [ "$(id -u)" = 0 ]; then
     gosu node cloudflared "$@"
   else
@@ -38,7 +38,7 @@ if [ -n "${TUNNEL_TOKEN:-}" ]; then
       while true; do
         # TUNNEL_TOKEN is read from the environment, so the token never shows
         # up in the process list.
-        run_tunnel tunnel --no-autoupdate run \
+        run_cloudflared tunnel --no-autoupdate run \
           || echo "[tunnel] cloudflared stopped; retrying in 5s"
         sleep 5
       done
@@ -46,6 +46,37 @@ if [ -n "${TUNNEL_TOKEN:-}" ]; then
   else
     echo "[tunnel] TUNNEL_TOKEN is set but cloudflared is not installed" >&2
   fi
+fi
+
+# Shared database access. Every app container opens a local proxy at
+# 127.0.0.1:5432 that reaches the Postgres hostname db.lineddots.win through
+# Cloudflare Tunnel. The app can then use the shared database with no
+# DATABASE_URL and no local SQLite fallback.
+if command -v cloudflared >/dev/null 2>&1; then
+  echo "[db-tunnel] connecting to db.lineddots.win on 127.0.0.1:5432"
+  (
+    while true; do
+      run_cloudflared access tcp --hostname db.lineddots.win --url 127.0.0.1:5432 \
+        || echo "[db-tunnel] cloudflared stopped; retrying in 5s"
+      sleep 5
+    done
+  ) &
+  # Wait briefly for the local listener before the app's first query. A short
+  # node probe avoids opening a raw Postgres connection from a shell tool.
+  i=0
+  while [ "$i" -lt 60 ]; do
+    if node -e "const s=require('net').connect(5432,'127.0.0.1');s.on('connect',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),500)" >/dev/null 2>&1; then
+      echo "[db-tunnel] local proxy ready on 127.0.0.1:5432"
+      break
+    fi
+    i=$((i + 1))
+    sleep 0.5
+  done
+  if [ "$i" -ge 60 ]; then
+    echo "[db-tunnel] local proxy did not start" >&2
+  fi
+else
+  echo "[db-tunnel] cloudflared is not installed" >&2
 fi
 
 # Existing Railway volumes may contain files created by the old root process.

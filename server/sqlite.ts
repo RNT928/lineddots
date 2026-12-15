@@ -20,18 +20,34 @@ export const databasePath = process.env.DATABASE_PATH
   ? path.resolve(process.env.DATABASE_PATH)
   : path.join(dataDir, 'lined.sqlite');
 
-export const usingPostgres = !!process.env.DATABASE_URL;
+// The shared database lives behind db.lineddots.win. Every app image starts a
+// local cloudflared access TCP proxy at 127.0.0.1:5432 (see
+// scripts/docker-entrypoint.sh). With no DATABASE_URL, build the connection
+// from that hardcoded tunnel host using the shared POSTGRES_PASSWORD.
+const explicitDatabaseUrl = (process.env.DATABASE_URL ?? '').trim();
+const tunnelPassword = process.env.POSTGRES_PASSWORD ?? '';
+const tunnelDatabaseUrl = tunnelPassword
+  ? `postgres://lined:${encodeURIComponent(tunnelPassword)}@127.0.0.1:5432/lined`
+  : '';
+const databaseUrl = explicitDatabaseUrl || tunnelDatabaseUrl;
+export const usingPostgres = !!databaseUrl;
 
 function open(): Database.Database {
   if (usingPostgres) {
-    console.log('[db] using PostgreSQL from DATABASE_URL');
-    return createPgDatabase(process.env.DATABASE_URL!) as unknown as Database.Database;
+    console.log(
+      explicitDatabaseUrl
+        ? '[db] using PostgreSQL from DATABASE_URL'
+        : '[db] using PostgreSQL through the db.lineddots.win tunnel',
+    );
+    return createPgDatabase(databaseUrl) as unknown as Database.Database;
   }
-  // Production must use the shared database service. A missing URL used to
-  // fall back to a container-local SQLite file, so services silently split
-  // accounts, sessions and progression across different stores.
+  // Production must use the shared database service. A missing database
+  // setting used to fall back to a container-local SQLite file, so services
+  // silently split accounts, sessions and progression across different stores.
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('DATABASE_URL is required in production; connect to the Postgres database service');
+    throw new Error(
+      'POSTGRES_PASSWORD (or DATABASE_URL) is required in production; connect to the db.lineddots.win database',
+    );
   }
   const sqlite = new Database(databasePath);
   sqlite.pragma('journal_mode = WAL');
