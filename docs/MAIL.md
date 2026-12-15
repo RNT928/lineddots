@@ -1,7 +1,9 @@
 # Lined Mail
 
-Players get one address, `<local>@<domain>`, and a mailbox at `/mail`. They can
-read, send and delete. Mail between two players is delivered by this server. Mail
+Staff get one address, `<local>@<domain>`, and a mailbox at `/mail`. They can
+read, send and delete. Only staff accounts (the staff flag, `is_admin`) can use
+it: the page and every `/api/mail` route refuse anyone else. Mail between two
+staff accounts is delivered by this server. Mail
 to the wider internet leaves through the same provider that sends account
 verification mail. Mail from the internet arrives through a webhook.
 
@@ -10,7 +12,7 @@ Code: `server/mailbox.ts` (routes), the mailbox helpers at the end of
 
 ## Addresses
 
-- A player claims one address, once. A second claim is refused, so an address
+- A staff account claims one address, once. A second claim is refused, so an address
   already given out keeps working.
 - The local part is 3 to 32 characters: letters, digits, dot, dash, underscore.
   It starts with a letter or digit, and two dots in a row are refused.
@@ -23,10 +25,12 @@ Code: `server/mailbox.ts` (routes), the mailbox helpers at the end of
 ## What works with no extra setup
 
 - Claiming an address.
-- Sending to another player, and reading it on the other side.
+- Sending to another staff account, and reading it on the other side.
 - Inbox, Sent, unread count, delete.
-- Every read and delete is scoped to the signed-in account, so no player can
-  open or remove another player's message.
+- Every read and delete is scoped to the signed-in account, so no staff member
+  can open or remove another member's message.
+- A guest answers `401 login_required`; a signed-in account without the staff
+  flag answers `403 staff_only`. The inbound webhook has its own secret check.
 
 ## Outside mail out
 

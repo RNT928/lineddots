@@ -1,7 +1,8 @@
-// /mail — the player's mailbox.
+// /mail — the staff mailbox. Only accounts with the staff flag (isAdmin) can
+// open it; the server refuses every /api/mail call from anyone else.
 //
 // One address per account (`<local>@<domain>`), an Inbox and a Sent folder, and
-// a composer. Mail to another player is delivered by the server at once; mail to
+// a composer. Mail to another staff account is delivered by the server at once; mail to
 // the wider internet leaves through the same provider account mail uses, and
 // says so plainly while that is not configured.
 //
@@ -53,6 +54,7 @@ const SAY: Record<string, string> = {
   taken: 'Somebody already has that address. Pick another one.',
   already_has_address: 'This account already has an address.',
   login_required: 'Sign in to use Lined Mail.',
+  staff_only: 'Lined Mail is for staff accounts only.',
   banned: 'This account cannot send mail.',
   rate_limited: 'Too many messages for now. Wait a few minutes.',
   bad_id: 'That message is gone.',
@@ -130,11 +132,12 @@ export default function MailPage() {
     };
   }, []);
 
-  const signedIn = !!auth.account;
+  // Mail is a staff tool: no data call runs for a player without the staff flag.
+  const staff = !!auth.account?.isAdmin;
 
   // The address this account owns (or that it owns none yet).
   useEffect(() => {
-    if (!auth.ready || !signedIn) return;
+    if (!auth.ready || !staff) return;
     let active = true;
     void call<AddressResponse>('/api/mail/address').then((r) => {
       if (!active) return;
@@ -150,7 +153,7 @@ export default function MailPage() {
     return () => {
       active = false;
     };
-  }, [auth.ready, signedIn]);
+  }, [auth.ready, staff]);
 
   const loadList = useCallback(
     async (which: Folder, more = false) => {
@@ -315,8 +318,8 @@ export default function MailPage() {
         <div className='mail-wrap flex min-h-[60vh] flex-col items-start justify-center gap-4'>
           <h1 className='font-display text-[28px] uppercase tracking-[0.08em] text-white'>Lined Mail</h1>
           <p className='max-w-[46ch] font-sans text-[13px] leading-relaxed text-white/60'>
-            A mailbox for every player. Sign in to claim your address, read what arrived and write to
-            other players.
+            The staff mailbox. Sign in with a staff account to claim your address, read what arrived
+            and write to other staff.
           </p>
           <div className='flex items-center gap-4'>
             <DeckButton onClick={() => setLoginOpen(true)} solid accent='cyan' size='sm'>
@@ -327,6 +330,22 @@ export default function MailPage() {
             </Link>
           </div>
           {loginOpen && <LoginModal auth={auth} onClose={() => setLoginOpen(false)} initialMode='login' />}
+        </div>
+      </div>
+    );
+  }
+
+  if (!auth.account.isAdmin) {
+    return (
+      <div className='mail-root'>
+        <div className='mail-wrap flex min-h-[60vh] flex-col items-start justify-center gap-4'>
+          <h1 className='font-display text-[28px] uppercase tracking-[0.08em] text-white'>Lined Mail</h1>
+          <p className='max-w-[46ch] font-sans text-[13px] leading-relaxed text-white/60'>
+            Lined Mail is for staff accounts only. This account does not have staff access.
+          </p>
+          <Link to='/' className='font-mono text-[11px] uppercase tracking-[0.16em] text-white/45 hover:text-white/85'>
+            Back to Lined
+          </Link>
         </div>
       </div>
     );

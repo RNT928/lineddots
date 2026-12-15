@@ -1,4 +1,6 @@
-// Player mailboxes: claim an address, receive, read, send, delete.
+// Staff mailboxes: claim an address, receive, read, send, delete. Only staff
+// (accounts with the staff flag, is_admin) can use the mailbox; every route
+// below runs staffGate first.
 //
 // A player owns one address, `<local>@lineddots.win`. Mail can arrive from
 // another player (delivered here, no network), from the team (through the
@@ -12,7 +14,7 @@
 // text by the client; nothing here builds HTML from user input.
 
 import { timingSafeEqual } from 'node:crypto';
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { accountId } from './auth';
 import {
   createMailAddress,
@@ -74,6 +76,29 @@ function normalizeLocal(raw: unknown): { local: string } | { error: 'bad_address
 
 const body = (req: { body?: unknown }): Record<string, unknown> => (req.body ?? {}) as Record<string, unknown>;
 
+type Staff = { id: string; user: NonNullable<ReturnType<typeof findUserById>> };
+
+// Mail is a staff tool. A guest answers 401 so the page can offer Sign in; a
+// signed-in account without the staff flag answers 403 staff_only. The inbound
+// webhook has its own secret check and does not use this gate.
+function staffGate(req: Request, res: Response): Staff | null {
+  const id = accountId(req);
+  const user = id ? findUserById(id) : undefined;
+  if (!id || !user) {
+    res.status(401).json({ error: 'login_required' });
+    return null;
+  }
+  if (user.isBanned) {
+    res.status(403).json({ error: 'banned' });
+    return null;
+  }
+  if (!user.isAdmin) {
+    res.status(403).json({ error: 'staff_only' });
+    return null;
+  }
+  return { id, user };
+}
+
 // A full address is either a local part on our domain or a real internet
 // address. The local part is matched case-insensitively.
 type Target = { kind: 'local'; local: string; userId: string } | { kind: 'external'; address: string };
@@ -112,28 +137,18 @@ const sendsPerIp = new RateLimiter(60, 10 * 60_000);
 
 // The address this account owns, or null before it claims one.
 mailboxRouter.get('/mail/address', (req, res) => {
-  const id = accountId(req);
-  if (!id) {
-    res.status(401).json({ error: 'login_required' });
-    return;
-  }
-  const owned = mailAddressFor(id);
+  const staff = staffGate(req, res);
+  if (!staff) return;
+  const owned = mailAddressFor(staff.id);
   res.json({ address: owned?.address ?? null, domain: MAIL_DOMAIN });
 });
 
 // Claim an address. One per account: a second call is refused, not renamed, so
 // a message a player already gave out keeps working.
 mailboxRouter.post('/mail/address', (req, res) => {
-  const id = accountId(req);
-  const user = id ? findUserById(id) : undefined;
-  if (!user) {
-    res.status(401).json({ error: 'login_required' });
-    return;
-  }
-  if (user.isBanned) {
-    res.status(403).json({ error: 'banned' });
-    return;
-  }
+  const staff = staffGate(req, res);
+  if (!staff) return;
+  const { id, user } = staff;
   if (mailAddressFor(id)) {
     res.status(409).json({ error: 'already_has_address' });
     return;
@@ -156,11 +171,9 @@ mailboxRouter.post('/mail/address', (req, res) => {
 });
 
 mailboxRouter.get('/mail/messages', (req, res) => {
-  const id = accountId(req);
-  if (!id) {
-    res.status(401).json({ error: 'login_required' });
-    return;
-  }
+  const staff = staffGate(req, res);
+  if (!staff) return;
+  const id = staff.id;
   const folder = req.query.folder === 'sent' ? 'sent' : 'inbox';
   const before = Number(req.query.before ?? 0) || 0;
   const limit = Number(req.query.limit ?? 20) || 20;
@@ -181,21 +194,16 @@ mailboxRouter.get('/mail/messages', (req, res) => {
 });
 
 mailboxRouter.get('/mail/unread', (req, res) => {
-  const id = accountId(req);
-  if (!id) {
-    res.status(401).json({ error: 'login_required' });
-    return;
-  }
-  res.json({ unread: unreadMailCount(id) });
+  const staff = staffGate(req, res);
+  if (!staff) return;
+  res.json({ unread: unreadMailCount(staff.id) });
 });
 
 // One message, with its body. Opening an inbox message marks it read.
 mailboxRouter.get('/mail/messages/:id', (req, res) => {
-  const id = accountId(req);
-  if (!id) {
-    res.status(401).json({ error: 'login_required' });
-    return;
-  }
+  const staff = staffGate(req, res);
+  if (!staff) return;
+  const id = staff.id;
   const mailId = Number(req.params.id);
   if (!Number.isInteger(mailId) || mailId <= 0) {
     res.status(400).json({ error: 'bad_id' });
@@ -225,11 +233,9 @@ mailboxRouter.get('/mail/messages/:id', (req, res) => {
 });
 
 mailboxRouter.delete('/mail/messages/:id', (req, res) => {
-  const id = accountId(req);
-  if (!id) {
-    res.status(401).json({ error: 'login_required' });
-    return;
-  }
+  const staff = staffGate(req, res);
+  if (!staff) return;
+  const id = staff.id;
   const mailId = Number(req.params.id);
   if (!Number.isInteger(mailId) || mailId <= 0) {
     res.status(400).json({ error: 'bad_id' });
@@ -247,16 +253,9 @@ mailboxRouter.delete('/mail/messages/:id', (req, res) => {
 // provider account mail uses, and answers 503 while that is not configured.
 mailboxRouter.post('/mail/send', async (req, res, next) => {
   try {
-    const id = accountId(req);
-    const user = id ? findUserById(id) : undefined;
-    if (!user) {
-      res.status(401).json({ error: 'login_required' });
-      return;
-    }
-    if (user.isBanned) {
-      res.status(403).json({ error: 'banned' });
-      return;
-    }
+    const staff = staffGate(req, res);
+    if (!staff) return;
+    const { id, user } = staff;
     const mine = mailAddressFor(id);
     if (!mine) {
       res.status(400).json({ error: 'no_address' });
