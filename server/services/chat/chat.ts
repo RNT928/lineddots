@@ -19,6 +19,7 @@ import { accountId, accountIdFromCookieHeader } from '../../auth';
 import { findUserById, isAdminId, logEvent } from '../../db';
 import { clientIp, RateLimiter } from '../../security';
 import { containsProfanity } from '../../profanity';
+import { decryptDbText, encryptDbText, encryptLegacyColumns } from '../../db-crypto';
 
 const MAX_BODY = 2000;
 const PAGE = 50;
@@ -49,6 +50,7 @@ CREATE TABLE IF NOT EXISTS lined_chat_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_chat_messages_channel ON lined_chat_messages(channel_id, id);
 `);
+encryptLegacyColumns('lined_chat_messages', 'id', ['body']);
 
 export type ChatChannel = { id: string; name: string; topic: string };
 export type ChatServer = {
@@ -198,7 +200,7 @@ function toMessage(r: MessageRow): ChatMessage {
     channelId: r.channel_id,
     userId: r.user_id,
     name: r.user_name,
-    body: r.body,
+    body: decryptDbText(r.body),
     at: r.created_at,
   };
 }
@@ -218,7 +220,7 @@ export function postMessage(
   if (!channel) return null;
   const clean = cleanMessageBody(body);
   if (!clean) return null;
-  const info = insertMessageStmt.run(channelIdIn, user.id, user.name, clean, now);
+  const info = insertMessageStmt.run(channelIdIn, user.id, user.name, encryptDbText(clean), now);
   const id = Number(info.lastInsertRowid);
   if (id % 50 === 0) trimStmt.run(channelIdIn, KEEP_PER_CHANNEL, channelIdIn);
   return { id, channelId: channelIdIn, userId: user.id, name: user.name, body: clean, at: now };

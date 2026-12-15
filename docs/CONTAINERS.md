@@ -1,7 +1,8 @@
 # The split stack: one container per part, one tunnel per container
 
-`docker-compose.yml` runs Lined as eleven containers on one host. Each one has its
-own Cloudflare tunnel and its own subdomain.
+`docker-compose.yml` runs Lined as eleven Lined containers on one host, plus a
+small `updater` container. Each Lined container has its own Cloudflare tunnel and
+its own subdomain.
 
 ```
 browser / admin
@@ -17,6 +18,9 @@ browser / admin
   │  server2.lineddots.win   ── tunnel ── game2     /api/node/room, /ws/lined
   └  db.lineddots.win (TCP)  ── tunnel ── db        PostgreSQL
 ```
+
+The `updater` container has no tunnel. It mounts the Docker socket and watches
+only `db` through a label. The app containers update themselves in process.
 
 Nothing publishes a port. Each container dials out to Cloudflare, and Cloudflare
 sends the traffic back in, so the host needs no open inbound port and no public
@@ -53,7 +57,7 @@ workflows publish them:
 | `lined-replays` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-provider` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
 | `lined-game` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
-| `lined-db` | [`containers.yml`](../.github/workflows/containers.yml) | any push to `master`, or a new toolchain |
+| `lined-db` | [`containers.yml`](../.github/workflows/containers.yml) | `db.Dockerfile` or `scripts/db-entrypoint.sh` changes |
 
 `docker compose up --build` builds the images locally under those same names;
 `docker compose up` pulls them instead.
@@ -106,6 +110,7 @@ and it answers 404.
 | Cloudflare One device posture score for a device's Lined account | provider |
 | Under-attack mode and its proof-of-work gate | site |
 | The store: accounts, stats, rooms, chat, replays | db |
+| Field-level encryption of selected columns: account emails, email links, TOTP secrets, private mail, chat messages, support tickets | all app containers (`server/db-crypto.ts`) |
 
 ## 3. How the browser reaches five origins
 
@@ -227,6 +232,18 @@ supervisor owns the port and runs the app behind it. Admin → Update shows the
 other compose containers and can turn self-update on or off for each one. Update
 by rebuilding the stack for changes that need a new image.
 
+The `db` container has no app supervisor. A small `updater` service runs
+`ghcr.io/nicholas-fedor/watchtower`, which pulls a new `lined-db:latest` image
+and recreates `db` when its digest changes. It watches only the labeled `db`
+service. `db.Dockerfile` pins PostgreSQL 17, so automatic updates stay within
+that major version; a major upgrade needs a dump and restore by hand.
+
+The `updater` mounts `/var/run/docker.sock`. That socket gives the container
+root-level control of the Docker host, so keep the host private and treat access
+to the Docker daemon as admin access. If `lined-db` is a private GHCR package,
+give the updater registry credentials or run `docker login` on the host and
+mount the Docker config into the updater container.
+
 ### Fewer containers
 
 Delete a service and its tunnel token; the rest keep running.
@@ -269,6 +286,13 @@ Delete a service and its tunnel token; the rest keep running.
   `db:5432` on the compose network; `db.lineddots.win` exists for a human with
   `cloudflared access` and `psql`. It is a TCP hostname, behind the password, and
   it publishes no port on the host.
+- **Only selected fields are encrypted, not the whole database.** App containers
+  encrypt sensitive columns with AES-256-GCM using `LINED_DB_ENCRYPTION_KEY`:
+  account emails (plus a keyed lookup hash), email-link addresses, TOTP secrets,
+  private mail, chat messages and support-ticket text. Older plaintext rows are
+  encrypted on boot. Keep the key safe and the same on every app container;
+  without it in production the app refuses to start, and a different key cannot
+  read the old values.
 
 ## 7. Check it
 

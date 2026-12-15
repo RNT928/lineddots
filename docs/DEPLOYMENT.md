@@ -221,6 +221,12 @@ Admin → Update. A push that changes a file which lives *only* in the container
 `scripts/docker-entrypoint.sh`, `scripts/supervisor.mjs`) still needs a new
 container, so redeploy the Railway service by hand after such a push.
 
+The split stack's `db` container has no app supervisor. Its compose `updater`
+service runs Watchtower with label mode, watches only `db`, and recreates it when
+`ghcr.io/lineddots/lined-db:latest` changes. It mounts the Docker socket, so that
+service has root-level control of the Docker host. `db.Dockerfile` pins
+PostgreSQL 17, so automatic updates stay within that major version.
+
 The entrypoint also sends a start command that still launches the app directly
 (`lined run start`, `linedx server/index.ts`) through the supervisor when the
 image ships `scripts/supervisor.mjs`, because the Railway dashboard's start
@@ -251,9 +257,10 @@ automatic.
 
 ## 4. Environment variables
 
-All are optional; see [`.env.example`](../.env.example) for the canonical list.
-In containers/PaaS, set them in the platform's env config rather than a `.env`
-file.
+See [`.env.example`](../.env.example) for the canonical list. In
+containers/PaaS, set them in the platform's env config rather than a `.env`
+file. `LINED_DB_ENCRYPTION_KEY` is required when `NODE_ENV=production`; the
+other variables keep their defaults.
 
 | Variable        | Default                    | Purpose                                                                                          |
 | --------------- | -------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -265,6 +272,7 @@ file.
 | `TUNNEL_PORT`   | `8787`                     | Loopback port the tunnel uses as its origin. The supervisor listens here too when it differs from `PORT`. |
 | `LINED_ROLE`    | _(unset)_                  | `main` = site + match placement, `game` = runs matches for a main server. Unset = single server. See [MULTI-SERVER.md](MULTI-SERVER.md). |
 | `LINED_NODE_SECRET` | _(unset)_              | Shared secret (16+ chars) for the main → game room request. Same on every machine; unset = placement off. |
+| `LINED_DB_ENCRYPTION_KEY` | _(unset)_       | AES-256-GCM key for selected sensitive database columns. Required in production; same on every app container. Generate with `openssl rand -hex 32`. Changing it makes old encrypted values unreadable. |
 | `LINED_NODE_ID` | hostname of `LINED_PUBLIC_URL` | Registry id for this machine. Multi-server only.                              |
 | `LINED_NODE_CAPACITY` | `200`                | Soft player limit used when the main server places a match.                   |
 | `LINED_PUBLIC_URL` | _(unset)_               | This machine's public origin, e.g. `https://server1.lineddots.win`. Required on a game server; empty on the main server. |

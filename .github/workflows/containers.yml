@@ -139,8 +139,37 @@ jobs:
           echo "::error title=toolchain image missing::$TOOLCHAIN_IMAGE:latest is not published yet. Run the Toolchain workflow, then re-run this one."
           exit 1
 
+      # The database image only changes when its own files change. Skipping
+      # unrelated rebuilds keeps its image digest stable, so the host updater
+      # does not restart PostgreSQL after every app commit.
+      - name: Check the database image
+        id: db
+        if: matrix.name == 'lined-db' && steps.toolchain.outputs.changed != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          build=true
+          image="ghcr.io/${{ github.repository_owner }}/lined-db"
+          if [ "$EVENT" = "workflow_run" ]; then
+            build=false
+          elif [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            files="$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --paginate --jq '.files[].filename' || true)"
+            if ! grep -qE '^(db\.Dockerfile|scripts/db-entrypoint\.sh|\.dockerignore)$' <<<"$files"; then
+              build=false
+            fi
+          fi
+          if [ "$build" = "false" ] && docker manifest inspect "$image:latest" >/dev/null 2>&1; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "No database image change; keeping $image:latest."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and push
-        if: steps.toolchain.outputs.changed != 'true'
+        if: steps.toolchain.outputs.changed != 'true' && (matrix.name != 'lined-db' || steps.db.outputs.build == 'true')
         run: |
           set -euo pipefail
           image="ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}"

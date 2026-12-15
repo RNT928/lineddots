@@ -6,6 +6,16 @@ import zlib from 'node:zlib';
 import { createHash, randomBytes } from 'node:crypto';
 import { addColumn, sqlite } from './sqlite';
 import {
+  assertDbEncryptionReady,
+  dbLookupHash,
+  decryptDbText,
+  decryptOptionalDbText,
+  encryptDbText,
+  encryptLegacyColumns,
+  encryptOptionalDbText,
+  migrateUserEmailEncryption,
+} from './db-crypto';
+import {
   ACCURACY_MIN_SHOTS,
   creditsForXp,
   levelForXp,
@@ -60,6 +70,7 @@ import {
 } from '../src/game/challenges';
 
 // The SQLite connection lives in ./sqlite (shared with the economy modules).
+assertDbEncryptionReady();
 
 sqlite.exec(`
 CREATE TABLE IF NOT EXISTS lined_stats (
@@ -108,6 +119,7 @@ CREATE TABLE IF NOT EXISTS lined_users (
   pw_hash        TEXT NOT NULL,
   pw_salt        TEXT NOT NULL,
   email          TEXT,
+  email_hash     TEXT,
   created_at     INTEGER NOT NULL
 );
 -- Opaque session tokens (httpOnly cookie) → account id. Revocable; reaped on logout.
@@ -197,8 +209,11 @@ function ensureUserColumns() {
   // is_verified, which is the staff-granted "verified player" badge.
   if (!cols.has('email_verified'))
     addColumn('lined_users', 'email_verified INTEGER NOT NULL DEFAULT 0');
+  if (!cols.has('email_hash')) addColumn('lined_users', 'email_hash TEXT');
+  sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_users_email_hash ON lined_users(email_hash)`);
 }
 ensureUserColumns();
+migrateUserEmailEncryption();
 
 // Append-only audit log: account registrations, logins, recorded matches, and
 // admin actions. Powers auditing now and a metrics dashboard later. `detail` is
@@ -1526,8 +1541,8 @@ export function getPlayerRank(
 // server/auth.ts (scrypt); this layer only stores/reads. The account id is the
 // progression player_id, so logging in carries your XP/cosmetics across devices.
 const insertUserStmt = sqlite.prepare(
-  `INSERT INTO lined_users (id, username, username_lower, pw_hash, pw_salt, email, created_at)
-   VALUES (@id, @username, @usernameLower, @pwHash, @pwSalt, @email, @createdAt)`,
+  `INSERT INTO lined_users (id, username, username_lower, pw_hash, pw_salt, email, email_hash, created_at)
+   VALUES (@id, @username, @usernameLower, @pwHash, @pwSalt, @email, @emailHash, @createdAt)`,
 );
 const userByLowerStmt = sqlite.prepare(
   `SELECT id, username, pw_hash, pw_salt FROM lined_users WHERE username_lower = ?`,
@@ -1614,7 +1629,11 @@ export function createUser(u: {
   // until an existing admin promotes it.
   const isFirst = sqlite.transaction(() => {
     const n = (sqlite.prepare(`SELECT COUNT(*) AS n FROM lined_users`).get() as { n: number }).n;
-    insertUserStmt.run(u);
+    insertUserStmt.run({
+      ...u,
+      email: encryptOptionalDbText(u.email),
+      emailHash: u.email ? dbLookupHash(u.email) : null,
+    });
     return n === 0;
   })();
   // setAdmin also grants the staff gear, the same as a manual promotion.
@@ -1662,10 +1681,10 @@ const userContactStmt = sqlite.prepare(
   `SELECT email, email_verified FROM lined_users WHERE id = ?`,
 );
 const userIdByEmailStmt = sqlite.prepare(
-  `SELECT id FROM lined_users WHERE lower(email) = lower(?) AND is_banned = 0 ORDER BY created_at LIMIT 1`,
+  `SELECT id FROM lined_users WHERE email_hash = ? AND is_banned = 0 ORDER BY created_at LIMIT 1`,
 );
 const setUserEmailStmt = sqlite.prepare(
-  `UPDATE lined_users SET email = ?, email_verified = 0 WHERE id = ?`,
+  `UPDATE lined_users SET email = ?, email_hash = ?, email_verified = 0 WHERE id = ?`,
 );
 const markEmailVerifiedStmt = sqlite.prepare(
   `UPDATE lined_users SET email_verified = 1 WHERE id = ?`,
@@ -1693,13 +1712,13 @@ export type UserContact = { email: string | null; emailVerified: boolean };
 
 export function userContact(id: string): UserContact {
   const row = userContactStmt.get(id) as { email: string | null; email_verified: number } | undefined;
-  return { email: row?.email ?? null, emailVerified: !!row?.email_verified };
+  return { email: decryptOptionalDbText(row?.email), emailVerified: !!row?.email_verified };
 }
 
 // The account that owns an address, or '' (used by "forgot password" — the
 // caller answers the same way either way, so this never reveals an account).
 export function userIdForEmail(email: string): string {
-  const row = userIdByEmailStmt.get(email) as { id: string } | undefined;
+  const row = userIdByEmailStmt.get(dbLookupHash(email)) as { id: string } | undefined;
   return row?.id ?? '';
 }
 
@@ -1707,7 +1726,7 @@ export function userIdForEmail(email: string): string {
 // link sent to the old address can no longer be used.
 export function setUserEmail(id: string, email: string): void {
   sqlite.transaction(() => {
-    setUserEmailStmt.run(email, id);
+    setUserEmailStmt.run(encryptDbText(email), dbLookupHash(email), id);
     emailTokensClearStmt.run(id);
   })();
 }
@@ -1741,7 +1760,7 @@ export function createEmailToken(t: {
     emailTokenInsertStmt.run({
       tokenHash: t.tokenHash,
       userId: t.userId,
-      email: t.email,
+      email: encryptDbText(t.email),
       kind: t.kind,
       now,
       expiresAt: now + t.ttlMs,
@@ -1762,7 +1781,7 @@ export function consumeEmailToken(
   if (!row) return null;
   emailTokenDeleteStmt.run(tokenHash);
   if (row.expires_at <= now) return null;
-  return { userId: row.user_id, email: row.email };
+  return { userId: row.user_id, email: decryptDbText(row.email) };
 }
 
 export function clearEmailTokens(userId: string): void {
@@ -2217,12 +2236,14 @@ const totpDeleteStmt = sqlite.prepare(`DELETE FROM lined_totp WHERE user_id = ?`
 
 export function getTotp(userId: string): TotpState | undefined {
   const r = totpStmt.get(userId) as { secret: string; enabled: number; last_step: number } | undefined;
-  return r ? { secret: r.secret, enabled: !!r.enabled, lastStep: r.last_step } : undefined;
+  return r
+    ? { secret: decryptDbText(r.secret), enabled: !!r.enabled, lastStep: r.last_step }
+    : undefined;
 }
 // Store a not-yet-enabled secret. Enabling needs a valid code first, so a
 // mis-scanned QR can never lock the account out.
 export function setTotpSecret(userId: string, secret: string, now = Date.now()): void {
-  totpUpsertStmt.run(userId, secret, now);
+  totpUpsertStmt.run(userId, encryptDbText(secret), now);
 }
 export function enableTotp(userId: string): boolean {
   return totpEnableStmt.run(userId).changes > 0;
@@ -4223,11 +4244,11 @@ const unreadMailStmt = sqlite.prepare(
 const toMailRow = (row: Record<string, unknown>): MailRow => ({
   id: row.id as number,
   folder: String(row.folder),
-  peer: String(row.peer),
-  fromAddr: String(row.from_addr),
-  toAddr: String(row.to_addr),
-  subject: String(row.subject),
-  body: String(row.body),
+  peer: decryptDbText(String(row.peer)),
+  fromAddr: decryptDbText(String(row.from_addr)),
+  toAddr: decryptDbText(String(row.to_addr)),
+  subject: decryptDbText(String(row.subject)),
+  body: decryptDbText(String(row.body)),
   readAt: row.read_at === null || row.read_at === undefined ? null : Number(row.read_at),
   createdAt: Number(row.created_at),
 });
@@ -4261,11 +4282,11 @@ export function insertMail(mail: {
   const info = insertMailStmt.run({
     ownerId: mail.ownerId,
     folder: mail.folder,
-    peer: mail.peer,
-    fromAddr: mail.fromAddr,
-    toAddr: mail.toAddr,
-    subject: mail.subject,
-    body: mail.body,
+    peer: encryptDbText(mail.peer),
+    fromAddr: encryptDbText(mail.fromAddr),
+    toAddr: encryptDbText(mail.toAddr),
+    subject: encryptDbText(mail.subject),
+    body: encryptDbText(mail.body),
     createdAt: mail.createdAt ?? Date.now(),
   });
   return Number(info.lastInsertRowid);
@@ -4298,3 +4319,8 @@ export function deleteMail(userId: string, id: number): boolean {
 export function unreadMailCount(userId: string): number {
   return Number((unreadMailStmt.get(userId) as { n: number }).n);
 }
+
+// Encrypt sensitive fields left in plaintext by older builds (safe to run on boot).
+encryptLegacyColumns('lined_email_tokens', 'token_hash', ['email']);
+encryptLegacyColumns('lined_totp', 'user_id', ['secret']);
+encryptLegacyColumns('lined_mail', 'id', ['peer', 'from_addr', 'to_addr', 'subject', 'body']);

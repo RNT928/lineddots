@@ -276,8 +276,9 @@ authoritative server.
 
 ## Configuration
 
-Copy `.env.example` to `.env` (or set the vars in your process manager). All are
-optional:
+Copy `.env.example` to `.env` (or set the vars in your process manager). The
+table lists the core ones; `LINED_DB_ENCRYPTION_KEY` is required in production
+and encrypts selected sensitive database columns. The rest are optional:
 
 | Variable        | Default            | Purpose                                                        |
 | --------------- | ------------------ | -------------------------------------------------------------- |
@@ -286,6 +287,7 @@ optional:
 | `DATA_DIR`      | `./data`           | Directory for runtime data (the SQLite DB).                    |
 | `DATABASE_PATH` | `./data/lined.sqlite` | Explicit DB file path (overrides `DATA_DIR`).           |
 | `ADMIN_USERNAMES` | _(unset)_        | Extra account names auto-promoted to admin. The first account on a fresh DB is admin already. |
+| `LINED_DB_ENCRYPTION_KEY` | _(unset)_ | Required in production. AES-256-GCM key for account emails, 2FA secrets, mail, chat and ticket text. |
 
 ---
 

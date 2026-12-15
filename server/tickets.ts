@@ -14,6 +14,7 @@ import express, { type Express, type Response } from 'express';
 import { randomInt } from 'node:crypto';
 import { accountId } from './auth';
 import { findUserById } from './db';
+import { decryptDbText, encryptDbText, encryptLegacyColumns } from './db-crypto';
 import { allowedOrigin, clientIp, RateLimiter } from './security';
 import { sqlite } from './sqlite';
 import { esc, render, SUPPORT_CSS, type Page } from './seo-pages';
@@ -58,6 +59,7 @@ CREATE TABLE IF NOT EXISTS lined_tickets (
 );
 CREATE INDEX IF NOT EXISTS idx_tickets_status ON lined_tickets(status, id);
 `);
+encryptLegacyColumns('lined_tickets', 'id', ['subject', 'body', 'reply']);
 
 type TicketDbRow = {
   id: number;
@@ -102,10 +104,10 @@ function mapRow(r: TicketDbRow): Ticket {
     accountId: r.account_id,
     playerName: r.player_name || 'Guest',
     category: (TICKET_CATEGORIES as readonly string[]).includes(r.category) ? (r.category as TicketCategory) : 'other',
-    subject: r.subject,
-    body: r.body,
+    subject: decryptDbText(r.subject),
+    body: decryptDbText(r.body),
     status: (TICKET_STATUSES as readonly string[]).includes(r.status) ? (r.status as TicketStatus) : 'open',
-    reply: r.reply,
+    reply: decryptDbText(r.reply),
     replyBy: r.reply_by,
     repliedAt: r.replied_at,
     ip: r.ip,
@@ -169,8 +171,8 @@ export function createTicket(t: CreateTicketInput): { id: number; ref: string } 
         accountId: (t.accountId ?? '').slice(0, 64),
         playerName: (t.playerName ?? '').slice(0, 32) || 'Guest',
         category: t.category,
-        subject: t.subject.slice(0, 120),
-        body: t.body.slice(0, 4000),
+        subject: encryptDbText(t.subject.slice(0, 120)),
+        body: encryptDbText(t.body.slice(0, 4000)),
         ip: (t.ip ?? '').slice(0, 64),
         userAgent: (t.userAgent ?? '').slice(0, 256),
         now,
@@ -239,7 +241,12 @@ export function ticketCounts(): Record<string, number> {
 // ticket (null when the id is gone), so the caller can notify the player.
 export function replyTicket(id: number, reply: string, by: string, now = Date.now()): Ticket | null {
   if (!Number.isInteger(id) || id <= 0) return null;
-  const r = replyStmt.run({ id, reply: reply.slice(0, 4000), by: by.slice(0, 32), now });
+  const r = replyStmt.run({
+    id,
+    reply: encryptDbText(reply.slice(0, 4000)),
+    by: by.slice(0, 32),
+    now,
+  });
   return r.changes > 0 ? findTicketById(id) : null;
 }
 

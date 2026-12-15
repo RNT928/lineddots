@@ -42,6 +42,10 @@
 #   # fill in the tunnel tokens and your secrets
 #   docker compose up -d --build
 #
+# A small `updater` container (Watchtower) watches only the db container's image
+# label and recreates db when a new lined-db image is published. It mounts the
+# Docker socket; the app containers use their own in-process supervisor.
+#
 # One tunnel per container, and never two containers on one tunnel: Cloudflare
 # picks a connector, not a machine, so a request can land where the work is not.
 #
@@ -52,10 +56,12 @@
 name: lined
 
 x-tailed: &lined-env
-  # Every app container shares the store and the node secret.
+  # Every app container shares the store, the node secret and the field key.
   DATABASE_URL: postgres://lined:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/lined
   # The server derives the cookie domain and all origins from lineddots.win.
   LINED_NODE_SECRET: ${LINED_NODE_SECRET:?set LINED_NODE_SECRET (16+ chars)}
+  # Encrypts selected sensitive columns (see server/db-crypto.ts).
+  LINED_DB_ENCRYPTION_KEY: ${LINED_DB_ENCRYPTION_KEY:?set LINED_DB_ENCRYPTION_KEY (32+ chars)}
 
 services:
   db:
@@ -64,6 +70,8 @@ services:
       dockerfile: db.Dockerfile
     image: ghcr.io/lineddots/lined-db:latest
     restart: unless-stopped
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
     environment:
       POSTGRES_USER: lined
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -329,6 +337,17 @@ services:
       timeout: 5s
       start_period: 60s
       retries: 3
+
+  # Pulls a new lined-db:latest image and recreates only the labeled db service.
+  updater:
+    image: ghcr.io/nicholas-fedor/watchtower:1.23.2
+    restart: unless-stopped
+    environment:
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_POLL_INTERVAL: "300"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   lined-db:
