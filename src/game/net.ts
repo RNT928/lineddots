@@ -1685,6 +1685,7 @@ export type PartyMember = {
   leader: boolean;
   online: boolean;
   inMatch: boolean;
+  looks?: Loadout; // equipped Looks, so party members can stand in the menu
 };
 export type PartyState = { id: string; leader: string; members: PartyMember[] };
 export type PartyInviteInfo = { id: string; from: string; size: number };

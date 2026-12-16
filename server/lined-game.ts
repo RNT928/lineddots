@@ -96,7 +96,7 @@ import {
   titleById,
 } from '../src/game/cosmetics';
 import type { Loadout, Look } from '../src/game/items/types';
-import { addStrangeKills, resolveEquipped, resolveTokens } from './economy';
+import { addStrangeKills, looksFor, resolveEquipped, resolveTokens } from './economy';
 import {
   encodeState,
   decodePos,
@@ -1296,6 +1296,7 @@ export function attachLinedWs(wss: WebSocketServer) {
         leader: m.accountId === party.leaderId,
         online: recs.length > 0,
         inMatch: recs.some((c) => c.roomId !== null || c.spectating !== null),
+        looks: looksFor(m.accountId),
       };
     }),
   });

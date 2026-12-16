@@ -37,7 +37,7 @@ import { WeeklyChallengeModal } from './panels/WeeklyChallenge';
 import { AdminModal } from './panels/AdminPanel';
 import { fmtChallengeTime, type WeeklyChallengeMe } from './panels/shared';
 import { MenuBackdropView } from './menu/MenuBackdropView';
-import type { HeroLoadout } from './menu/menu-hero';
+import type { HeroLoadout, HeroPartyMember } from './menu/menu-hero';
 import { ProfileBlock } from './menu/ProfileBlock';
 import { FrontDoors } from './menu/FrontDoors';
 import { AccountMenu } from './menu/AccountMenu';
@@ -4029,8 +4029,10 @@ function Lobby({
   const refreshMeta = useCallback(() => setRefreshTick((t) => t + 1), []);
 
   // What your combatant wears in the menu (reacts as the Locker changes it).
+  const youName = account?.username ?? (settings.playerName || 'Guest');
   const heroLoadout = useMemo<HeroLoadout>(
     () => ({
+      name: youName,
       seed: settings.playerName || 'you',
       hat: settings.hat,
       unusual: settings.unusual,
@@ -4038,7 +4040,17 @@ function Lobby({
       emote: settings.emote,
       looks: settings.looks,
     }),
-    [settings.playerName, settings.hat, settings.unusual, settings.railgunFinish, settings.emote, settings.looks],
+    [youName, settings.playerName, settings.hat, settings.unusual, settings.railgunFinish, settings.emote, settings.looks],
+  );
+  // Other party members stand beside your combatant in the menu backdrop.
+  const partyHeroes = useMemo<HeroPartyMember[]>(
+    () =>
+      party
+        ? party.members
+            .filter((m) => m.name !== youName)
+            .map((m) => ({ name: m.name, looks: m.looks }))
+        : [],
+    [party, youName],
   );
   // Career Road try-on: your loadout, with the previewed reward swapped in.
   const roadLoadout = useMemo(
@@ -4159,6 +4171,7 @@ function Lobby({
         bloomScale={settings.bloomIntensity ?? 0.8}
         onMap={onBackdropMap}
         hero={heroLoadout}
+        party={partyHeroes}
         heroSlot={heroSlotRef}
         heroHover={heroHover && !modalOpen}
       />

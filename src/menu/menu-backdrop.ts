@@ -17,7 +17,7 @@ import * as ENG from '@lined/engine';
 import { applyMapShadowFlags, createRenderer, createScene, PostFxPipeline } from '../game/renderer';
 import { buildMapMesh, mapById, MAPS, rayAabb, type ArenaMap } from '../game/map';
 import type { AABB, Vec3 } from '../game/types';
-import { MenuHero, type HeroFrame, type HeroLoadout } from './menu-hero';
+import { MenuHero, type HeroFrame, type HeroLoadout, type HeroPartyMember } from './menu-hero';
 
 // The rotation (the practice range is the one bright, empty room — skip it).
 export const BACKDROP_MAPS: readonly string[] = ['reactor', 'causeway', 'lounge', 'nuketown', 'containeryard', 'derrick'];
@@ -42,6 +42,8 @@ export type BackdropOptions = {
   onMap?: (id: string, name: string) => void;
   // Your combatant in the foreground (see menu-hero.ts); null = arena only.
   hero?: HeroLoadout | null;
+  // Other party members who stand beside your combatant.
+  party?: readonly HeroPartyMember[];
 };
 
 /* ── Shot planning ──────────────────────────────────────────────────────── */
@@ -439,6 +441,7 @@ export class MenuBackdrop {
   private readonly look = new ENG.Vector3();
   private hero: MenuHero | null = null;
   private heroLoadout: HeroLoadout | null = null;
+  private party: HeroPartyMember[] = [];
   private heroFrame: HeroFrame | null = null;
   private heroHover = false;
   private readonly rand = mulberry((Date.now() & 0xffff) ^ 0x9e37);
@@ -471,6 +474,7 @@ export class MenuBackdrop {
     this.mapIndex = start >= 0 ? start : Math.floor(this.rand() * this.maps.length);
     this.stage.overlay = (renderer) => this.hero?.render(renderer);
     this.heroLoadout = opts.hero ?? null;
+    this.party = [...(opts.party ?? [])];
     this.resize();
     this.enterMap(this.maps[this.mapIndex]);
     // Start part-way into the shot so the first frame is already mid-move.
@@ -521,6 +525,13 @@ export class MenuBackdrop {
     this.redrawIfIdle();
   }
 
+  // Party members beside the hero (empty = solo). Re-frames the group.
+  setParty(members: readonly HeroPartyMember[]) {
+    this.party = [...members];
+    this.hero?.setParty(members);
+    this.redrawIfIdle();
+  }
+
   // Where the hero stands (canvas CSS px); null or tiny = hidden.
   setHeroFrame(frame: HeroFrame | null) {
     this.heroFrame = frame;
@@ -544,7 +555,7 @@ export class MenuBackdrop {
     const f = this.heroFrame;
     if (!f || f.w < 2 || f.h < 2) return;
     const env = (this.stage.scene.environment as ENG.Texture | null) ?? null;
-    const hero = new MenuHero(this.heroLoadout, env, { still: this.still });
+    const hero = new MenuHero(this.heroLoadout, env, { still: this.still, party: this.party });
     hero.onDirty = () => this.redrawIfIdle();
     hero.setFrame(f);
     hero.setHover(this.heroHover);

@@ -20,20 +20,28 @@ import { CharacterAnimator } from '../game/character-anim';
 import { Character, skinColorFor } from '../game/character/character';
 import { dyeById } from '../game/dyes';
 import { attachRailgun, disposeRailgun } from '../game/character/gun';
-import { emoteById, railgunFinishById } from '../game/cosmetics';
+import { emoteById, nameColorById, railgunFinishById } from '../game/cosmetics';
 import { emoteClip } from '../game/emotes';
 import { WornHat } from '../game/hats';
 import { B } from '../game/character/rig';
+import { looksToLegacy } from '../game/look-runtime';
 import { unusualKindOf } from '../game/wearables';
 import type { Loadout } from '../game/items/types';
 
 export type HeroLoadout = {
+  name?: string; // display name on the floating nameplate
   seed: string; // player name → armour colour (same pick every other view makes)
   hat: string;
   unusual: string;
   railgunFinish: string;
   emote: string;
   looks?: Loadout; // v3: hat/face/back + unusual + tint/festive (overrides hat/unusual)
+};
+
+// Another party member, shown standing beside your combatant.
+export type HeroPartyMember = {
+  name: string;
+  looks?: Loadout;
 };
 
 // Where the hero stands: a rect in canvas CSS pixels plus the canvas size.
@@ -49,6 +57,7 @@ export function sameLoadout(a: HeroLoadout | null, b: HeroLoadout | null): boole
   if (a === b) return true;
   if (!a || !b) return false;
   return (
+    a.name === b.name &&
     a.seed === b.seed &&
     a.hat === b.hat &&
     a.unusual === b.unusual &&
@@ -74,8 +83,97 @@ const BODY_M = 1.9; // helmet-crown height in metres (what HERO_HEIGHT measures)
 const FOOT_REST_Y = 0.095; // planted ankle height (rig rest)
 const HOVER_HZ = 7;
 
+// Floating nameplate (name + cyan "You"), drawn as a crisp camera-facing sprite.
+const PLATE_Y = 2.28;
+const PLATE_FONT = '700 52px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+const PLATE_TAG_FONT = '700 38px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+const PLATE_BOX_H = 92;
+const PLATE_CANVAS_H = 148;
+const PLATE_WORLD_BOX_H = 0.26; // visible pill height in metres
+const PLATE_GAP = 14;
+
 const ORIGIN = new ENG.Vector3();
 const RIM_COLOR = new ENG.Color(0xc9f4ff);
+
+type Plate = { sprite: ENG.Sprite; tex: ENG.CanvasTexture; mat: ENG.SpriteMaterial };
+
+type Companion = {
+  member: HeroPartyMember;
+  holder: ENG.Group;
+  character: Character;
+  anim: CharacterAnimator;
+  hat: WornHat;
+  gun: ENG.Group | null;
+  plate: Plate | null;
+  shadow: ENG.Mesh;
+  shadowGeo: ENG.CircleGeometry;
+  shadowMat: ENG.MeshBasicMaterial;
+  shadowTex: ENG.CanvasTexture | null;
+  color: ENG.Color;
+  baseRot: number;
+  spawn: number; // 0 → 1 materialise-in (frame-rate independent)
+};
+
+function makePlate(name: string, color: string, you: boolean): Plate | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.font = PLATE_FONT;
+  const nameW = Math.ceil(ctx.measureText(name).width);
+  ctx.font = PLATE_TAG_FONT;
+  const youW = you ? Math.ceil(ctx.measureText('You').width) : 0;
+  const gap = you ? PLATE_GAP : 0;
+  const padX = 30;
+  const boxW = Math.max(84, nameW + gap + youW + padX * 2);
+  canvas.width = Math.ceil(boxW + 8);
+  canvas.height = PLATE_CANVAS_H;
+  const x = 4;
+  const y = (PLATE_CANVAS_H - PLATE_BOX_H) / 2;
+  const r = 22;
+  const right = x + boxW;
+  const bottom = y + PLATE_BOX_H;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(right, y, right, bottom, r);
+  ctx.arcTo(right, bottom, x, bottom, r);
+  ctx.arcTo(x, bottom, x, y, r);
+  ctx.arcTo(x, y, right, y, r);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(8, 11, 18, 0.82)';
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(160, 190, 230, 0.24)';
+  ctx.stroke();
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  const startX = (canvas.width - (nameW + gap + youW)) / 2;
+  const midY = PLATE_CANVAS_H / 2 + 2;
+  ctx.font = PLATE_FONT;
+  ctx.fillStyle = color;
+  ctx.fillText(name, startX, midY);
+  if (you) {
+    ctx.font = PLATE_TAG_FONT;
+    ctx.fillStyle = '#67e8f9';
+    ctx.fillText('You', startX + nameW + gap, midY + 2);
+  }
+  const tex = new ENG.CanvasTexture(canvas);
+  tex.colorSpace = ENG.SRGBColorSpace;
+  tex.minFilter = ENG.LinearFilter;
+  tex.magFilter = ENG.LinearFilter;
+  tex.generateMipmaps = false;
+  const mat = new ENG.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const sprite = new ENG.Sprite(mat);
+  const scaleH = (PLATE_WORLD_BOX_H * PLATE_CANVAS_H) / PLATE_BOX_H;
+  sprite.scale.set((scaleH * canvas.width) / PLATE_CANVAS_H, scaleH, 1);
+  sprite.renderOrder = 10;
+  return { sprite, tex, mat };
+}
 
 // Soft radial falloff (white → transparent) for the pad glow + contact shadow.
 function radialTexture(stops: [number, number][]): ENG.CanvasTexture | null {
@@ -115,11 +213,17 @@ export class MenuHero {
   private readonly ringMat: ENG.MeshBasicMaterial;
   private readonly poolMat: ENG.MeshBasicMaterial;
   private readonly haloMat: ENG.MeshBasicMaterial;
+  private readonly halo: ENG.Mesh;
+  private selfPlate: Plate | null = null;
+  private companions: Companion[] = [];
+  private party: HeroPartyMember[] = [];
+  private bounds = { minX: -0.62, maxX: 0.62 }; // group extent in world metres
   private readonly owned: { geo: ENG.BufferGeometry[]; mat: ENG.Material[]; tex: ENG.Texture[] } = {
     geo: [],
     mat: [],
     tex: [],
   };
+  private readonly still: boolean;
   private frame: HeroFrame | null = null;
   private t = 0;
   private spawn = 0; // 0 → 1 materialise
@@ -132,8 +236,13 @@ export class MenuHero {
   private gunVisibleTo = true;
   private disposed = false;
 
-  constructor(loadout: HeroLoadout, env: ENG.Texture | null, opts: { still?: boolean } = {}) {
+  constructor(
+    loadout: HeroLoadout,
+    env: ENG.Texture | null,
+    opts: { still?: boolean; party?: readonly HeroPartyMember[] } = {},
+  ) {
     this.loadout = { ...loadout };
+    this.still = !!opts.still;
     this.color.set(heroColor(loadout));
     const scene = this.scene;
     scene.environment = env; // the arena's PMREM room (owned + freed by the stage)
@@ -173,7 +282,7 @@ export class MenuHero {
       toneMapped: false,
     });
     const haloGeo = new ENG.PlaneGeometry(5.6, 5.2);
-    const halo = new ENG.Mesh(haloGeo, this.haloMat);
+    const halo = (this.halo = new ENG.Mesh(haloGeo, this.haloMat));
     halo.position.set(0, 1.05, -1.4);
     halo.renderOrder = -2;
     scene.add(halo);
@@ -245,6 +354,9 @@ export class MenuHero {
     }
     this.gun = attachRailgun(this.character, railgunFinishById(loadout.railgunFinish).data);
     this.applyColor();
+    this.party = [...(opts.party ?? [])];
+    this.refreshSelfPlate();
+    this.syncParty();
 
     if (opts.still) {
       // One settled idle pose: no entrance, no emote.
@@ -296,30 +408,196 @@ export class MenuHero {
       this.gun = attachRailgun(this.character, railgunFinishById(l.railgunFinish).data);
       this.gun.visible = vis;
     }
+    if ((l.name ?? l.seed) !== (prev.name ?? prev.seed)) {
+      this.refreshSelfPlate();
+      this.syncParty();
+    }
     // Show off the new look: the emote comes round again soon after.
     if (Number.isFinite(this.emoteTimer) && this.emoteLeft <= 0) this.emoteTimer = Math.min(this.emoteTimer, 1.2);
   }
 
+  /* ── Party members beside the hero ─────────────────────────────────── */
+
+  setParty(members: readonly HeroPartyMember[]) {
+    if (this.disposed) return;
+    this.party = [...members];
+    this.syncParty();
+  }
+
+  private selfName(): string {
+    return this.loadout.name || this.loadout.seed || 'You';
+  }
+
+  private refreshSelfPlate() {
+    if (this.selfPlate) {
+      this.scene.remove(this.selfPlate.sprite);
+      this.selfPlate.mat.dispose();
+      this.selfPlate.tex.dispose();
+      this.selfPlate = null;
+    }
+    const plate = makePlate(this.selfName(), '#ffffff', true);
+    if (!plate) return;
+    plate.sprite.position.set(0, PLATE_Y, 0);
+    this.scene.add(plate.sprite);
+    this.selfPlate = plate;
+  }
+
+  private syncParty() {
+    const self = this.selfName();
+    const next = this.party.filter((m) => m && m.name && m.name !== self).slice(0, 7);
+    const prev = new Map(this.companions.map((c) => [c.member.name, c]));
+    const ordered: Companion[] = [];
+    for (const m of next) {
+      let c = prev.get(m.name);
+      if (c && JSON.stringify(c.member.looks ?? null) !== JSON.stringify(m.looks ?? null)) {
+        this.dropCompanion(c);
+        c = undefined;
+      }
+      if (c) c.member = m;
+      else c = this.makeCompanion(m);
+      if (c) {
+        ordered.push(c);
+        prev.delete(m.name);
+      }
+    }
+    for (const c of prev.values()) this.dropCompanion(c);
+    this.companions = ordered;
+    this.layoutParty();
+    this.halo.visible = ordered.length === 0;
+    this.applyFrame();
+    this.onDirty?.();
+  }
+
+  private makeCompanion(member: HeroPartyMember): Companion {
+    const legacy = looksToLegacy(member.looks ?? {});
+    const holder = new ENG.Group();
+    const character = new Character({ colorHex: skinColorFor(member.name), castShadow: false });
+    character.wearDye(dyeById(member.looks?.dye?.d), skinColorFor(member.name));
+    holder.add(character.root);
+    holder.rotation.y = FACE_CAMERA + REST_YAW;
+    const anim = new CharacterAnimator(character, { driveYaw: false, holdGun: true });
+    const hat = new WornHat(character.sockets.headTop);
+    const gear = hat.gear;
+    if (gear && member.looks) {
+      gear.setLook('hat', member.looks.hat ?? null);
+      gear.setLook('face', member.looks.face ?? null);
+      gear.setLook('back', member.looks.back ?? null);
+      gear.setUnusual(unusualKindOf(member.looks.hat ?? null));
+    } else {
+      void hat.setHat(legacy.hat).then(() => this.onDirty?.());
+      hat.setUnusual(legacy.unusual);
+    }
+    const gun = attachRailgun(character, railgunFinishById(legacy.railgunFinish).data);
+    for (let i = 0; i < 8; i++) anim.update({ dt: 0.1, yaw: 0, pitch: AIM_PITCH, pos: ORIGIN });
+    const plate = makePlate(member.name, nameColorById(legacy.nameColor).color, false);
+    if (plate) this.scene.add(plate.sprite);
+    // Soft contact shadow on the floor, same falloff as the hero's own.
+    const shadowTex = radialTexture([
+      [0, 0.7],
+      [0.5, 0.38],
+      [1, 0],
+    ]);
+    const shadowGeo = new ENG.CircleGeometry(0.42, 32);
+    const shadowMat = new ENG.MeshBasicMaterial({
+      color: 0x000000,
+      map: shadowTex,
+      transparent: true,
+      opacity: 0.7,
+      depthWrite: false,
+    });
+    const shadow = new ENG.Mesh(shadowGeo, shadowMat);
+    shadow.rotation.x = -Math.PI / 2;
+    this.scene.add(shadow);
+    this.scene.add(holder);
+    const color = new ENG.Color(dyeById(member.looks?.dye?.d)?.a ?? skinColorFor(member.name));
+    const spawn = this.still ? 1 : 0;
+    if (!this.still) character.setGlow(1.4, color);
+    return { member, holder, character, anim, hat, gun, plate, shadow, shadowGeo, shadowMat, shadowTex, color, baseRot: FACE_CAMERA + REST_YAW, spawn };
+  }
+
+  private layoutParty() {
+    let minX = -0.62;
+    let maxX = 0.62;
+    this.companions.forEach((c, i) => {
+      const side = i % 2 === 0 ? 1 : -1;
+      const slot = Math.floor(i / 2) + 1;
+      const x = side * (0.88 + (slot - 1) * 0.76);
+      const z = -0.4 * slot;
+      c.holder.position.set(x, 0, z);
+      c.baseRot = FACE_CAMERA + (side > 0 ? -0.36 : 0.24);
+      c.holder.rotation.y = c.baseRot;
+      if (c.plate) c.plate.sprite.position.set(x, PLATE_Y, z);
+      c.shadow.position.set(x, 0.004, z);
+      const half = c.plate ? Math.max(0.48, c.plate.sprite.scale.x / 2) : 0.48;
+      minX = Math.min(minX, x - half);
+      maxX = Math.max(maxX, x + half);
+    });
+    const selfHalf = this.selfPlate ? Math.max(0.5, this.selfPlate.sprite.scale.x / 2) : 0.62;
+    minX = Math.min(minX, -selfHalf);
+    maxX = Math.max(maxX, selfHalf);
+    this.bounds = { minX, maxX };
+  }
+
+  private dropCompanion(c: Companion) {
+    this.scene.remove(c.holder);
+    if (c.plate) {
+      this.scene.remove(c.plate.sprite);
+      c.plate.mat.dispose();
+      c.plate.tex.dispose();
+    }
+    this.scene.remove(c.shadow);
+    c.shadowGeo.dispose();
+    c.shadowMat.dispose();
+    c.shadowTex?.dispose();
+    disposeRailgun(c.gun);
+    c.hat.dispose();
+    c.anim.dispose();
+    c.character.dispose();
+  }
+
   setFrame(frame: HeroFrame | null) {
     this.frame = frame;
+    this.applyFrame();
+  }
+
+  // Scale: the body stands HERO_HEIGHT of the viewport tall (never wider
+  // than its slot allows); centred in the slot, the pad's lip on its floor.
+  // In a party the whole group is framed, still inside the slot.
+  private applyFrame() {
+    const frame = this.frame;
     if (!frame || frame.w < 2 || frame.h < 2) return;
-    // Scale: the body stands HERO_HEIGHT of the viewport tall (never wider
-    // than its slot allows); centred in the slot, the pad's lip on its floor.
-    const ppm = Math.min((frame.vh * HERO_HEIGHT) / BODY_M, frame.w / 1.15, frame.h / (BODY_M + 0.45));
     const span = SPAN_TOP - SPAN_BOTTOM;
-    const h = span * ppm;
-    const w = h * 0.8;
     const floor = frame.y + frame.h; // pad lip (SPAN_BOTTOM) sits here
-    const f = { x: frame.x + frame.w / 2 - w / 2, y: floor - h, w, h };
+    let w: number;
+    let h: number;
+    let offsetX: number;
+    let centerX = 0;
+    if (this.companions.length === 0) {
+      const ppm = Math.min((frame.vh * HERO_HEIGHT) / BODY_M, frame.w / 1.15, frame.h / (BODY_M + 0.45));
+      h = span * ppm;
+      w = h * 0.8;
+      offsetX = frame.x + frame.w / 2 - w / 2;
+    } else {
+      const worldW = Math.max(1.15, this.bounds.maxX - this.bounds.minX + 0.16);
+      centerX = (this.bounds.minX + this.bounds.maxX) / 2;
+      const ppm = Math.min(
+        (frame.vh * HERO_HEIGHT) / BODY_M,
+        frame.h / (BODY_M + 0.45),
+        frame.w / worldW,
+      );
+      h = span * ppm;
+      w = Math.max(h * 0.8, worldW * ppm);
+      offsetX = frame.x + frame.w / 2 - w / 2;
+    }
     const cam = this.camera;
     const dist = span / 2 / Math.tan(ENG.MathUtils.degToRad(FOV / 2));
     const midY = (SPAN_TOP + SPAN_BOTTOM) / 2;
     cam.fov = FOV;
-    cam.aspect = f.w / f.h;
-    cam.position.set(0, midY, dist);
-    cam.lookAt(0, midY, 0);
+    cam.aspect = w / h;
+    cam.position.set(centerX, midY, dist);
+    cam.lookAt(centerX, midY, 0);
     // The frame is the camera's "full" image; the canvas is a window onto it.
-    cam.setViewOffset(f.w, f.h, -f.x, -f.y, Math.max(1, frame.vw), Math.max(1, frame.vh));
+    cam.setViewOffset(w, h, -offsetX, -(floor - h), Math.max(1, frame.vw), Math.max(1, frame.vh));
     cam.updateMatrixWorld();
   }
 
@@ -375,6 +653,17 @@ export class MenuHero {
 
     this.anim.update({ dt, yaw: 0, pitch: AIM_PITCH, pos: ORIGIN });
     this.hat.update(dt);
+    this.companions.forEach((c, i) => {
+      if (c.spawn < 1) {
+        c.spawn = Math.min(1, c.spawn + dt / SPAWN_SECONDS);
+        const e = 1 - c.spawn;
+        c.character.setGlow(1.4 * e * e, c.color);
+        c.holder.position.y = -0.07 * e * e * e;
+      }
+      c.holder.rotation.y = c.baseRot + Math.sin((this.t + i * 1.7) * 0.33) * 0.03;
+      c.anim.update({ dt, yaw: 0, pitch: AIM_PITCH, pos: ORIGIN });
+      c.hat.update(dt);
+    });
     this.trackShadow();
   }
 
@@ -407,6 +696,14 @@ export class MenuHero {
     this.gun = null;
     this.anim.dispose();
     this.character.dispose();
+    for (const c of this.companions) this.dropCompanion(c);
+    this.companions = [];
+    if (this.selfPlate) {
+      this.scene.remove(this.selfPlate.sprite);
+      this.selfPlate.mat.dispose();
+      this.selfPlate.tex.dispose();
+      this.selfPlate = null;
+    }
     this.owned.geo.forEach((g) => g.dispose());
     this.owned.mat.forEach((m) => m.dispose());
     this.owned.tex.forEach((t) => t.dispose());

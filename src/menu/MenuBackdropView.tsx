@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { MenuBackdrop } from './menu-backdrop';
-import type { HeroLoadout } from './menu-hero';
+import type { HeroLoadout, HeroPartyMember } from './menu-hero';
 
 // React host for the live 3D menu backdrop. The engine module (and Three.js
 // with it) is imported lazily, so the landing page can mount this without
@@ -22,6 +22,7 @@ export function MenuBackdropView({
   className = '',
   onMap,
   hero = null,
+  party = [],
   heroSlot,
   heroHover = false,
   heroEmote = 0,
@@ -34,6 +35,7 @@ export function MenuBackdropView({
   className?: string;
   onMap?: (id: string, name: string) => void;
   hero?: HeroLoadout | null;
+  party?: readonly HeroPartyMember[]; // other party members standing beside the hero
   heroSlot?: RefObject<HTMLElement | null>;
   heroHover?: boolean;
   heroEmote?: number;
@@ -46,6 +48,7 @@ export function MenuBackdropView({
   const activeRef = useRef(active);
   const onMapRef = useRef(onMap);
   const heroRef = useRef(hero);
+  const partyRef = useRef(party);
   const hoverRef = useRef(heroHover);
   const bloomRef = useRef(bloomScale);
   const [ready, setReady] = useState(false);
@@ -73,6 +76,7 @@ export function MenuBackdropView({
               startMap: pinned,
               onMap: (id, name) => onMapRef.current?.(id, name),
               hero: heroRef.current,
+              party: partyRef.current,
             });
             backdropRef.current = bd;
             if (import.meta.env.DEV) (window as unknown as { __menuBackdrop?: MenuBackdrop }).__menuBackdrop = bd;
@@ -107,6 +111,11 @@ export function MenuBackdropView({
     heroRef.current = hero;
     backdropRef.current?.setHero(hero);
   }, [hero, ready]);
+
+  useEffect(() => {
+    partyRef.current = party;
+    backdropRef.current?.setParty(party);
+  }, [party, ready]);
 
   useEffect(() => {
     hoverRef.current = heroHover;
