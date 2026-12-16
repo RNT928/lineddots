@@ -177,29 +177,32 @@ export const Vitals = memo(function Vitals({
   return (
     <>
       <div className='pointer-events-none absolute bottom-5 left-5 flex flex-col gap-1.5'>
-        <div className='hud-panel flex items-end gap-2 px-3 py-2'>
-          <span className='font-display text-[32px] leading-none tabular-nums' style={{ color: tone }}>
+        <div
+          className='hud-plate clip-deck-sm flex items-end gap-2.5 border-l-[3px] px-3.5 pb-1.5 pt-2'
+          style={{ borderLeftColor: tone }}
+        >
+          <span className='font-display text-[36px] font-bold leading-none tabular-nums' style={{ color: tone }}>
             {hp}
           </span>
-          <span className='pb-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/45'>
+          <span className='pb-1 font-display text-[13px] font-bold uppercase tracking-[0.14em] text-white/50'>
             Health
           </span>
         </div>
-        <div className='h-[5px] w-[168px] overflow-hidden rounded-sm bg-white/10'>
+        <div className='h-[6px] w-[180px] overflow-hidden bg-black/60'>
           <div
-            className='h-full rounded-sm transition-[width] duration-150'
+            className='h-full transition-[width] duration-150'
             style={{ width: `${pct}%`, background: tone }}
           />
         </div>
       </div>
       {/* Sits above the rail/dash/air pips in the bottom-right corner. */}
-      <div className='pointer-events-none absolute bottom-[88px] right-6 hud-panel px-3 py-2 text-right'>
-        <div className='font-display text-[14px] uppercase tracking-[0.08em] text-white/85'>
+      <div className='pointer-events-none absolute bottom-[88px] right-6 hud-plate clip-deck-sm px-3.5 py-2.5 text-right'>
+        <div className='font-display text-[16px] font-bold uppercase leading-none tracking-[0.06em] text-white/90'>
           {held}
         </div>
         {guardOn && (
           <div
-            className={`ml-auto mt-1 w-fit border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.16em] ${
+            className={`ml-auto mt-1 w-fit border px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-[0.12em] ${
               melee === 'shield' ? 'border-amber-300/60 text-amber-200' : 'border-cyan-300/60 text-cyan-200'
             }`}
           >
@@ -207,30 +210,32 @@ export const Vitals = memo(function Vitals({
           </div>
         )}
         {gunSlot && (
-          <div className='mt-0.5 flex items-baseline justify-end gap-1 font-mono text-[11px] tabular-nums leading-none'>
-            <span className={ammo === 0 ? 'text-rose-300' : low ? 'text-amber-300' : 'text-white/80'}>
+          <div className='mt-1 flex items-baseline justify-end gap-1 font-display tabular-nums leading-none'>
+            <span
+              className={`text-[30px] font-bold ${ammo === 0 ? 'text-rose-300' : low ? 'text-amber-300' : 'text-white'}`}
+            >
               {ammo}
             </span>
-            <span className='text-white/30'>/ {magSize}</span>
+            <span className='text-[14px] font-semibold text-white/40'>/ {magSize}</span>
           </div>
         )}
         {reloading && (
-          <div className='ml-auto mt-1 h-[3px] w-[104px] overflow-hidden rounded-sm bg-white/10'>
+          <div className='ml-auto mt-1 h-[4px] w-[112px] overflow-hidden bg-white/10'>
             <div
-              className='h-full rounded-sm bg-cyan-300'
+              className='h-full bg-cyan-300'
               style={{ width: `${Math.round(reloadProgress * 100)}%` }}
             />
           </div>
         )}
         {slot === 'utility' && utilityCharges <= 0 && (
-          <div className='ml-auto mt-1 h-[3px] w-[104px] overflow-hidden rounded-sm bg-white/10'>
+          <div className='ml-auto mt-1 h-[4px] w-[112px] overflow-hidden bg-white/10'>
             <div
-              className='h-full rounded-sm bg-amber-300/70'
+              className='h-full bg-amber-300/70'
               style={{ width: `${Math.round(Math.max(0, Math.min(1, utilityRecharge)) * 100)}%` }}
             />
           </div>
         )}
-        <div className='mt-1 grid grid-cols-2 justify-items-end gap-x-2 gap-y-0.5 text-[10px] uppercase tracking-[0.12em]'>
+        <div className='mt-1.5 grid grid-cols-2 justify-items-end gap-x-2.5 gap-y-1 font-display text-[11px] font-semibold uppercase leading-none tracking-[0.06em]'>
           {slots.map((s) => {
             const active = s.id === slot;
             const empty = (s.id === 'utility' && utilityCharges <= 0) || s.broken;
@@ -241,7 +246,7 @@ export const Vitals = memo(function Vitals({
                 className={
                   active
                     ? s.broken
-                      ? 'text-rose-300/80'
+                      ? 'text-rose-300'
                       : 'text-cyan-200'
                     : cooling
                       ? 'text-amber-200/70'
@@ -249,10 +254,17 @@ export const Vitals = memo(function Vitals({
                         ? 'text-rose-300/45'
                         : empty
                           ? 'text-white/20'
-                          : 'text-white/35'
+                          : 'text-white/40'
                 }
               >
-                {s.key} {s.label}
+                <span
+                  className={`mr-1 inline-block px-[3px] ${
+                    active ? 'bg-cyan-300 text-[#03181c]' : 'bg-white/10 text-white/50'
+                  }`}
+                >
+                  {s.key}
+                </span>
+                {s.label}
                 {cooling && <span className='ml-1 tabular-nums text-white/35'>{slotCooldowns[s.id].toFixed(1)}</span>}
               </span>
             );

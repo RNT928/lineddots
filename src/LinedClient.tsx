@@ -2971,9 +2971,11 @@ function clockText(sec: number, decimals = 1): string {
 }
 
 const TrainingStat = ({ label, value, accent }: { label: string; value: string; accent?: string }) => (
-  <div className='flex flex-col items-center px-3'>
-    <span className={`text-xl font-extrabold tabular-nums ${accent ?? 'text-white'}`}>{value}</span>
-    <span className='text-[9px] uppercase tracking-[0.18em] text-white/45'>{label}</span>
+  <div className='flex flex-col items-center px-3.5'>
+    <span className={`font-display text-[24px] font-bold leading-none tabular-nums ${accent ?? 'text-white'}`}>{value}</span>
+    <span className='mt-1 font-display text-[10px] font-semibold uppercase leading-none tracking-[0.14em] text-white/50'>
+      {label}
+    </span>
   </div>
 );
 
@@ -2981,21 +2983,23 @@ const TrainingStat = ({ label, value, accent }: { label: string; value: string; 
 const TrainingPanel = memo(function TrainingPanel({ t, restartKey }: { t: TrainingHud; restartKey: string }) {
   const acc = Math.round(t.accuracy * 100);
   return (
-    <div className='pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 font-mono'>
-      <div className='hud-panel flex items-center gap-1 !border-amber-400/25 px-2 py-2'>
-        <div className='px-3 text-[10px] uppercase leading-tight tracking-[0.18em] text-amber-300/90'>
+    <div className='pointer-events-none absolute left-1/2 top-4 -translate-x-1/2'>
+      <div className='hud-plate clip-deck-sm flex items-stretch border-l-[3px] border-l-amber-300 px-1 py-2.5'>
+        <div className='flex flex-col justify-center px-3.5 font-display text-[12px] font-bold uppercase leading-[1.05] tracking-[0.1em] text-amber-300'>
           Free
           <br />
           practice
         </div>
-        <div className='h-8 w-px bg-white/10' />
-        <TrainingStat label='Accuracy' value={`${acc}%`} accent='text-cyan-200' />
-        <TrainingStat label='Streak' value={`${t.streak}`} accent={t.streak >= 5 ? 'text-amber-300' : 'text-white'} />
-        <TrainingStat label='Best' value={`${t.bestStreak}`} />
-        <TrainingStat label='Targets' value={`${t.destroyed}`} />
-        <TrainingStat label='Time' value={clockText(t.elapsed, 0)} />
+        <div className='w-px bg-white/12' />
+        <div className='flex items-center'>
+          <TrainingStat label='Accuracy' value={`${acc}%`} accent='text-cyan-200' />
+          <TrainingStat label='Streak' value={`${t.streak}`} accent={t.streak >= 5 ? 'text-amber-300' : 'text-white'} />
+          <TrainingStat label='Best' value={`${t.bestStreak}`} />
+          <TrainingStat label='Targets' value={`${t.destroyed}`} />
+          <TrainingStat label='Time' value={clockText(t.elapsed, 0)} />
+        </div>
       </div>
-      <div className='mt-1 text-center text-[9px] uppercase tracking-[0.2em] text-white/45'>
+      <div className='mt-1.5 text-center font-display text-[11px] font-semibold uppercase tracking-[0.14em] text-white/65 [text-shadow:0_1px_2px_rgba(0,0,0,0.8)]'>
         {t.result ? `${restartKey} retry ${t.result.name} · or stand on a pad` : `Stand on a pad to start a challenge · ${restartKey} back to the hub`}
       </div>
     </div>
@@ -3008,41 +3012,47 @@ const ChallengePanel = memo(function ChallengePanel({ c, restartKey }: { c: Trai
   const acc = c.shots ? Math.round((c.landed / c.shots) * 100) : 0;
   const best = c.best === null ? '—' : c.kind === 'race' ? `${c.best.toFixed(2)}s` : `${c.best}`;
   return (
-    <div className='pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 font-mono'>
-      <div className={`hud-panel flex items-center gap-1 px-2 py-2 ${accent.border}`}>
-        <div className={`px-3 text-[10px] uppercase leading-tight tracking-[0.18em] ${accent.text}`}>
+    <div className='pointer-events-none absolute left-1/2 top-4 -translate-x-1/2'>
+      <div className={`hud-plate clip-deck-sm flex items-stretch border-l-[3px] px-1 py-2.5 ${accent.border}`}>
+        <div className={`flex flex-col justify-center px-3.5 font-display text-[12px] font-bold uppercase leading-[1.05] tracking-[0.1em] ${accent.text}`}>
           {c.name}
           <br />
-          <span className='text-white/45'>{c.kind === 'aim' ? 'time left' : 'time'}</span>
+          <span className='font-semibold text-white/45'>{c.kind === 'aim' ? 'time left' : 'time'}</span>
         </div>
-        <div className='h-8 w-px bg-white/10' />
-        <div className='flex min-w-[6.5rem] flex-col items-center px-3'>
-          <span className={`text-3xl font-extrabold tabular-nums ${c.kind === 'aim' && c.time <= 5 && c.phase === 'running' ? 'text-rose-300' : 'text-white'}`}>
+        <div className='w-px bg-white/12' />
+        <div className='flex min-w-[6.5rem] flex-col items-center justify-center px-3'>
+          <span
+            className={`font-display text-[36px] font-bold leading-none tabular-nums ${
+              c.kind === 'aim' && c.time <= 5 && c.phase === 'running' ? 'text-rose-300' : 'text-white'
+            }`}
+          >
             {clockText(c.time)}
           </span>
         </div>
-        <div className='h-8 w-px bg-white/10' />
-        {c.kind === 'aim' ? (
-          <>
-            <TrainingStat label='Hits' value={`${c.hits}`} accent={accent.text} />
-            <TrainingStat label='Accuracy' value={`${acc}%`} accent='text-cyan-200' />
-            <TrainingStat label='Streak' value={`${c.streak}`} accent={c.streak >= 5 ? 'text-amber-300' : 'text-white'} />
-            {c.missed !== null && <TrainingStat label='Missed' value={`${c.missed}`} accent={c.missed ? 'text-rose-300' : 'text-white/60'} />}
-          </>
-        ) : (
-          <>
-            <TrainingStat label='Gate' value={`${c.gate}/${c.gates}`} accent={accent.text} />
-            <TrainingStat
-              label='Split'
-              value={c.split === null ? '—' : `${c.split > 0 ? '+' : c.split < 0 ? '−' : '±'}${Math.abs(c.split).toFixed(2)}`}
-              accent={c.split === null ? 'text-white/60' : c.split <= 0 ? 'text-emerald-300' : 'text-rose-300'}
-            />
-            {c.targetsLeft !== null && <TrainingStat label='Targets' value={`${c.targetsLeft}`} accent={c.targetsLeft === 0 ? 'text-emerald-300' : 'text-white'} />}
-          </>
-        )}
-        <TrainingStat label='Best' value={best} />
+        <div className='w-px bg-white/12' />
+        <div className='flex items-center'>
+          {c.kind === 'aim' ? (
+            <>
+              <TrainingStat label='Hits' value={`${c.hits}`} accent={accent.text} />
+              <TrainingStat label='Accuracy' value={`${acc}%`} accent='text-cyan-200' />
+              <TrainingStat label='Streak' value={`${c.streak}`} accent={c.streak >= 5 ? 'text-amber-300' : 'text-white'} />
+              {c.missed !== null && <TrainingStat label='Missed' value={`${c.missed}`} accent={c.missed ? 'text-rose-300' : 'text-white/60'} />}
+            </>
+          ) : (
+            <>
+              <TrainingStat label='Gate' value={`${c.gate}/${c.gates}`} accent={accent.text} />
+              <TrainingStat
+                label='Split'
+                value={c.split === null ? '—' : `${c.split > 0 ? '+' : c.split < 0 ? '−' : '±'}${Math.abs(c.split).toFixed(2)}`}
+                accent={c.split === null ? 'text-white/60' : c.split <= 0 ? 'text-emerald-300' : 'text-rose-300'}
+              />
+              {c.targetsLeft !== null && <TrainingStat label='Targets' value={`${c.targetsLeft}`} accent={c.targetsLeft === 0 ? 'text-emerald-300' : 'text-white'} />}
+            </>
+          )}
+          <TrainingStat label='Best' value={best} />
+        </div>
       </div>
-      <div className='mt-1 text-center text-[9px] uppercase tracking-[0.2em] text-white/45'>
+      <div className='mt-1.5 text-center font-display text-[11px] font-semibold uppercase tracking-[0.14em] text-white/65 [text-shadow:0_1px_2px_rgba(0,0,0,0.8)]'>
         {restartKey} restart{c.kind === 'aim' ? ' · stay on the firing line' : c.targetsLeft !== null ? ' · +2 s per target left standing' : ' · race your ghost'}
       </div>
     </div>

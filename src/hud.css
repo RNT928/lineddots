@@ -403,6 +403,12 @@
 .hud-reduced .hud-panel {
   backdrop-filter: none;
 }
+/* Solid FPS plate for the vitals and training readouts: hard clipped corners
+   (clip-deck-sm), no glass blur. Matches the deck panels. */
+.hud-plate {
+  background: rgba(9, 10, 12, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
 }
 /* Small caps label used on every plate. */
 .hud-kicker {
