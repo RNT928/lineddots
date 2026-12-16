@@ -680,6 +680,16 @@ canvas {
   animation: deck-fade-out 0.14s ease-in both;
   pointer-events: none;
 }
+/* Pause / click-to-play card: fades in when the pointer unlocks, and fades
+   out when the player goes back to the game (LinedClient keeps it mounted
+   for the exit before unmounting). */
+.pause-enter {
+  animation: deck-fade-in 0.2s ease-out both;
+}
+.pause-exit {
+  animation: deck-fade-out 0.16s ease-in both;
+  pointer-events: none;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .deck-modal-enter,
@@ -688,12 +698,15 @@ canvas {
   .deck-backdrop-exit,
   .deck-toast-enter,
   .deck-toast-exit,
+  .pause-enter,
+  .pause-exit,
   .deck-loader-bar::after {
     animation: none;
   }
   .deck-modal-exit,
   .deck-backdrop-exit,
-  .deck-toast-exit {
+  .deck-toast-exit,
+  .pause-exit {
     opacity: 0;
   }
   .deck-skeleton {

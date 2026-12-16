@@ -1147,6 +1147,31 @@ function GameView({
     };
   }, [voteKey, settings.lowSpec]);
 
+  // Pause card visibility: show it whenever the pointer is unlocked and no
+  // other overlay owns the screen. Keep it mounted for the fade-out so the
+  // card fades away when the player goes back to the game (Esc / click).
+  const pauseOn =
+    !hud.locked &&
+    !hud.matchOver &&
+    !hud.vote &&
+    !onlineResults &&
+    !joinError &&
+    !waiting &&
+    !hud.pom &&
+    !rankedResult &&
+    !storyDone;
+  const [pauseMounted, setPauseMounted] = useState(false);
+  useEffect(() => {
+    if (pauseOn) {
+      setPauseMounted(true);
+      return;
+    }
+    if (!pauseMounted) return;
+    const ms = settings.reducedEffects ? 0 : 160;
+    const t = window.setTimeout(() => setPauseMounted(false), ms);
+    return () => window.clearTimeout(t);
+  }, [pauseOn, pauseMounted, settings.reducedEffects]);
+
   // Match's over (results / online results screen): always free the cursor so
   // the buttons are clickable without the player having to hit Esc first.
   useEffect(() => {
@@ -1278,12 +1303,13 @@ function GameView({
           }}
         />
       )}
-      {!hud.locked && !hud.matchOver && !hud.vote && !onlineResults && !joinError && !waiting && !hud.pom && !rankedResult && !storyDone && (
+      {(pauseOn || pauseMounted) && (
         <ClickToPlay
           onPlay={requestPlay}
           onOpenSettings={() => setSettingsOpen(true)}
           onLeave={leave}
           online={config.mode === 'multiplayer'}
+          leaving={!pauseOn}
           // Latest raw push: the slice above re-renders us whenever a field the
           // paused card shows changes (only while unlocked, i.e. while it's shown).
           hud={hudStore.getState()}
@@ -3582,6 +3608,7 @@ function ClickToPlay({
   onOpenSettings,
   onLeave,
   online,
+  leaving,
   hud,
   settings,
   info,
@@ -3591,6 +3618,7 @@ function ClickToPlay({
   onOpenSettings: () => void;
   onLeave: () => void;
   online: boolean;
+  leaving: boolean; // pointer is back: play the fade-out before unmount
   hud: HudState;
   settings: Settings;
   info: HudMatchInfo;
@@ -3616,7 +3644,11 @@ function ClickToPlay({
   // reference: session title, status line, a full-width Back to Game button,
   // icon rows, and the red leave bar. Clicking the blurred arena resumes.
   return (
-    <div className='pointer-events-auto absolute inset-0 z-10 flex text-white'>
+    <div
+      className={`pointer-events-auto absolute inset-0 z-10 flex text-white ${
+        settings.reducedEffects ? '' : leaving ? 'pause-exit' : 'pause-enter'
+      }`}
+    >
       {/* Blurred live arena. Clicking it re-locks the pointer and resumes. */}
       <button
         type='button'
