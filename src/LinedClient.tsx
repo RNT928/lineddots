@@ -1167,7 +1167,7 @@ function GameView({
       return;
     }
     if (!pauseMounted) return;
-    const ms = settings.reducedEffects ? 0 : 160;
+    const ms = settings.reducedEffects ? 0 : PAUSE_EXIT_MS;
     const t = window.setTimeout(() => setPauseMounted(false), ms);
     return () => window.clearTimeout(t);
   }, [pauseOn, pauseMounted, settings.reducedEffects]);
@@ -3578,6 +3578,9 @@ const FpsCounter = memo(function FpsCounter({ fps }: { fps: number }) {
 });
 
 /* ───────────────────────── Click to play / paused ───────────────────────── */
+
+// Must match the .pause-exit animation duration in src/index.css.
+const PAUSE_EXIT_MS = 160;
 
 /* Pause card icons: thin line glyphs in the same 24-grid stroke style. */
 function PauseIcon({ d }: { d: string }) {
