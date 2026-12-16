@@ -479,10 +479,10 @@ export default function LinedClient() {
   // Bumped on every match start so GameView remounts a fresh Game (also for
   // "Play Again" with the same config).
   const [playId, setPlayId] = useState(0);
-  // First-run onboarding (pick a name + a controls primer), shown once.
+  // First-run onboarding (welcome card + startup options), shown once.
   const [showOnboarding, setShowOnboarding] = useState(false);
   // A ?join= invite arriving on the FIRST run is held here until onboarding is
-  // done, so a first-time invitee still sees the controls primer before locking.
+  // done, so a first-time invitee still sees the welcome card before locking.
   const pendingJoinRef = useRef<MatchConfig | null>(null);
 
   // Bumped per match so a late offline-stats reply can't land on a newer one.
@@ -521,7 +521,7 @@ export default function LinedClient() {
       loaded.playerName = `Player-${stamp}`;
     }
     setSettings(loaded);
-    // First visit (no onboarded flag) → show the welcome / name / controls primer.
+    // First visit (no onboarded flag) → show the welcome card.
     const firstRun =
       typeof window !== 'undefined' && !window.localStorage.getItem('lined-onboarded');
     if (firstRun) setShowOnboarding(true);
@@ -563,7 +563,7 @@ export default function LinedClient() {
           pendingMap: true,
         };
         // On a first-run invite, hold the join until onboarding finishes so the
-        // newcomer isn't dropped straight into pointer-lock with no primer.
+        // newcomer isn't dropped straight into pointer-lock with no welcome.
         if (firstRun) pendingJoinRef.current = joinCfg;
         else startMatch(joinCfg);
       }
@@ -620,7 +620,7 @@ export default function LinedClient() {
   const finishOnboarding = useCallback(() => {
     if (typeof window !== 'undefined') window.localStorage.setItem('lined-onboarded', '1');
     setShowOnboarding(false);
-    // A held invite-join now proceeds (the player saw the primer first).
+    // A held invite-join now proceeds (the player saw the welcome first).
     if (pendingJoinRef.current) {
       const cfg = pendingJoinRef.current;
       pendingJoinRef.current = null;
@@ -678,11 +678,12 @@ export default function LinedClient() {
       />
       {showOnboarding && (
         <OnboardingModal
-          accountName={auth.account?.username}
-          onPlayGuest={finishOnboarding}
-          onCreateAccount={() => {
+          reducedMotion={settings.reducedEffects}
+          lowSpec={settings.lowSpec}
+          onSkip={finishOnboarding}
+          onDone={(patch) => {
+            setSettings((s) => ({ ...s, ...patch }));
             finishOnboarding();
-            setLoginOpen(true);
           }}
         />
       )}

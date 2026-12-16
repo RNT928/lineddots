@@ -93,6 +93,8 @@ export function ModalShell({
   className = '',
   panelClassName = '',
   backdrop = 'dim',
+  shape = 'deck',
+  align = 'center',
   dismissOnBackdrop = true,
   openSound = 'modalOpen',
   closeSound = 'modalClose',
@@ -115,7 +117,9 @@ export function ModalShell({
   bodyClassName?: string;
   className?: string;
   panelClassName?: string; // extra classes on the outer (unclipped) dialog panel
-  backdrop?: 'dim' | 'heavy';
+  backdrop?: 'dim' | 'heavy' | 'soft'; // soft = the scene stays visible behind the card
+  shape?: 'deck' | 'round'; // round = soft rounded welcome card instead of the clipped deck panel
+  align?: 'center' | 'left'; // left = card sits left of centre on wide screens (hero stays visible)
   dismissOnBackdrop?: boolean;
   openSound?: UiSoundName | 'none'; // soft whoosh on mount ('none' when the dialog brings its own sting)
   closeSound?: UiSoundName | 'none';
@@ -212,14 +216,21 @@ export function ModalShell({
   const api: ModalApi = { close, closing };
   const body = typeof children === 'function' ? children(api) : children;
   const foot = typeof footer === 'function' ? footer(api) : footer;
-  const hasTitleRow = !!title || !!onClose || !!actions;
+  const round = shape === 'round';
+  const hasTitleRow = !!title || !!actions || (!round && !!onClose);
+  const backdropCls =
+    backdrop === 'heavy' ? 'bg-black/85 backdrop-blur-sm' : backdrop === 'soft' ? 'bg-[#03060e]/45' : 'bg-black/80';
 
   const node = (
-    <div className={`${fixed ? 'fixed' : 'absolute'} inset-0 ${z ?? 'z-20'} flex items-center justify-center p-3 pointer-events-auto`}>
+    <div
+      className={`${fixed ? 'fixed' : 'absolute'} inset-0 ${z ?? 'z-20'} flex items-center ${
+        align === 'left' ? 'justify-center lg:justify-start lg:pl-[min(8vw,7rem)]' : 'justify-center'
+      } p-3 pointer-events-auto`}
+    >
       <div
         aria-hidden='true'
         onMouseDown={dismissOnBackdrop && onClose ? close : undefined}
-        className={`absolute inset-0 ${backdrop === 'heavy' ? 'bg-black/85 backdrop-blur-sm' : 'bg-black/80'} ${
+        className={`absolute inset-0 ${backdropCls} ${
           closing ? 'deck-backdrop-exit' : 'deck-backdrop-enter'
         }`}
       />
@@ -233,11 +244,19 @@ export function ModalShell({
         className={`relative flex max-h-[92vh] ${width ?? MODAL_SIZE[size]} max-w-[94vw] flex-col text-white outline-none ${
           closing ? 'deck-modal-exit' : 'deck-modal-enter'
         } ${panelClassName}`}
-        style={{ boxShadow: `0 0 60px -12px ${t.glow}` }}
+        style={{
+          boxShadow: round ? '0 28px 90px -18px rgba(0,0,0,0.85)' : `0 0 60px -12px ${t.glow}`,
+        }}
       >
-        <div className={`clip-deck flex min-h-0 flex-1 flex-col border bg-[#0b0c0f] ${t.border} ${className}`}>
+        <div
+          className={`flex min-h-0 flex-1 flex-col border ${
+            round ? 'rounded-2xl border-white/10 bg-[#0c1420]/95 backdrop-blur-md' : `clip-deck bg-[#0b0c0f] ${t.border}`
+          } ${className}`}
+        >
           {/* The one accent: a hairline in the dialog's tone along the top edge. */}
-          <div aria-hidden='true' className={`deck-rule-draw h-px w-full shrink-0 bg-gradient-to-r ${t.rule} via-white/10 to-transparent`} />
+          {!round && (
+            <div aria-hidden='true' className={`deck-rule-draw h-px w-full shrink-0 bg-gradient-to-r ${t.rule} via-white/10 to-transparent`} />
+          )}
           {hasTitleRow && (
             <div className='flex shrink-0 items-center justify-between gap-4 border-b border-white/10 px-6 pb-3 pt-4'>
               {title ? (

@@ -5,6 +5,7 @@ import { readMenuPrefs } from '../menu/prefs';
 import { CONTROLS } from '../controls';
 import { useLiveCount } from '../live';
 import { FeedbackModal } from '../FeedbackModal';
+import { BrandMark } from '../lobby/shared';
 import { DISCORD_URL, GITHUB_URL } from '../links';
 
 // Coarse pointer (phone/tablet) → this is a keyboard+mouse FPS; warn before the
@@ -27,28 +28,6 @@ const MODES: Array<[string, string]> = [
   ['Quick match', 'Drop into an open public arena instantly.'],
   ['Custom / private', 'Host a lobby or share an invite code.'],
 ];
-
-// The brand mark — same geometry as the favicon (three rails + two dots), so
-// the launcher, the tab icon, and the loading screen read as one identity.
-function BrandMark({ size = 24 }: { size?: number }) {
-  return (
-    <svg
-      viewBox="0 0 32 32"
-      width={size}
-      height={size}
-      aria-hidden="true"
-      className="shrink-0 text-cyan-300"
-    >
-      <g fill="none" stroke="currentColor" strokeWidth="2.88" strokeLinecap="round">
-        <line x1="4.63" y1="18.54" x2="17.16" y2="7.03" />
-        <line x1="7.01" y1="21.41" x2="19.86" y2="9.74" />
-        <line x1="11.57" y1="24.97" x2="24.26" y2="13.29" />
-      </g>
-      <circle cx="26.47" cy="10.58" r="1.96" fill="currentColor" />
-      <circle cx="26.3" cy="17.86" r="1.96" fill="currentColor" />
-    </svg>
-  );
-}
 
 // Section heading inside a manual panel: label + a hard rule running to the
 // edge — the command-deck idiom, no card chrome.

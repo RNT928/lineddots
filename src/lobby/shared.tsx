@@ -5,6 +5,23 @@ import './lobby.css';
 
 /* ── Tiny inline icons (stroke = currentColor) ──────────────────────────── */
 
+// The brand mark — same geometry as the favicon (three rails + two dots), so
+// the launcher, the tab icon, and the loading screen read as one identity.
+export function BrandMark({ size = 24, className = 'shrink-0 text-cyan-300' }: { size?: number; className?: string }) {
+  return (
+    <svg viewBox='0 0 32 32' width={size} height={size} aria-hidden='true' className={className}>
+      <g fill='none' stroke='currentColor' strokeWidth='2.88' strokeLinecap='round'>
+        <line x1='4.63' y1='18.54' x2='17.16' y2='7.03' />
+        <line x1='7.01' y1='21.41' x2='19.86' y2='9.74' />
+        <line x1='11.57' y1='24.97' x2='24.26' y2='13.29' />
+      </g>
+      <circle cx='26.47' cy='10.58' r='1.96' fill='currentColor' />
+      <circle cx='26.3' cy='17.86' r='1.96' fill='currentColor' />
+    </svg>
+  );
+}
+
+
 export function Icon({ d, size = 20, children }: { d?: string; size?: number; children?: ReactNode }) {
   return (
     <svg
