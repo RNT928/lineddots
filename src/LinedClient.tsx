@@ -4170,7 +4170,7 @@ function Lobby({
   return (
     <div className={`menu-root fixed inset-0 z-50 overflow-hidden text-white ${settings.reducedEffects ? 'menu-reduced' : ''}`}>
       <MenuBackdropView
-        active={!modalOpen}
+        active={!modalOpen || onboarding}
         still={settings.reducedEffects}
         lowSpec={settings.lowSpec || LIGHT_DEVICE}
         bloomScale={settings.bloomIntensity ?? 0.8}
