@@ -36,7 +36,7 @@ const HERO_CAM_BACK = 5.6; // metres behind the character
 const HERO_CAM_UP = 2.55; // metres above the floor: slightly elevated
 const HERO_LOOK_Y = 1.45; // look target height on the character
 const HERO_LOOK_SIDE = 0.86; // look slightly left of the hero → hero right of centre
-const HERO_GRADE = 0.66; // arena exposure multiplier in hero mode
+const HERO_GRADE = 0.95; // arena exposure multiplier in hero mode
 
 export type BackdropOptions = {
   maps?: readonly string[];
@@ -431,11 +431,11 @@ class Stage {
       fill: l?.fill.intensity ?? 0,
     };
     this.renderer.toneMappingExposure *= HERO_GRADE;
-    this.scene.environmentIntensity *= 0.5;
+    this.scene.environmentIntensity *= 0.8;
     if (l) {
-      l.sun.intensity *= 0.55;
-      l.hemi.intensity *= 0.55;
-      l.fill.intensity *= 0.6;
+      l.sun.intensity *= 0.85;
+      l.hemi.intensity *= 0.8;
+      l.fill.intensity *= 0.9;
     }
   }
 
