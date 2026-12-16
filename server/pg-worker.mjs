@@ -39,21 +39,29 @@ async function connect() {
     query_timeout: 25_000,
     keepAlive: true,
   });
+  // The tunnel and the server both close idle or broken connections. Forget
+  // the client (and any cached connect promise) so the next query reconnects.
+  const forget = () => {
+    if (client === next) client = null;
+  };
   next.on('error', (err) => {
     console.error('[pg] connection error', err.message);
-    if (client === next) client = null;
+    forget();
   });
-  connecting = (async () => {
+  next.on('end', forget);
+  const pending = (async () => {
     await next.connect();
     client = next;
     console.log('[db] connected to Postgres');
     return next;
   })();
+  connecting = pending;
   try {
-    return await connecting;
-  } catch (err) {
-    connecting = null;
-    throw err;
+    return await pending;
+  } finally {
+    // Keep `connecting` only while the connect is in flight. A resolved promise
+    // left here would hand out a dead client after the connection drops.
+    if (connecting === pending) connecting = null;
   }
 }
 
@@ -127,12 +135,16 @@ parentPort.on('message', async (msg) => {
     reply(seq, { rows, rowCount }, false);
   } catch (err) {
     const e = err instanceof Error ? err : new Error(String(err));
-    // A terminated connection is unusable; let the next query reconnect.
-    if (
-      ['ECONNRESET', 'EPIPE', '57P01', '57P02', '57P03', '08006', '08003'].includes(
-        e.code ?? '',
-      )
-    ) {
+    // A terminated connection is unusable; let the next query reconnect. A
+    // SQLSTATE (5 characters) is a server-side query error and leaves the
+    // connection usable; anything else (network error, closed client, clean
+    // server shutdown 08xxx / 57Pxx) means the connection is gone.
+    const code = typeof e.code === 'string' ? e.code : '';
+    const sqlState = /^[0-9A-Z]{5}$/.test(code);
+    const connectionGone =
+      !sqlState || code.startsWith('08') || ['57P01', '57P02', '57P03'].includes(code);
+    if (connectionGone) {
+      console.error('[pg] connection lost:', e.message, code);
       try {
         await client?.end();
       } catch {
