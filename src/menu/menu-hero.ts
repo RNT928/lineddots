@@ -84,12 +84,12 @@ const FOOT_REST_Y = 0.095; // planted ankle height (rig rest)
 const HOVER_HZ = 7;
 
 // Floating nameplate (name + cyan "You"), drawn as a crisp camera-facing sprite.
-const PLATE_Y = 2.28;
+const PLATE_Y = 2.03;
 const PLATE_FONT = '700 52px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
 const PLATE_TAG_FONT = '700 38px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
 const PLATE_BOX_H = 92;
 const PLATE_CANVAS_H = 148;
-const PLATE_WORLD_BOX_H = 0.26; // visible pill height in metres
+const PLATE_WORLD_BOX_H = 0.21; // visible pill height in metres
 const PLATE_GAP = 14;
 
 const ORIGIN = new ENG.Vector3();
