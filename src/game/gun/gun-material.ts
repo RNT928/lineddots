@@ -1,4 +1,4 @@
-import * as ENG from '@lined/engine';
+import * as THREE from 'three';
 import type { FinishPattern, RailgunFinish } from '../cosmetics';
 import { BARREL_Y, COIL_COUNT, COIL_R, COIL_Z, CORE_R, CORE_Y, CORE_Z, MUZZLE_Z, NO_AXIS, PART, WINDOW_Z } from './gun-geometry';
 
@@ -24,11 +24,11 @@ import { BARREL_Y, COIL_COUNT, COIL_R, COIL_Z, CORE_R, CORE_Y, CORE_Z, MUZZLE_Z,
 // ─────────────────────────────────────────────────────────────────────────
 
 export const STOCK_FINISH: RailgunFinish = {
-  body: 0x171b22,
-  metal: 0x2c333f,
-  metalLt: 0x515d6e,
-  accent: 0x37a6ff,
-  accentHot: 0x8af2ff,
+  body: 0x111923,
+  metal: 0x263443,
+  metalLt: 0x71869a,
+  accent: 0x17c9ff,
+  accentHot: 0xc2f8ff,
 };
 
 // Keyed by string so the table can run ahead of the FinishPattern union
@@ -54,19 +54,19 @@ const SLOT_GLASS = 7;
 const SLOTS = 8;
 
 export type GunUniforms = {
-  uPartCol: { value: ENG.Color[] };
-  uPartRM: { value: ENG.Vector2[] };
-  uEdgeCol: { value: ENG.Color };
-  uAccent: { value: ENG.Color };
-  uAccentHot: { value: ENG.Color };
-  uPatA: { value: ENG.Color };
-  uPatB: { value: ENG.Color };
+  uPartCol: { value: THREE.Color[] };
+  uPartRM: { value: THREE.Vector2[] };
+  uEdgeCol: { value: THREE.Color };
+  uAccent: { value: THREE.Color };
+  uAccentHot: { value: THREE.Color };
+  uPatA: { value: THREE.Color };
+  uPatB: { value: THREE.Color };
   // Animated by the CoilDriver (radiance, linear):
-  uCoil: { value: ENG.Color[] };
-  uCap: { value: ENG.Color };
-  uWin: { value: ENG.Vector4 }; // rgb radiance, w = charge fill 0…1
-  uCore: { value: ENG.Color };
-  uFlash: { value: ENG.Color }; // discharge light cast on the gun
+  uCoil: { value: THREE.Color[] };
+  uCap: { value: THREE.Color };
+  uWin: { value: THREE.Vector4 }; // rgb radiance, w = charge fill 0…1
+  uCore: { value: THREE.Color };
+  uFlash: { value: THREE.Color }; // discharge light cast on the gun
   uTime: { value: number };
   uPattern: { value: number };
   uCalm: { value: number };
@@ -604,7 +604,7 @@ const FRAG_BUMP = /* glsl */ `
   #endif
 `;
 
-function lift(c: ENG.Color, minLum: number, keepTint = 1): ENG.Color {
+function lift(c: THREE.Color, minLum: number, keepTint = 1): THREE.Color {
   // Raise a (linear) colour to at least `minLum` luminance: the finish
   // palettes are "paint chips"; metal F0 needs to be brighter than the chip or
   // a gunmetal gun reflects almost nothing. `keepTint` < 1 blends the lifted
@@ -623,11 +623,11 @@ export function applyFinishUniforms(u: GunUniforms, finish: RailgunFinish | unde
   const pattern = f.pattern ?? 'plain';
   const col = u.uPartCol.value;
   const rm = u.uPartRM.value;
-  const body = new ENG.Color(f.body);
-  const metal = new ENG.Color(f.metal);
-  const metalLt = new ENG.Color(f.metalLt);
-  const accent = new ENG.Color(f.accent);
-  const hot = new ENG.Color(f.accentHot);
+  const body = new THREE.Color(f.body);
+  const metal = new THREE.Color(f.metal);
+  const metalLt = new THREE.Color(f.metalLt);
+  const accent = new THREE.Color(f.accent);
+  const hot = new THREE.Color(f.accentHot);
   u.uAccent.value.copy(accent);
   u.uAccentHot.value.copy(hot);
 
@@ -688,7 +688,7 @@ export function applyFinishUniforms(u: GunUniforms, finish: RailgunFinish | unde
       // Matte white plates on a darker metal frame.
       col[PART.BODY].copy(body);
       rm[PART.BODY].set(0.42, 0.0);
-      u.uEdgeCol.value.copy(body).lerp(new ENG.Color(0xffffff), 0.4);
+      u.uEdgeCol.value.copy(body).lerp(new THREE.Color(0xffffff), 0.4);
       break;
     case 'enamel' as FinishPattern:
       // Gloss white enamel, gold trim (the palette's metal / metalLt).
@@ -709,28 +709,28 @@ export function applyFinishUniforms(u: GunUniforms, finish: RailgunFinish | unde
   }
 }
 
-export class GunMaterial extends ENG.MeshStandardMaterial {
+export class GunMaterial extends THREE.MeshStandardMaterial {
   readonly gun: GunUniforms;
   private pattern: FinishPattern = 'plain';
 
   constructor(finish: RailgunFinish | undefined, opts: GunMaterialOptions = {}) {
     const f = finish ?? STOCK_FINISH;
-    super({ color: 0xffffff, roughness: 0.4, metalness: 0.5, emissive: new ENG.Color(f.accentHot), emissiveIntensity: 0.8 });
+    super({ color: 0xffffff, roughness: 0.4, metalness: 0.5, emissive: new THREE.Color(f.accentHot), emissiveIntensity: 0.8 });
     this.name = 'railgun';
-    const col = () => Array.from({ length: SLOTS }, () => new ENG.Color());
+    const col = () => Array.from({ length: SLOTS }, () => new THREE.Color());
     this.gun = {
       uPartCol: { value: col() },
-      uPartRM: { value: Array.from({ length: SLOTS }, () => new ENG.Vector2()) },
-      uEdgeCol: { value: new ENG.Color() },
-      uAccent: { value: new ENG.Color() },
-      uAccentHot: { value: new ENG.Color() },
-      uPatA: { value: new ENG.Color() },
-      uPatB: { value: new ENG.Color() },
-      uCoil: { value: Array.from({ length: COIL_COUNT }, () => new ENG.Color()) },
-      uCap: { value: new ENG.Color() },
-      uWin: { value: new ENG.Vector4(0, 0, 0, 1) },
-      uCore: { value: new ENG.Color() },
-      uFlash: { value: new ENG.Color() },
+      uPartRM: { value: Array.from({ length: SLOTS }, () => new THREE.Vector2()) },
+      uEdgeCol: { value: new THREE.Color() },
+      uAccent: { value: new THREE.Color() },
+      uAccentHot: { value: new THREE.Color() },
+      uPatA: { value: new THREE.Color() },
+      uPatB: { value: new THREE.Color() },
+      uCoil: { value: Array.from({ length: COIL_COUNT }, () => new THREE.Color()) },
+      uCap: { value: new THREE.Color() },
+      uWin: { value: new THREE.Vector4(0, 0, 0, 1) },
+      uCore: { value: new THREE.Color() },
+      uFlash: { value: new THREE.Color() },
       uTime: { value: 0 },
       uPattern: { value: 0 },
       uCalm: { value: 0 },
@@ -771,7 +771,7 @@ export class GunMaterial extends ENG.MeshStandardMaterial {
     return `railgun-surface-3|${this.defines?.GUN_HI !== undefined ? 'hi' : 'lo'}`;
   }
 
-  onBeforeCompile(shader: ENG.WebGLProgramParametersWithUniforms) {
+  onBeforeCompile(shader: THREE.WebGLProgramParametersWithUniforms) {
     Object.assign(shader.uniforms, this.gun);
     shader.vertexShader = shader.vertexShader
       .replace(
