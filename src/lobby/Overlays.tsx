@@ -54,33 +54,128 @@ const IconLowSpec = ({ size = 18 }: { size?: number }) => (
   </Icon>
 );
 
-// First-run welcome: a two-page deck card over the live play scene, shown once
-// (guarded by the `lined-onboarded` localStorage flag). Page 1 sets the two
-// startup options; page 2 asks about online features. Agree / Decline saves
-// everything; Skip leaves the settings as they are. Escape / backdrop = Skip
-// on page 1, Back on page 2.
+type LookStyle = 'deck' | 'clean' | 'low';
+
+// Mini mock screen for the three visual-style cards on page 3.
+function StylePreview({ kind }: { kind: LookStyle }) {
+  const bg =
+    kind === 'deck'
+      ? 'bg-[radial-gradient(110%_120%_at_15%_0%,rgba(34,211,238,0.35),transparent_55%),linear-gradient(135deg,#1a2a47,#080f1c)]'
+      : kind === 'clean'
+        ? 'bg-[linear-gradient(135deg,#22314d,#0c1525)]'
+        : 'bg-[linear-gradient(180deg,#0b0d11,#161a21)]';
+  return (
+    <div className={`relative mb-2 h-[70px] overflow-hidden border border-white/10 ${bg}`} aria-hidden='true'>
+      <div className='absolute inset-0 flex gap-1.5 p-2'>
+        <div className='flex w-[32%] flex-col gap-1'>
+          <span className='h-1.5 w-3/4 bg-white/80' />
+          <span className='h-1 w-full bg-white/25' />
+          <span className='h-1 w-5/6 bg-white/20' />
+          <span
+            className={`mt-auto h-3.5 w-full border ${
+              kind === 'low' ? 'border-white/25 bg-white/10' : 'border-cyan-300/40 bg-cyan-400/15'
+            }`}
+          />
+        </div>
+        <div className='relative flex-1 border border-white/10 bg-[#060a11]/70'>
+          {kind === 'low' ? (
+            <span className='absolute left-2 top-2 h-2 w-1/2 bg-white/50' />
+          ) : (
+            <span className='absolute left-2 top-2 h-1.5 w-2/3 bg-cyan-300/70' />
+          )}
+          <span className='absolute bottom-2 right-2 h-1.5 w-1/3 bg-emerald-300/60' />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// First-run welcome: a three-page deck card over the live play scene, shown
+// once (guarded by the `lined-onboarded` localStorage flag). Page 1 sets the
+// startup toggles; page 2 asks about online features; page 3 sets the look:
+// visual style, HUD scale and map brightness. Agree / Done / Decline saves the
+// settings; Skip leaves them as they are. Escape / backdrop goes back a page.
 export function OnboardingModal({
   reducedMotion,
   lowSpec,
+  bloom: bloomInit,
+  vignette: vignetteInit,
+  shadows: shadowsInit,
+  antialias: antialiasInit,
+  uiScale: uiScaleInit,
+  worldBrightness: worldBrightnessInit,
   onSkip,
   onDone,
 }: {
   reducedMotion: boolean;
   lowSpec: boolean;
+  bloom: boolean;
+  vignette: boolean;
+  shadows: boolean;
+  antialias: boolean;
+  uiScale: number;
+  worldBrightness: number;
   onSkip: () => void;
-  onDone: (patch: { reducedEffects: boolean; lowSpec: boolean; onlineFeatures: boolean }) => void;
+  onDone: (patch: {
+    reducedEffects: boolean;
+    lowSpec: boolean;
+    onlineFeatures: boolean;
+    bloom: boolean;
+    vignette: boolean;
+    shadows: boolean;
+    antialias: boolean;
+    uiScale: number;
+    worldBrightness: number;
+  }) => void;
 }) {
-  const [page, setPage] = useState<1 | 2>(1);
+  const [page, setPage] = useState<1 | 2 | 3>(1);
   const [reduced, setReduced] = useState(reducedMotion);
   const [low, setLow] = useState(lowSpec);
+  const [bloom, setBloom] = useState(bloomInit);
+  const [vignette, setVignette] = useState(vignetteInit);
+  const [shadows, setShadows] = useState(shadowsInit);
+  const [antialias, setAntialias] = useState(antialiasInit);
+  const [uiScale, setUiScale] = useState(uiScaleInit);
+  const [worldBrightness, setWorldBrightness] = useState(worldBrightnessInit);
+  const look: LookStyle = low ? 'low' : bloom && vignette ? 'deck' : 'clean';
+  const pickLook = (id: LookStyle) => {
+    if (id === 'low') {
+      setLow(true);
+      return;
+    }
+    setLow(false);
+    setBloom(id === 'deck');
+    setVignette(id === 'deck');
+    setShadows(true);
+    setAntialias(true);
+  };
+  const goBack = () => setPage((p) => (p === 3 ? 2 : 1));
+  const patch = (onlineFeatures: boolean) => ({
+    reducedEffects: reduced,
+    lowSpec: low,
+    onlineFeatures,
+    bloom,
+    vignette,
+    shadows,
+    antialias,
+    uiScale,
+    worldBrightness,
+  });
   const opt = 'deck-press clip-deck-sm flex items-center justify-between gap-3 border px-4 py-3 text-left transition-colors';
   const off = 'border-white/12 bg-white/[0.03] text-white/75 hover:border-white/30 hover:bg-white/[0.07]';
   const on = 'border-cyan-300/60 bg-cyan-400/[0.12] text-cyan-100';
   const state = (v: boolean) => `font-mono text-[10px] font-semibold tracking-[0.16em] ${v ? 'text-cyan-300' : 'text-white/40'}`;
   const link = 'text-cyan-300 underline decoration-cyan-300/40 underline-offset-4 transition hover:text-cyan-200';
+  const styleCards: ReadonlyArray<{ id: LookStyle; name: string; desc: string }> = [
+    { id: 'deck', name: 'Deck', desc: 'Full effects: bloom, shadows and vignette.' },
+    { id: 'clean', name: 'Clean', desc: 'No bloom or vignette: a clear view.' },
+    { id: 'low', name: 'Low-spec', desc: 'Lighter rendering for slower machines.' },
+  ];
+  const slider =
+    'w-full cursor-pointer accent-cyan-300';
   return (
     <ModalShell
-      onClose={() => (page === 1 ? onSkip() : setPage(1))}
+      onClose={() => (page === 1 ? onSkip() : goBack())}
       label='Welcome to Lined'
       fixed
       z='z-[60]'
@@ -93,18 +188,29 @@ export function OnboardingModal({
     >
       <div key={page} className='deck-rise flex flex-col gap-6 px-7 py-7 sm:px-10 sm:py-8'>
         <div className='flex flex-col items-center gap-2 text-center'>
-          <div className='deck-label !text-cyan-200/80'>Welcome to</div>
-          <div className='flex items-center gap-3'>
-            <BrandMark size={32} />
-            <span className='font-display text-[32px] font-bold uppercase leading-none tracking-[0.08em] text-white'>
-              Lined
-            </span>
-          </div>
-          <p className='font-display text-[11px] font-semibold uppercase tracking-[0.24em] text-white/65'>
-            One railgun. One shot. Pure movement.
-          </p>
+          {page === 3 ? (
+            <>
+              <div className='deck-label !text-cyan-200/80'>Let&apos;s configure the</div>
+              <h2 className='font-display text-[28px] font-bold uppercase leading-none tracking-[0.08em] text-white'>
+                Look &amp; Feel
+              </h2>
+            </>
+          ) : (
+            <>
+              <div className='deck-label !text-cyan-200/80'>Welcome to</div>
+              <div className='flex items-center gap-3'>
+                <BrandMark size={32} />
+                <span className='font-display text-[32px] font-bold uppercase leading-none tracking-[0.08em] text-white'>
+                  Lined
+                </span>
+              </div>
+              <p className='font-display text-[11px] font-semibold uppercase tracking-[0.24em] text-white/65'>
+                One railgun. One shot. Pure movement.
+              </p>
+            </>
+          )}
         </div>
-        {page === 1 ? (
+        {page === 1 && (
           <>
             <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
               <button
@@ -153,7 +259,8 @@ export function OnboardingModal({
               </DeckButton>
             </div>
           </>
-        ) : (
+        )}
+        {page === 2 && (
           <>
             <div className='flex flex-col gap-3 text-center'>
               <p className='font-sans text-[15px] leading-relaxed text-white/85'>
@@ -173,29 +280,97 @@ export function OnboardingModal({
               </p>
             </div>
             <div className='flex items-center justify-between gap-4 border-t border-white/10 pt-5'>
-              <DeckButton onClick={() => setPage(1)} size='sm' center sound='uiBack'>
+              <DeckButton onClick={goBack} size='sm' center sound='uiBack'>
                 ← Back
               </DeckButton>
               <div className='flex items-center gap-3'>
-                <DeckButton
-                  onClick={() => onDone({ reducedEffects: reduced, lowSpec: low, onlineFeatures: false })}
-                  size='sm'
-                  center
-                  sound='uiBack'
-                >
+                <DeckButton onClick={() => onDone(patch(false))} size='sm' center sound='uiBack'>
                   ✕ Decline
                 </DeckButton>
-                <DeckButton
-                  onClick={() => onDone({ reducedEffects: reduced, lowSpec: low, onlineFeatures: true })}
-                  solid
-                  accent='emerald'
-                  size='sm'
-                  center
-                  sound='uiConfirm'
-                >
+                <DeckButton onClick={() => setPage(3)} solid accent='emerald' size='sm' center sound='uiConfirm'>
                   → Agree
                 </DeckButton>
               </div>
+            </div>
+          </>
+        )}
+        {page === 3 && (
+          <>
+            <div className='flex flex-col gap-2.5'>
+              <div className='deck-label'>Visual style</div>
+              <div className='grid grid-cols-1 gap-3 sm:grid-cols-3'>
+                {styleCards.map((s) => {
+                  const active = look === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type='button'
+                      aria-pressed={active}
+                      onClick={() => pickLook(s.id)}
+                      {...sfxProps('uiClick')}
+                      className={`deck-press clip-deck-sm border p-2 text-left transition-colors ${
+                        active
+                          ? 'border-cyan-300/70 bg-cyan-400/[0.10]'
+                          : 'border-white/12 bg-white/[0.03] hover:border-white/30 hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <StylePreview kind={s.id} />
+                      <div className='font-display text-[12px] font-semibold uppercase tracking-[0.1em] text-white'>
+                        {s.name}
+                      </div>
+                      <div className='mt-1 font-sans text-[11px] leading-snug text-white/50'>{s.desc}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className='flex flex-col gap-2'>
+              <div className='flex items-center justify-between'>
+                <label htmlFor='ob-ui-scale' className='deck-label'>
+                  HUD scale
+                </label>
+                <span className='font-mono text-[11px] tabular-nums text-cyan-200'>{Math.round(uiScale * 100)}%</span>
+              </div>
+              <input
+                id='ob-ui-scale'
+                type='range'
+                min={0.7}
+                max={1.5}
+                step={0.05}
+                value={uiScale}
+                onChange={(e) => setUiScale(Number(e.target.value))}
+                className={slider}
+              />
+              <p className='font-sans text-[11px] leading-snug text-white/40'>Resizes the in-match HUD.</p>
+            </div>
+            <div className='flex flex-col gap-2'>
+              <div className='flex items-center justify-between'>
+                <label htmlFor='ob-world-brightness' className='deck-label'>
+                  Map brightness
+                </label>
+                <span className='font-mono text-[11px] tabular-nums text-cyan-200'>
+                  {Math.round(worldBrightness * 100)}%
+                </span>
+              </div>
+              <input
+                id='ob-world-brightness'
+                type='range'
+                min={0}
+                max={1}
+                step={0.05}
+                value={worldBrightness}
+                onChange={(e) => setWorldBrightness(Number(e.target.value))}
+                className={slider}
+              />
+              <p className='font-sans text-[11px] leading-snug text-white/40'>Brightens or darkens the arena maps.</p>
+            </div>
+            <div className='flex items-center justify-between gap-4 border-t border-white/10 pt-5'>
+              <DeckButton onClick={goBack} size='sm' center sound='uiBack'>
+                ← Back
+              </DeckButton>
+              <DeckButton onClick={() => onDone(patch(true))} solid accent='emerald' size='sm' center sound='uiConfirm'>
+                → Done
+              </DeckButton>
             </div>
           </>
         )}

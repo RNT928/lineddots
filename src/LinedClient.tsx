@@ -689,6 +689,12 @@ export default function LinedClient() {
         <OnboardingModal
           reducedMotion={settings.reducedEffects}
           lowSpec={settings.lowSpec}
+          bloom={settings.bloom}
+          vignette={settings.vignette}
+          shadows={settings.shadows}
+          antialias={settings.antialias}
+          uiScale={settings.uiScale}
+          worldBrightness={settings.worldBrightness}
           onSkip={finishOnboarding}
           onDone={(patch) => {
             setSettings((s) => ({ ...s, ...patch }));
