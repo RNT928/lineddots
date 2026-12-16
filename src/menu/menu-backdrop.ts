@@ -589,6 +589,10 @@ export class MenuBackdrop {
   private heroHover = false;
   private heroZoom = false;
   private heroZoomCur = 0;
+  private heroZoomFrom = 0;
+  private heroZoomTo = 0;
+  private heroZoomT = 1;
+  private heroZoomDur = 0;
   private readonly rand = mulberry((Date.now() & 0xffff) ^ 0x9e37);
   private readonly resizeObs: ResizeObserver | null = null;
   private readonly onVisibility = () => {
@@ -719,15 +723,25 @@ export class MenuBackdrop {
   }
 
   // Zoom the camera in on the hero while the first-run welcome card is up.
-  // Eases while the loop is live; snaps (and draws) while it is paused.
+  // Runs a timed ease (longer on the way out) while the loop is live; snaps
+  // and draws while it is paused.
   setHeroZoom(on: boolean) {
     if (this.heroZoom === on) return;
     this.heroZoom = on;
     if (this.disposed) return;
+    const target = on ? 1 : 0;
     if (!this.active || !this.running || this.still) {
-      this.heroZoomCur = on ? 1 : 0;
+      this.heroZoomCur = target;
+      this.heroZoomFrom = target;
+      this.heroZoomTo = target;
+      this.heroZoomT = 1;
       this.renderFrame();
+      return;
     }
+    this.heroZoomFrom = this.heroZoomCur;
+    this.heroZoomTo = target;
+    this.heroZoomT = 0;
+    this.heroZoomDur = on ? 1.1 : 1.6;
   }
 
   heroEmote() {
@@ -814,7 +828,12 @@ export class MenuBackdrop {
     this.shotT += step;
     if (this.heroMode) this.shotT %= 3600;
     else if (this.shotT >= SHOT_SECONDS) this.nextMap();
-    this.heroZoomCur += ((this.heroZoom ? 1 : 0) - this.heroZoomCur) * (1 - Math.exp(-6 * step));
+    if (this.heroZoomT < 1) {
+      this.heroZoomT = Math.min(1, this.heroZoomT + step / this.heroZoomDur);
+      const u = this.heroZoomT;
+      const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2; // ease-in-out cubic
+      this.heroZoomCur = this.heroZoomFrom + (this.heroZoomTo - this.heroZoomFrom) * e;
+    }
     this.hero?.update(step);
     this.renderFrame();
   };

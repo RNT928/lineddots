@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { DeckButton, ModalShell, UtilButton } from '../deck';
+import { DeckButton, ModalShell, TextButton, UtilButton } from '../deck';
 import { sfxProps } from '../deck-core';
 import { InviteFriendsInline } from '../panels/Friends';
 import { inviteLink, copyInviteLink } from './helpers';
@@ -54,7 +54,7 @@ const IconLowSpec = ({ size = 18 }: { size?: number }) => (
   </Icon>
 );
 
-// First-run welcome: a soft rounded card over the live play scene, shown once
+// First-run welcome: a deck card over the live play scene, shown once
 // (guarded by the `lined-onboarded` localStorage flag). Done saves the two
 // startup options; Skip leaves the settings as they are. Escape / backdrop =
 // Skip.
@@ -71,31 +71,35 @@ export function OnboardingModal({
 }) {
   const [reduced, setReduced] = useState(reducedMotion);
   const [low, setLow] = useState(lowSpec);
-  const opt = 'flex h-12 items-center justify-center gap-2.5 rounded-xl border px-4 text-[14px] font-medium transition-colors';
-  const off = 'border-white/15 bg-white/[0.04] text-white/85 hover:border-white/30 hover:bg-white/[0.08]';
-  const on = 'border-cyan-300/60 bg-cyan-300/10 text-cyan-100';
+  const opt = 'deck-press clip-deck-sm flex items-center justify-between gap-3 border px-4 py-3 text-left transition-colors';
+  const off = 'border-white/12 bg-white/[0.03] text-white/75 hover:border-white/30 hover:bg-white/[0.07]';
+  const on = 'border-cyan-300/60 bg-cyan-400/[0.12] text-cyan-100';
+  const state = (v: boolean) => `font-mono text-[10px] font-semibold tracking-[0.16em] ${v ? 'text-cyan-300' : 'text-white/40'}`;
   return (
     <ModalShell
       onClose={onSkip}
       label='Welcome to Lined'
       fixed
       z='z-[60]'
-      width='w-[720px]'
-      shape='round'
+      width='w-[660px]'
       align='left'
       backdrop='soft'
+      bare
       padded={false}
       closeSound='none'
     >
-      <div className='flex flex-col gap-7 px-6 py-8 font-sans sm:px-12 sm:py-10'>
-        <div className='flex flex-col items-center gap-1.5 text-center'>
-          <span className='text-[14px] font-medium tracking-wide text-white/70'>Welcome to</span>
-          <div className='flex items-center gap-2.5'>
-            <BrandMark size={34} className='shrink-0 text-cyan-300' />
-            <span className='font-display text-[32px] font-extrabold uppercase leading-none tracking-[0.1em] text-white'>
+      <div className='flex flex-col gap-6 px-7 py-7 sm:px-10 sm:py-8'>
+        <div className='flex flex-col items-center gap-2 text-center'>
+          <div className='deck-label !text-cyan-200/80'>Welcome to</div>
+          <div className='flex items-center gap-3'>
+            <BrandMark size={32} />
+            <span className='font-display text-[32px] font-bold uppercase leading-none tracking-[0.08em] text-white'>
               Lined
             </span>
           </div>
+          <p className='font-display text-[11px] font-semibold uppercase tracking-[0.24em] text-white/65'>
+            One railgun. One shot. Pure movement.
+          </p>
         </div>
         <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
           <button
@@ -105,8 +109,11 @@ export function OnboardingModal({
             {...sfxProps('uiClick')}
             className={`${opt} ${reduced ? on : off}`}
           >
-            <IconMotion />
-            Reduced motion: {reduced ? 'ON' : 'OFF'}
+            <span className='flex items-center gap-2.5'>
+              <IconMotion />
+              <span className='font-display text-[12px] font-semibold uppercase tracking-[0.1em]'>Reduced motion</span>
+            </span>
+            <span className={state(reduced)}>{reduced ? 'ON' : 'OFF'}</span>
           </button>
           <button
             type='button'
@@ -115,38 +122,37 @@ export function OnboardingModal({
             {...sfxProps('uiClick')}
             className={`${opt} ${low ? on : off}`}
           >
-            <IconLowSpec />
-            Low-spec mode: {low ? 'ON' : 'OFF'}
+            <span className='flex items-center gap-2.5'>
+              <IconLowSpec />
+              <span className='font-display text-[12px] font-semibold uppercase tracking-[0.1em]'>Low-spec mode</span>
+            </span>
+            <span className={state(low)}>{low ? 'ON' : 'OFF'}</span>
           </button>
         </div>
-        <button
-          type='button'
+        <TextButton
           onClick={() => {
             setReduced(false);
             setLow(false);
           }}
-          {...sfxProps('uiBack')}
-          className='mx-auto rounded-md px-2 py-1 text-[13px] text-cyan-200/70 underline-offset-4 transition hover:text-cyan-100 hover:underline'
+          sound='uiBack'
+          className='mx-auto !text-cyan-200/70 hover:!text-cyan-100'
         >
           Use Lined&apos;s standard settings
-        </button>
-        <div className='flex items-center justify-between gap-4'>
-          <button
-            type='button'
-            onClick={onSkip}
-            {...sfxProps('uiBack')}
-            className='flex h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-5 text-[14px] font-medium text-white/85 transition hover:border-white/30 hover:bg-white/[0.08]'
-          >
-            <span aria-hidden='true'>✕</span> Skip
-          </button>
-          <button
-            type='button'
+        </TextButton>
+        <div className='flex items-center justify-between gap-4 border-t border-white/10 pt-5'>
+          <DeckButton onClick={onSkip} size='sm' center sound='uiBack'>
+            ✕ Skip
+          </DeckButton>
+          <DeckButton
             onClick={() => onDone({ reducedEffects: reduced, lowSpec: low })}
-            {...sfxProps('uiConfirm')}
-            className='flex h-11 items-center gap-2 rounded-xl bg-[#2f6bff] px-6 text-[14px] font-semibold text-white shadow-[0_6px_20px_-4px_rgba(47,107,255,0.7)] transition hover:bg-[#4a7dff]'
+            solid
+            accent='emerald'
+            size='sm'
+            center
+            sound='uiConfirm'
           >
-            <span aria-hidden='true'>→</span> Done
-          </button>
+            → Done
+          </DeckButton>
         </div>
       </div>
     </ModalShell>

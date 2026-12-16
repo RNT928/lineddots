@@ -4193,8 +4193,8 @@ function Lobby({
       <MenuToasts />
       <div
         inert={onboarding}
-        className={`relative flex h-full w-full flex-col px-5 pb-4 pt-4 transition-opacity duration-500 ease-out sm:px-10 sm:pt-5 lg:px-14 ${
-          onboarding ? 'pointer-events-none opacity-0' : 'opacity-100'
+        className={`relative flex h-full w-full flex-col px-5 pb-4 pt-4 transition-opacity duration-700 ease-out sm:px-10 sm:pt-5 lg:px-14 ${
+          onboarding ? 'pointer-events-none opacity-0' : 'opacity-100 delay-200'
         }`}
       >
         {/* ── Top bar: who you are (left) · account + server (right) ─── */}
