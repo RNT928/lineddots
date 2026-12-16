@@ -23,6 +23,7 @@ type FleetInfo = {
   id: string;
   online: boolean;
   running: string;
+  latest: string; // newest published build for this service's image, or ''
   updating: boolean;
   selfUpdate: boolean;
 };
@@ -281,40 +282,65 @@ export function AdminUpdateTab() {
           <div className='flex flex-col'>
             {fleet
               .filter((c) => c.online)
-              .map((c) => (
-                <div
-                  key={c.id}
-                  className='flex flex-wrap items-center gap-3 border-t border-[var(--adm-line)] py-3 first:border-t-0 first:pt-0 last:pb-0'
-                >
-                  <span className='font-mono text-[13px] text-[var(--adm-ink)]'>{c.id}</span>
-                  <span
-                    className='text-[13px]'
-                    style={{ color: c.updating ? 'var(--adm-warn)' : 'var(--adm-ink-2)' }}
+              .map((c) => {
+                const cr = sha(c.running);
+                const cl = sha(c.latest);
+                const ck = !!cr && !!cl;
+                const cbehind = ck && !cr.startsWith(cl) && !cl.startsWith(cr);
+                const state = c.updating
+                  ? 'Updating'
+                  : cbehind
+                    ? 'Update available'
+                    : ck
+                      ? 'Up to date'
+                      : 'Build unknown';
+                return (
+                  <div
+                    key={c.id}
+                    className='flex flex-col gap-2 border-t border-[var(--adm-line)] py-3 first:border-t-0 first:pt-0 last:pb-0'
                   >
-                    {c.updating ? 'Updating' : c.selfUpdate ? 'Self-update on' : 'Self-update off'}
-                  </span>
-                  <span className='ml-auto flex flex-wrap items-center gap-2'>
-                    <button
-                      type='button'
-                      className='adm-btn'
-                      disabled={fleetBusy !== '' || !c.selfUpdate}
-                      onClick={() => void fleetAction(c.id, 'update', c)}
-                      data-action='fleet-update-now'
-                    >
-                      Update now
-                    </button>
-                    <button
-                      type='button'
-                      className='adm-btn'
-                      disabled={fleetBusy !== ''}
-                      onClick={() => void fleetAction(c.id, 'toggle', c)}
-                      data-action='fleet-toggle-self-update'
-                    >
-                      {c.selfUpdate ? 'Turn off' : 'Turn on'}
-                    </button>
-                  </span>
-                </div>
-              ))}
+                    <div className='flex flex-wrap items-center gap-3'>
+                      <span className='font-mono text-[13px] text-[var(--adm-ink)]'>{c.id}</span>
+                      <span
+                        className='text-[13px]'
+                        style={{ color: c.updating || cbehind ? 'var(--adm-warn)' : 'var(--adm-ink-2)' }}
+                        data-update-state={cbehind ? 'behind' : ck ? 'current' : 'unknown'}
+                      >
+                        {state}
+                        {!c.selfUpdate && ' · Self-update off'}
+                      </span>
+                      <span className='ml-auto flex flex-wrap items-center gap-2'>
+                        <button
+                          type='button'
+                          className='adm-btn'
+                          disabled={fleetBusy !== '' || !c.selfUpdate}
+                          onClick={() => void fleetAction(c.id, 'update', c)}
+                          data-action='fleet-update-now'
+                        >
+                          Update now
+                        </button>
+                        <button
+                          type='button'
+                          className='adm-btn'
+                          disabled={fleetBusy !== ''}
+                          onClick={() => void fleetAction(c.id, 'toggle', c)}
+                          data-action='fleet-toggle-self-update'
+                        >
+                          {c.selfUpdate ? 'Turn off' : 'Turn on'}
+                        </button>
+                      </span>
+                    </div>
+                    <div className='flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-[var(--adm-ink-2)]'>
+                      <span>
+                        Running <span className='font-mono tabular-nums' title={c.running || undefined}>{cr || '—'}</span>
+                      </span>
+                      <span>
+                        Newest <span className='font-mono tabular-nums' title={c.latest || undefined}>{cl || '—'}</span>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
           </div>
         </Plate>
       )}

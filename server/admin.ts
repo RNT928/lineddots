@@ -1038,13 +1038,15 @@ async function supervisorState(): Promise<SupervisorState | null> {
   }
 }
 
-// The newest published app release, from the asset name the supervisor reads
-// too (`lined-app-<sha>.tar.gz`). Cached so a tab polling every 10 s cannot
-// burn GitHub's unauthenticated rate limit.
-let latestCache: { at: number; sha: string } = { at: 0, sha: '' };
+// The newest published release per image, from the asset names the supervisors
+// read too (`lined-app-<sha>.tar.gz`, `lined-auth-<sha>.tar.gz`, …). Cached so a
+// tab polling every 10 s cannot burn GitHub's unauthenticated rate limit.
+type LatestByImage = Record<string, string>;
+let latestCache: { at: number; byImage: LatestByImage } = { at: 0, byImage: {} };
+const RELEASE_ASSET_RE = /^lined-(app|auth|player|economy|moderation|chat|replays|game)-([0-9a-f]{7,40})\.tar\.gz$/;
 
-async function latestReleaseSha(): Promise<string> {
-  if (latestCache.at && Date.now() - latestCache.at < UPDATE_FEED_TTL_MS) return latestCache.sha;
+async function latestReleaseAssets(): Promise<LatestByImage> {
+  if (latestCache.at && Date.now() - latestCache.at < UPDATE_FEED_TTL_MS) return latestCache.byImage;
   try {
     const res = await fetch(UPDATE_FEED, {
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'lined-ops' },
@@ -1052,27 +1054,26 @@ async function latestReleaseSha(): Promise<string> {
     });
     if (!res.ok) throw new Error(`http_${res.status}`);
     const body = (await res.json()) as { sha?: unknown; assets?: unknown };
-    let sha = typeof body.sha === 'string' ? body.sha : '';
-    if (!sha && Array.isArray(body.assets)) {
+    const byImage: LatestByImage = {};
+    if (Array.isArray(body.assets)) {
       for (const asset of body.assets) {
         const name = (asset as { name?: unknown })?.name;
-        const m = /^lined-app-([0-9a-f]{7,40})\.tar\.gz$/.exec(String(name ?? ''));
-        if (m) {
-          sha = m[1];
-          break;
-        }
+        const m = RELEASE_ASSET_RE.exec(String(name ?? ''));
+        if (m) byImage[m[1]!] = m[2]!;
       }
     }
-    latestCache = { at: Date.now(), sha };
-    return sha;
+    if (!byImage.app && typeof body.sha === 'string') byImage.app = body.sha;
+    latestCache = { at: Date.now(), byImage };
+    return byImage;
   } catch {
     // Keep the last good answer; the tab shows the checked time either way.
-    return latestCache.sha;
+    return latestCache.byImage;
   }
 }
 
 adminRouter.get('/update', async (_req, res) => {
-  const [sup, latest] = await Promise.all([supervisorState(), latestReleaseSha()]);
+  const [sup, latestByImage] = await Promise.all([supervisorState(), latestReleaseAssets()]);
+  const latest = latestByImage.app ?? '';
   res.json({
     running: sup?.commit ?? '',
     latest,
@@ -1088,7 +1089,16 @@ adminRouter.get('/update', async (_req, res) => {
 // A deployment with only the site container gets no online entries.
 const FLEET_IDS = ['auth', 'player', 'economy', 'moderation', 'chat', 'replays', 'game', 'game2'] as const;
 type FleetId = (typeof FLEET_IDS)[number];
-type FleetState = { id: FleetId; online: boolean; running: string; updating: boolean; selfUpdate: boolean };
+type FleetState = {
+  id: FleetId;
+  online: boolean;
+  running: string;
+  latest: string;
+  updating: boolean;
+  selfUpdate: boolean;
+};
+// The image each container runs; game2 runs the same image as game.
+const fleetImage = (id: FleetId): string => (id === 'game2' ? 'game' : id);
 
 const FLEET_TIMEOUT_MS = 1_500;
 const fleetUrl = (id: FleetId, route: string): string => `http://${id}:8787${route}`;
@@ -1096,7 +1106,8 @@ const fleetToken = (): string => process.env.LINED_NODE_SECRET ?? '';
 const isFleetId = (value: unknown): value is FleetId =>
   typeof value === 'string' && (FLEET_IDS as readonly string[]).includes(value);
 
-async function fleetState(id: FleetId): Promise<FleetState> {
+async function fleetState(id: FleetId, latestByImage: LatestByImage): Promise<FleetState> {
+  const latest = latestByImage[fleetImage(id)] ?? '';
   try {
     const res = await fetch(fleetUrl(id, '/__supervisor/status'), {
       headers: { accept: 'application/json' },
@@ -1108,11 +1119,12 @@ async function fleetState(id: FleetId): Promise<FleetState> {
       id,
       online: true,
       running: typeof body.commit === 'string' ? body.commit : '',
+      latest,
       updating: body.updating === true,
       selfUpdate: body.selfUpdate === true,
     };
   } catch {
-    return { id, online: false, running: '', updating: false, selfUpdate: false };
+    return { id, online: false, running: '', latest, updating: false, selfUpdate: false };
   }
 }
 
@@ -1121,7 +1133,8 @@ adminRouter.get('/update/fleet', async (_req, res) => {
     res.json({ containers: [] });
     return;
   }
-  const containers = await Promise.all(FLEET_IDS.map((id) => fleetState(id)));
+  const latestByImage = await latestReleaseAssets();
+  const containers = await Promise.all(FLEET_IDS.map((id) => fleetState(id, latestByImage)));
   res.json({ containers });
 });
 
