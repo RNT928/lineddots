@@ -70,6 +70,8 @@ import {
   type RankedStatus,
   type RankedRoom,
   type RankedResult,
+  type PartyInviteInfo,
+  type PartyState,
 } from './game/net';
 import { withLegacyFromLooks } from './game/look-runtime';
 import { itemDef } from './game/items/catalog';
@@ -78,6 +80,7 @@ import { qualityTone } from './economy/display';
 import { CHAT_CLIENT_MAX_LEN } from './lobby/helpers';
 import { GlobalChatPanel, OnlinePlayersPanel, OpenLobbies, ServerStatusChip } from './lobby/ServerBrowser';
 import { FriendsPanel, PartyInviteToast } from './panels/Friends';
+import { PartyInviteBanner, PartyPanel } from './panels/Party';
 import { dismissPartyInvite, fetchFriends, type FriendsData } from './panels/friends-api';
 import { CreateMatchModal, CreateOnlineModal, InviteModal } from './lobby/CreateMatch';
 import { StoryMode } from './story/StoryMode';
@@ -350,6 +353,40 @@ const LIGHT_DEVICE =
   typeof window !== 'undefined' &&
   ((window.matchMedia?.('(pointer: coarse)').matches ?? false) ||
     (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true);
+
+function partyErrorText(reason: string, name?: string): string {
+  const who = name ?? 'That player';
+  switch (reason) {
+    case 'login_required':
+      return 'Log in to use parties.';
+    case 'not_in_party':
+      return name ? `${name} is not in your party.` : 'You are not in a party.';
+    case 'not_leader':
+      return 'Only the party leader can do that.';
+    case 'already_in_party':
+      return `${who} is already in a party.`;
+    case 'party_full':
+      return 'That party is full.';
+    case 'not_friend':
+      return 'You can only invite friends.';
+    case 'offline':
+      return `${who} is offline.`;
+    case 'no_such_player':
+      return 'No player with that name.';
+    case 'self':
+      return 'That is you.';
+    case 'invite_gone':
+      return 'That invite has expired.';
+    case 'need_more_players':
+      return 'Invite at least one friend first.';
+    case 'bad_mode':
+      return 'That mode does not fit the party size.';
+    case 'member_not_ready':
+      return `${who} is not ready.`;
+    default:
+      return 'Party action failed.';
+  }
+}
 
 const INITIAL_HUD: HudState = {
   frags: 0,
@@ -3776,9 +3813,12 @@ function Lobby({
   // Live menu presence + global chat (pushed over the lobby socket).
   const [presence, setPresence] = useState<PresenceState | null>(null);
   const [chatLog, setChatLog] = useState<ChatMessage[]>([]);
-  // Friends + party invites are polled while the menu is open (no push channel);
+  // Friends + lobby invites are polled while the menu is open (no push channel);
   // the dock badge and invite toast both read this one snapshot.
   const [friendsData, setFriendsData] = useState<FriendsData | null>(null);
+  // Parties are pushed over the menu socket.
+  const [party, setParty] = useState<PartyState | null>(null);
+  const [partyInvites, setPartyInvites] = useState<PartyInviteInfo[]>([]);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [securityOpen, setSecurityOpen] = useState(false);
   // Email sheets: the account-email manager, plus the two landings for links in
@@ -3851,6 +3891,8 @@ function Lobby({
   useEffect(() => {
     if (!account) {
       setFriendsData(null);
+      setParty(null);
+      setPartyInvites([]);
       return;
     }
     refreshFriends();
@@ -3922,6 +3964,11 @@ function Lobby({
       );
     lobby.onRankedStatus = setRankedStatus;
     lobby.onRankedRooms = setRankedRooms;
+    lobby.onPartyState = setParty;
+    lobby.onPartyInvites = setPartyInvites;
+    lobby.onPartyMatch = (m) => startOnline(m.roomId, m.mapId, m.mode);
+    lobby.onPartyError = (reason, name) =>
+      toast(partyErrorText(reason, name), { tone: 'warn', sound: 'uiError' });
     lobby.onBanned = () =>
       toast('This account is banned. Contact staff if you think this is a mistake.', {
         tone: 'err',
@@ -4107,8 +4154,8 @@ function Lobby({
     <div className={`menu-root fixed inset-0 z-50 overflow-hidden text-white ${settings.reducedEffects ? 'menu-reduced' : ''}`}>
       <MenuBackdropView
         active={!modalOpen}
-        still={settings.lowSpec || settings.reducedEffects || LIGHT_DEVICE}
-        lowSpec={settings.lowSpec}
+        still={settings.reducedEffects}
+        lowSpec={settings.lowSpec || LIGHT_DEVICE}
         bloomScale={settings.bloomIntensity ?? 0.8}
         onMap={onBackdropMap}
         hero={heroLoadout}
@@ -4367,6 +4414,7 @@ function Lobby({
                 friends={
                   (friendsData?.incoming.length ?? 0) + (friendsData?.invites.length ?? 0)
                 }
+                party={party ? party.members.length : partyInvites.length}
               >
                 {dockTab === 'lobbies' ? (
                   <OpenLobbies
@@ -4376,6 +4424,19 @@ function Lobby({
                     onJoin={(r) => startOnline(r.id, r.mapId, r.mode, r.nodeUrl)}
                     onSpectate={(r) => startSpectate(r.id, r.mapId, r.nodeUrl)}
                     onRefresh={() => lobbyRef.current?.refresh()}
+                  />
+                ) : dockTab === 'party' ? (
+                  <PartyPanel
+                    signedIn={!!account}
+                    youName={account?.username ?? null}
+                    party={party}
+                    friends={friendsData}
+                    onLogin={onOpenLogin}
+                    onCreate={() => lobbyRef.current?.partyCreate()}
+                    onInvite={(name) => lobbyRef.current?.partyInvite(name)}
+                    onKick={(name) => lobbyRef.current?.partyKick(name)}
+                    onLeave={() => lobbyRef.current?.partyLeave()}
+                    onStart={(mode) => lobbyRef.current?.partyStart(mode)}
                   />
                 ) : dockTab === 'friends' ? (
                   <FriendsPanel
@@ -4465,6 +4526,13 @@ function Lobby({
         />
       )}
       {statsOpen && <StatsModal onClose={() => setStatsOpen(false)} />}
+      {partyInvites.length > 0 && (
+        <PartyInviteBanner
+          invites={partyInvites}
+          onAccept={(id) => lobbyRef.current?.partyRespond(id, true)}
+          onDecline={(id) => lobbyRef.current?.partyRespond(id, false)}
+        />
+      )}
       {friendsData && friendsData.invites.length > 0 && (
         <PartyInviteToast
           invites={friendsData.invites}

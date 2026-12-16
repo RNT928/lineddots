@@ -107,7 +107,9 @@ import {
 } from '../src/game/netcodec';
 import {
   currentRankedStanding,
+  findAccountByName,
   findUserById,
+  listFriends,
   listOtherLiveRooms,
   getRankedProfile,
   getRankedRating,
@@ -562,6 +564,12 @@ type ClientMessage =
   | { type: 'ranked-queue' }
   | { type: 'ranked-cancel' }
   | { type: 'ranked-rooms' }
+  | { type: 'party-create' }
+  | { type: 'party-invite'; name?: string }
+  | { type: 'party-respond'; id?: string; accept?: boolean }
+  | { type: 'party-leave' }
+  | { type: 'party-kick'; name?: string }
+  | { type: 'party-start'; mode?: string }
   | { type: 'join'; roomId?: string; name?: string }
   | { type: 'spectate'; roomId?: string; name?: string }
   | { type: 'resume'; token?: string; roomId?: string; name?: string }
@@ -1115,6 +1123,7 @@ export function attachLinedWs(wss: WebSocketServer) {
     presenceTimer = setTimeout(() => {
       presenceTimer = null;
       broadcastPresence();
+      refreshParties();
     }, 200);
     presenceTimer.unref?.();
   };
@@ -1234,6 +1243,160 @@ export function attachLinedWs(wss: WebSocketServer) {
     rooms.set(room.id, room);
     if (room.mode === 'ctf') room.ctf = newCtfState(room);
     return room;
+  };
+
+  // ── Parties ───────────────────────────────────────────────────────────
+  // A small persistent group of accounts. Members stay together across matches;
+  // only the leader can invite, kick or start a private match for the group.
+  // State is in memory (presence already lives here), not in the database.
+  const PARTY_MAX = 8;
+  const PARTY_INVITE_TTL_MS = 2 * 60_000;
+  const PARTY_IDLE_MS = 10 * 60_000;
+  type PartyMember = { accountId: string; name: string; joinedAt: number };
+  type Party = {
+    id: string;
+    leaderId: string;
+    members: Map<string, PartyMember>;
+    createdAt: number;
+    emptySince: number;
+  };
+  type PartyInvite = {
+    id: string;
+    partyId: string;
+    fromId: string;
+    fromName: string;
+    toId: string;
+    expiresAt: number;
+  };
+  const parties = new Map<string, Party>();
+  const partyOf = new Map<string, string>();
+  const partyInvites = new Map<string, PartyInvite>();
+
+  const liveRecordsForAccount = (accountId: string): ClientRecord[] => {
+    const out: ClientRecord[] = [];
+    for (const c of clients.values()) {
+      if (c.playerId === accountId && c.disconnectedAt === 0) out.push(c);
+    }
+    return out;
+  };
+  const sendToAccount = (accountId: string, msg: unknown, menuOnly = false): void => {
+    for (const c of clients.values()) {
+      if (c.playerId !== accountId || c.disconnectedAt > 0) continue;
+      if (menuOnly && (c.roomId !== null || c.spectating !== null || !listers.has(c.id))) continue;
+      if (c.socket.readyState === c.socket.OPEN) sendRaw(c.socket, msg);
+    }
+  };
+  const partyStateFor = (party: Party) => ({
+    id: party.id,
+    leader: party.members.get(party.leaderId)?.name ?? '',
+    members: [...party.members.values()].map((m) => {
+      const recs = liveRecordsForAccount(m.accountId);
+      return {
+        name: m.name,
+        leader: m.accountId === party.leaderId,
+        online: recs.length > 0,
+        inMatch: recs.some((c) => c.roomId !== null || c.spectating !== null),
+      };
+    }),
+  });
+  const sendPartyState = (party: Party): void => {
+    const msg = { type: 'party-state', party: partyStateFor(party) };
+    for (const accountId of party.members.keys()) sendToAccount(accountId, msg);
+  };
+  const sendPartyGone = (accountId: string): void => {
+    sendToAccount(accountId, { type: 'party-state', party: null });
+  };
+  const invitesFor = (accountId: string): PartyInvite[] => {
+    const now = Date.now();
+    const out: PartyInvite[] = [];
+    for (const [id, inv] of partyInvites) {
+      if (inv.expiresAt <= now) {
+        partyInvites.delete(id);
+        continue;
+      }
+      if (inv.toId === accountId) out.push(inv);
+    }
+    return out;
+  };
+  const sendPartyInvites = (accountId: string): void => {
+    const invites = invitesFor(accountId).map((inv) => ({
+      id: inv.id,
+      from: inv.fromName,
+      size: parties.get(inv.partyId)?.members.size ?? 0,
+    }));
+    sendToAccount(accountId, { type: 'party-invites', invites });
+  };
+  const dropParty = (party: Party): void => {
+    parties.delete(party.id);
+    for (const accountId of party.members.keys()) {
+      partyOf.delete(accountId);
+      sendPartyGone(accountId);
+    }
+    for (const [id, inv] of partyInvites) {
+      if (inv.partyId === party.id) partyInvites.delete(id);
+    }
+  };
+  const removeFromParty = (party: Party, accountId: string): void => {
+    if (!party.members.delete(accountId)) return;
+    partyOf.delete(accountId);
+    for (const [id, inv] of partyInvites) {
+      if (inv.toId === accountId && inv.partyId === party.id) partyInvites.delete(id);
+    }
+    sendPartyInvites(accountId);
+    sendPartyGone(accountId);
+    if (party.members.size === 0) {
+      dropParty(party);
+      return;
+    }
+    if (party.leaderId === accountId) {
+      const next = party.members.values().next().value as PartyMember | undefined;
+      if (next) party.leaderId = next.accountId;
+    }
+    sendPartyState(party);
+  };
+  const createParty = (accountId: string, name: string): Party => {
+    let id = genId(6).toUpperCase();
+    while (parties.has(id)) id = genId(6).toUpperCase();
+    const party: Party = {
+      id,
+      leaderId: accountId,
+      members: new Map([[accountId, { accountId, name, joinedAt: Date.now() }]]),
+      createdAt: Date.now(),
+      emptySince: 0,
+    };
+    parties.set(id, party);
+    partyOf.set(accountId, id);
+    return party;
+  };
+  const refreshParties = (): void => {
+    const now = Date.now();
+    for (const party of [...parties.values()]) {
+      let online = false;
+      for (const accountId of party.members.keys()) {
+        if (liveRecordsForAccount(accountId).length > 0) {
+          online = true;
+          break;
+        }
+      }
+      if (!online) {
+        if (party.emptySince === 0) party.emptySince = now;
+        if (now - party.emptySince > PARTY_IDLE_MS) {
+          dropParty(party);
+          continue;
+        }
+      } else if (party.emptySince !== 0) {
+        party.emptySince = 0;
+      }
+      sendPartyState(party);
+    }
+    const expiredTo = new Set<string>();
+    for (const [id, inv] of partyInvites) {
+      if (inv.expiresAt <= now) {
+        partyInvites.delete(id);
+        expiredTo.add(inv.toId);
+      }
+    }
+    for (const accountId of expiredTo) sendPartyInvites(accountId);
   };
 
   // The main server asks this machine to run a placed match. The room is
@@ -3725,8 +3888,253 @@ export function attachLinedWs(wss: WebSocketServer) {
           // refresh everyone else (this client's inMatch flag just cleared).
           sendRaw(socket, buildPresence());
           if (chatHistory.length > 0) sendRaw(socket, { type: 'chat-history', messages: chatHistory });
+          if (record.playerId) {
+            const party = parties.get(partyOf.get(record.playerId) ?? '');
+            if (party) sendPartyState(party);
+            else sendPartyGone(record.playerId);
+            sendPartyInvites(record.playerId);
+          }
           schedulePresence();
           break;
+
+        case 'party-create': {
+          if (!record.playerId) {
+            sendRaw(socket, { type: 'party-error', reason: 'login_required' });
+            break;
+          }
+          const existing = parties.get(partyOf.get(record.playerId) ?? '');
+          if (existing) {
+            sendPartyState(existing);
+            break;
+          }
+          for (const [id, inv] of partyInvites) {
+            if (inv.toId === record.playerId) partyInvites.delete(id);
+          }
+          sendPartyInvites(record.playerId);
+          const party = createParty(record.playerId, record.name);
+          sendPartyState(party);
+          break;
+        }
+
+        case 'party-invite': {
+          if (!record.playerId) {
+            sendRaw(socket, { type: 'party-error', reason: 'login_required' });
+            break;
+          }
+          const pid = record.playerId;
+          const party = parties.get(partyOf.get(pid) ?? '');
+          if (!party) {
+            sendRaw(socket, { type: 'party-error', reason: 'not_in_party' });
+            break;
+          }
+          if (party.leaderId !== pid) {
+            sendRaw(socket, { type: 'party-error', reason: 'not_leader' });
+            break;
+          }
+          const targetName = typeof msg.name === 'string' ? msg.name.trim().slice(0, 20) : '';
+          if (!targetName) {
+            sendRaw(socket, { type: 'party-error', reason: 'no_such_player' });
+            break;
+          }
+          const target = findAccountByName(targetName.toLowerCase());
+          if (!target) {
+            sendRaw(socket, { type: 'party-error', reason: 'no_such_player' });
+            break;
+          }
+          if (target.id === pid) {
+            sendRaw(socket, { type: 'party-error', reason: 'self' });
+            break;
+          }
+          if (party.members.has(target.id)) {
+            sendRaw(socket, { type: 'party-error', reason: 'already_in_party', name: target.username });
+            break;
+          }
+          const isFriend = listFriends(pid).some((f) => f.direction === 'friend' && f.otherId === target.id);
+          if (!isFriend) {
+            sendRaw(socket, { type: 'party-error', reason: 'not_friend', name: target.username });
+            break;
+          }
+          if (party.members.size >= PARTY_MAX) {
+            sendRaw(socket, { type: 'party-error', reason: 'party_full' });
+            break;
+          }
+          if (liveRecordsForAccount(target.id).length === 0) {
+            sendRaw(socket, { type: 'party-error', reason: 'offline', name: target.username });
+            break;
+          }
+          for (const [id, inv] of partyInvites) {
+            if (inv.partyId === party.id && inv.toId === target.id) partyInvites.delete(id);
+          }
+          const invite: PartyInvite = {
+            id: genToken().slice(0, 16),
+            partyId: party.id,
+            fromId: pid,
+            fromName: record.name,
+            toId: target.id,
+            expiresAt: Date.now() + PARTY_INVITE_TTL_MS,
+          };
+          partyInvites.set(invite.id, invite);
+          sendPartyInvites(target.id);
+          break;
+        }
+
+        case 'party-respond': {
+          if (!record.playerId) {
+            sendRaw(socket, { type: 'party-error', reason: 'login_required' });
+            break;
+          }
+          const pid = record.playerId;
+          const inviteId = typeof msg.id === 'string' ? msg.id : '';
+          const invite = partyInvites.get(inviteId);
+          if (!invite || invite.toId !== pid || invite.expiresAt <= Date.now()) {
+            if (invite && invite.toId === pid) partyInvites.delete(inviteId);
+            sendPartyInvites(pid);
+            sendRaw(socket, { type: 'party-error', reason: 'invite_gone' });
+            break;
+          }
+          const accept = msg.accept === true;
+          partyInvites.delete(inviteId);
+          if (!accept) {
+            sendPartyInvites(pid);
+            break;
+          }
+          if (partyOf.has(pid)) {
+            sendPartyInvites(pid);
+            sendRaw(socket, { type: 'party-error', reason: 'already_in_party' });
+            break;
+          }
+          const party = parties.get(invite.partyId);
+          if (!party) {
+            sendPartyInvites(pid);
+            sendRaw(socket, { type: 'party-error', reason: 'invite_gone' });
+            break;
+          }
+          if (party.members.size >= PARTY_MAX) {
+            sendPartyInvites(pid);
+            sendRaw(socket, { type: 'party-error', reason: 'party_full' });
+            break;
+          }
+          for (const [id, inv] of partyInvites) {
+            if (inv.toId === pid) partyInvites.delete(id);
+          }
+          sendPartyInvites(pid);
+          const name = findUserById(pid)?.username ?? record.name;
+          party.members.set(pid, { accountId: pid, name, joinedAt: Date.now() });
+          partyOf.set(pid, party.id);
+          sendPartyState(party);
+          break;
+        }
+
+        case 'party-leave': {
+          if (!record.playerId) {
+            sendRaw(socket, { type: 'party-error', reason: 'login_required' });
+            break;
+          }
+          const party = parties.get(partyOf.get(record.playerId) ?? '');
+          if (!party) {
+            sendRaw(socket, { type: 'party-error', reason: 'not_in_party' });
+            break;
+          }
+          removeFromParty(party, record.playerId);
+          break;
+        }
+
+        case 'party-kick': {
+          if (!record.playerId) {
+            sendRaw(socket, { type: 'party-error', reason: 'login_required' });
+            break;
+          }
+          const pid = record.playerId;
+          const party = parties.get(partyOf.get(pid) ?? '');
+          if (!party) {
+            sendRaw(socket, { type: 'party-error', reason: 'not_in_party' });
+            break;
+          }
+          if (party.leaderId !== pid) {
+            sendRaw(socket, { type: 'party-error', reason: 'not_leader' });
+            break;
+          }
+          const targetName = typeof msg.name === 'string' ? msg.name.trim().slice(0, 20) : '';
+          const target = targetName ? findAccountByName(targetName.toLowerCase()) : undefined;
+          if (!target) {
+            sendRaw(socket, { type: 'party-error', reason: 'no_such_player' });
+            break;
+          }
+          if (target.id === pid) {
+            sendRaw(socket, { type: 'party-error', reason: 'self' });
+            break;
+          }
+          if (!party.members.has(target.id)) {
+            sendRaw(socket, { type: 'party-error', reason: 'not_in_party', name: target.username });
+            break;
+          }
+          removeFromParty(party, target.id);
+          break;
+        }
+
+        case 'party-start': {
+          if (!record.playerId) {
+            sendRaw(socket, { type: 'party-error', reason: 'login_required' });
+            break;
+          }
+          const pid = record.playerId;
+          const party = parties.get(partyOf.get(pid) ?? '');
+          if (!party) {
+            sendRaw(socket, { type: 'party-error', reason: 'not_in_party' });
+            break;
+          }
+          if (party.leaderId !== pid) {
+            sendRaw(socket, { type: 'party-error', reason: 'not_leader' });
+            break;
+          }
+          if (party.members.size < 2) {
+            sendRaw(socket, { type: 'party-error', reason: 'need_more_players' });
+            break;
+          }
+          const mode: GameMode = msg.mode === 'tdm' || msg.mode === 'duel' ? msg.mode : 'ffa';
+          if (mode === 'duel' && party.members.size !== 2) {
+            sendRaw(socket, { type: 'party-error', reason: 'bad_mode' });
+            break;
+          }
+          const lobbyRecs = new Map<string, ClientRecord>();
+          let notReady: string | null = null;
+          for (const m of party.members.values()) {
+            const rec = liveRecordsForAccount(m.accountId).find(
+              (c) => c.roomId === null && c.spectating === null && listers.has(c.id),
+            );
+            if (!rec) {
+              notReady = m.name;
+              break;
+            }
+            lobbyRecs.set(m.accountId, rec);
+          }
+          if (notReady) {
+            sendRaw(socket, { type: 'party-error', reason: 'member_not_ready', name: notReady });
+            break;
+          }
+          const pool = mapPoolForMode(mode);
+          const mapId = pool[Math.floor(Math.random() * pool.length)] ?? DEFAULT_ARENA_ID;
+          const capacity = Math.min(modeCapacity(mode), Math.max(4, party.members.size));
+          const leaderRec = lobbyRecs.get(pid);
+          if (!leaderRec) {
+            sendRaw(socket, { type: 'party-error', reason: 'member_not_ready', name: record.name });
+            break;
+          }
+          const room = createRoom({
+            name: `${record.name}'s Party`,
+            mode,
+            mapId,
+            isPublic: false,
+            capacity,
+            hostId: leaderRec.id,
+          });
+          for (const m of party.members.values()) {
+            const rec = lobbyRecs.get(m.accountId);
+            if (!rec) continue;
+            sendRaw(rec.socket, { type: 'party-match', roomId: room.id, mapId: room.mapId, mode: room.mode });
+          }
+          break;
+        }
 
         case 'chat': {
           // Three contexts share this message: a player IN A ROOM → match chat

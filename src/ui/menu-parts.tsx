@@ -131,7 +131,7 @@ export function MenuLink({
   );
 }
 
-export type DockTabId = 'lobbies' | 'chat' | 'online' | 'friends';
+export type DockTabId = 'lobbies' | 'party' | 'chat' | 'online' | 'friends';
 
 // The social column, demoted: one panel, three tabs, collapsible. The body is
 // supplied by the lobby (it owns the sockets and the data).
@@ -143,6 +143,7 @@ export function SocialDock({
   lobbies,
   online,
   friends,
+  party,
   children,
 }: {
   open: boolean;
@@ -151,11 +152,13 @@ export function SocialDock({
   onTab: (t: DockTabId) => void;
   lobbies: number;
   online: number | null;
-  friends?: number | null; // pending requests + party invites
+  friends?: number | null; // pending requests + lobby invites
+  party?: number | null; // party members, or pending party invites
   children: ReactNode;
 }) {
   const tabs: { id: DockTabId; label: string; count?: number | null }[] = [
     { id: 'lobbies', label: 'Lobbies', count: lobbies },
+    { id: 'party', label: 'Party', count: party },
     { id: 'friends', label: 'Friends', count: friends },
     { id: 'chat', label: 'Chat' },
     { id: 'online', label: 'Online', count: online },

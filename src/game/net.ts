@@ -1677,6 +1677,18 @@ export type LobbyStatus = 'connecting' | 'open' | 'closed' | 'error';
 // Live menu presence + global chat (server-authoritative; see server/lined-game.ts).
 export type PresencePlayer = { name: string; admin: boolean; verified: boolean; inMatch: boolean };
 export type PresenceState = { online: number; guests: number; players: PresencePlayer[] };
+
+// A party is a small group of accounts that stays together across menu and
+// matches. `leader` is the name of the member who can invite, kick and start.
+export type PartyMember = {
+  name: string;
+  leader: boolean;
+  online: boolean;
+  inMatch: boolean;
+};
+export type PartyState = { id: string; leader: string; members: PartyMember[] };
+export type PartyInviteInfo = { id: string; from: string; size: number };
+export type PartyMatchInfo = { roomId: string; mapId: string; mode?: GameMode };
 export type ChatMessage = {
   id: number;
   name: string;
@@ -1737,6 +1749,10 @@ export class LobbyClient {
   onChatRejected: (reason: ChatRejectReason) => void = () => {};
   onRankedStatus: (s: RankedStatus) => void = () => {};
   onRankedRooms: (rooms: RankedRoom[]) => void = () => {};
+  onPartyState: (p: PartyState | null) => void = () => {};
+  onPartyInvites: (invites: PartyInviteInfo[]) => void = () => {};
+  onPartyMatch: (m: PartyMatchInfo) => void = () => {};
+  onPartyError: (reason: string, name?: string) => void = () => {};
   onBanned: (reason?: string) => void = () => {};
 
   constructor(url: string, name: string) {
@@ -1865,6 +1881,29 @@ export class LobbyClient {
           this.onRankedRooms(Array.isArray(rr) ? rr : []);
           break;
         }
+        case 'party-state': {
+          const p = (msg as unknown as { party?: PartyState | null }).party;
+          this.onPartyState(p && typeof p === 'object' ? p : null);
+          break;
+        }
+        case 'party-invites': {
+          const inv = (msg as unknown as { invites?: PartyInviteInfo[] }).invites;
+          this.onPartyInvites(Array.isArray(inv) ? inv : []);
+          break;
+        }
+        case 'party-match':
+          if (msg.roomId && msg.mapId) {
+            this.onPartyMatch({ roomId: msg.roomId, mapId: msg.mapId, mode: msg.mode });
+          }
+          break;
+        case 'party-error': {
+          const pe = msg as unknown as { reason?: string; name?: string };
+          this.onPartyError(
+            typeof pe.reason === 'string' ? pe.reason : 'error',
+            typeof pe.name === 'string' ? pe.name : undefined,
+          );
+          break;
+        }
         case 'banned':
           this.noReconnect = true;
           this.onBanned(msg.reason);
@@ -1946,6 +1985,25 @@ export class LobbyClient {
   // Ask for the list of live ranked duels to spectate (the ladder side-panel).
   requestRankedRooms() {
     this.send({ type: 'ranked-rooms' });
+  }
+
+  partyCreate() {
+    this.send({ type: 'party-create' });
+  }
+  partyInvite(name: string) {
+    this.send({ type: 'party-invite', name });
+  }
+  partyRespond(id: string, accept: boolean) {
+    this.send({ type: 'party-respond', id, accept });
+  }
+  partyLeave() {
+    this.send({ type: 'party-leave' });
+  }
+  partyKick(name: string) {
+    this.send({ type: 'party-kick', name });
+  }
+  partyStart(mode: 'ffa' | 'tdm' | 'duel') {
+    this.send({ type: 'party-start', mode });
   }
 
   private send(msg: object) {
