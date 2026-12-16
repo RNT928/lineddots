@@ -382,7 +382,7 @@ if (RUN_WEB) {
 
   // Server-rendered content pages for search (server/seo-pages.ts) and public
   // player profiles (server/profile-pages.ts).
-  mountSeoPages(app);
+  mountSeoPages(app, { remoteServices: !SERVICES.has('all') });
   mountProfilePages(app);
   // Support tickets: the form POST + the public ticket page (/support/ticket*).
   mountTicketPages(app);

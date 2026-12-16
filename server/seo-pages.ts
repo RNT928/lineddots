@@ -8,6 +8,8 @@
 import type { Express, Response } from 'express';
 import { CDN, setCdnCache } from './cdn';
 import { findAccountByName, getLeaderboard, type LeaderboardEntry } from './db';
+import { serviceOrigins } from './security';
+import { sqlite } from './sqlite';
 import {
   DUEL_FRAG_LIMIT,
   MATCH_FRAG_LIMIT,
@@ -50,6 +52,7 @@ const NAV: ReadonlyArray<readonly [string, string]> = [
   ['/maps', 'Maps'],
   ['/leaderboard', 'Leaderboard'],
   ['/support', 'Support'],
+  ['/status', 'Status'],
 ];
 
 // Player-facing support channels. Restated here (like CONTROLS) because the
@@ -133,6 +136,27 @@ export const SUPPORT_CSS = `
 .ticket-reply{margin:20px 0;padding:14px 18px;border-left:3px solid #00d595;background:rgba(0,213,149,.06)}
 .ticket-reply .meta{margin-bottom:6px}
 @media(max-width:600px){.fix td:first-child{width:42%}.fix td{font-size:14px}}
+`;
+
+export const STATUS_CSS = `
+.status-summary{display:flex;align-items:center;gap:12px;margin:18px 0 6px;padding:14px 18px;border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.02);font:700 18px 'Chakra Petch',sans-serif;color:#fff}
+.status-summary .dot{width:12px;height:12px;flex:none}
+.status-summary.up{border-left:3px solid #00d595}
+.status-summary.up .dot{background:#00d595}
+.status-summary.down{border-left:3px solid #fb7185}
+.status-summary.down .dot{background:#fb7185}
+.status-when{margin:0 0 18px;font-size:13px;color:rgba(255,255,255,.5)}
+.status-list{list-style:none;margin:0;padding:0;border-top:1px solid rgba(255,255,255,.08)}
+.status-list li{display:flex;align-items:center;gap:12px;padding:13px 2px;border-bottom:1px solid rgba(255,255,255,.08)}
+.status-list .dot{width:10px;height:10px;border-radius:50%;flex:none}
+.status-list .svc{flex:1;min-width:0}
+.status-list .svc b{display:block;font-weight:600;color:#fff}
+.status-list .svc small{display:block;font-size:13px;color:rgba(255,255,255,.55)}
+.status-list .state{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.status-list .up .dot{background:#00d595}
+.status-list .up .state{color:#34d399}
+.status-list .down .dot{background:#fb7185}
+.status-list .down .state{color:#fb7185}
 `;
 
 // One FAQ row: native <details> so it works without scripts and is keyboard
@@ -482,7 +506,95 @@ function leaderboardPage(): string {
   return html;
 }
 
-export const SEO_PAGE_PATHS = [...STATIC_PAGES.map((p) => p.path), '/leaderboard'];
+export const SEO_PAGE_PATHS = [...STATIC_PAGES.map((p) => p.path), '/leaderboard', '/status'];
+
+// ── Service status ──────────────────────────────────────────────────────────
+// Public health page. In the split stack each service answers /api/health on
+// its own subdomain; in a single-process deployment every part runs here. The
+// database check runs in this process, so it covers the shared store either way.
+
+const STATUS_SERVICES: ReadonlyArray<{ name: string; detail: string; origin?: string }> = [
+  { name: 'Game site', detail: 'Pages, lobby and live matches' },
+  { name: 'Accounts', detail: 'Sign in, register and account security', origin: serviceOrigins.auth },
+  { name: 'Player data', detail: 'Profile, stats, season and leaderboards', origin: serviceOrigins.player },
+  { name: 'Economy', detail: 'Inventory, cases, market and trades', origin: serviceOrigins.economy },
+  { name: 'Moderation', detail: 'Reports, verdict and feedback', origin: serviceOrigins.moderation },
+  { name: 'Chat', detail: 'Community chat', origin: serviceOrigins.chat },
+  { name: 'Replays', detail: 'Shared replays and match replays', origin: serviceOrigins.replays },
+];
+
+const STATUS_CACHE_MS = 10_000;
+let statusCache: { at: number; remote: boolean; rows: { name: string; detail: string; up: boolean }[] } | null = null;
+
+async function probeHealth(origin: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${origin}/api/health`, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res.ok) return false;
+    const body = (await res.json()) as { ok?: unknown };
+    return body?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
+function databaseUp(): boolean {
+  try {
+    sqlite.prepare('SELECT 1 AS n').get();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function statusRows(remote: boolean): Promise<{ name: string; detail: string; up: boolean }[]> {
+  const now = Date.now();
+  if (statusCache && statusCache.remote === remote && now - statusCache.at < STATUS_CACHE_MS) {
+    return statusCache.rows;
+  }
+  const checks = await Promise.all(
+    STATUS_SERVICES.map(async (s) => ({
+      name: s.name,
+      detail: s.detail,
+      up: remote && s.origin ? await probeHealth(s.origin) : true,
+    })),
+  );
+  const rows = [...checks];
+  rows.splice(1, 0, {
+    name: 'Database',
+    detail: 'Shared account, stats and economy store',
+    up: databaseUp(),
+  });
+  statusCache = { at: now, remote, rows };
+  return rows;
+}
+
+async function statusPage(remote: boolean): Promise<string> {
+  const rows = await statusRows(remote);
+  const allUp = rows.every((r) => r.up);
+  const list = rows
+    .map(
+      (r) =>
+        `<li class="${r.up ? 'up' : 'down'}"><span class="dot" aria-hidden="true"></span><span class="svc"><b>${esc(r.name)}</b><small>${esc(r.detail)}</small></span><span class="state">${r.up ? 'Operational' : 'Unavailable'}</span></li>`,
+    )
+    .join('');
+  const body = `
+<div class="status-summary ${allUp ? 'up' : 'down'}" role="status"><span class="dot" aria-hidden="true"></span>${allUp ? 'All systems operational' : 'Some services are unavailable'}</div>
+<p class="status-when">Checked at ${new Date().toISOString().slice(11, 19)} UTC. Reload the page to check again.</p>
+<ul class="status-list">${list}</ul>
+<p>If a service is unavailable, some parts of the game may not work. Try again in a minute. If the problem stays, report it on <a href="/support">Support</a>.</p>`;
+  return render({
+    path: '/status',
+    title: 'Service Status — Lined',
+    description:
+      'Live status of the Lined game site, database, accounts, player data, economy, moderation, chat and replays.',
+    heading: 'Service status',
+    styles: STATUS_CSS,
+    body,
+  });
+}
 
 function send(res: Response, html: string, maxAge: number) {
   // Browser-cached only: a page held in the edge cache would be served before
@@ -501,10 +613,19 @@ export const NOT_FOUND_HTML = render({
   body: '<p class="lede">That page doesn\'t exist. The arena does.</p>',
 }).replace('<meta name="color-scheme" content="dark">', '<meta name="color-scheme" content="dark">\n<meta name="robots" content="noindex">');
 
-export function mountSeoPages(app: Express): void {
+export function mountSeoPages(app: Express, opts: { remoteServices?: boolean } = {}): void {
+  const remoteServices = opts.remoteServices === true;
   for (const page of STATIC_PAGES) {
     const html = render(page);
     app.get(page.path, (_req, res) => send(res, html, 3600));
   }
   app.get('/leaderboard', (_req, res) => send(res, leaderboardPage(), 60));
+  app.get('/status', (_req, res, next) => {
+    statusPage(remoteServices)
+      .then((html) => {
+        setCdnCache(res, CDN.private);
+        res.type('html').send(html);
+      })
+      .catch(next);
+  });
 }
