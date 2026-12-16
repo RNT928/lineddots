@@ -293,24 +293,27 @@ function planHeroSpot(map: ArenaMap): HeroSpot {
 
 // Third-person camera behind and above the hero, looking slightly left so the
 // character sits right of centre. A slow drift keeps the frame alive.
-function poseHero(spot: HeroSpot, t: number, cam: ENG.PerspectiveCamera) {
+function poseHero(spot: HeroSpot, t: number, cam: ENG.PerspectiveCamera, partyCount = 0) {
   const fx = -Math.sin(spot.yaw);
   const fz = -Math.cos(spot.yaw);
   const rx = Math.cos(spot.yaw);
   const rz = -Math.sin(spot.yaw);
+  // Pull back a little as the party grows so everyone stays in frame.
+  const back = HERO_CAM_BACK + Math.min(4, partyCount) * 0.4;
+  const side = HERO_LOOK_SIDE * (back / HERO_CAM_BACK);
   const sway = Math.sin(t * 0.19) * 0.14;
   const breath = Math.sin(t * 0.27) * 0.04;
   cam.position.set(
-    spot.x - fx * HERO_CAM_BACK + rx * sway,
+    spot.x - fx * back + rx * sway,
     spot.y + HERO_CAM_UP + breath,
-    spot.z - fz * HERO_CAM_BACK + rz * sway,
+    spot.z - fz * back + rz * sway,
   );
   cam.fov = HERO_FOV;
   cam.filmOffset = 0;
   cam.lookAt(
-    spot.x - rx * HERO_LOOK_SIDE + Math.sin(t * 0.12) * 0.08,
+    spot.x - rx * side + Math.sin(t * 0.12) * 0.08,
     spot.y + HERO_LOOK_Y,
-    spot.z - rz * HERO_LOOK_SIDE + Math.cos(t * 0.11) * 0.08,
+    spot.z - rz * side + Math.cos(t * 0.11) * 0.08,
   );
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
@@ -858,7 +861,7 @@ export class MenuBackdrop {
   private renderFrame() {
     if (this.heroMode) {
       if (!this.heroSpot) return;
-      poseHero(this.heroSpot, this.still ? 0 : this.shotT, this.stage.camera);
+      poseHero(this.heroSpot, this.still ? 0 : this.shotT, this.stage.camera, this.party.length);
     } else {
       if (!this.shot) return;
       poseAt(this.shot, this.shotT, this.stage.camera, this.look);

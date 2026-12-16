@@ -85,6 +85,18 @@ const PLATE_CANVAS_H = 148;
 const PLATE_WORLD_BOX_H = 0.21; // visible pill height in metres
 const PLATE_GAP = 14;
 
+// Party formation in the hero's local space (x left/right, z toward camera).
+// Left + ahead keeps every member in the open gap between the menu columns.
+const PARTY_SPOTS: ReadonlyArray<readonly [number, number]> = [
+  [-1.15, -0.55],
+  [-2.05, -1.55],
+  [-0.55, -2.35],
+  [-1.45, -3.05],
+  [-2.35, -2.75],
+  [-0.75, -3.35],
+  [-1.7, -3.7],
+];
+
 const ORIGIN = new ENG.Vector3();
 const RIM_COLOR = new ENG.Color(0xc9f4ff);
 
@@ -434,16 +446,14 @@ export class MenuHero {
     return { member, holder, character, anim, hat, gun, plate, shadow, shadowGeo, shadowMat, shadowTex, color, baseRot: REST_YAW, spawn };
   }
 
+  // Party members gather to the left and slightly ahead of you on the floor,
+  // inside the open centre of the menu (the right column sits over the map
+  // further right, so nobody stands there).
   private layoutParty() {
     this.companions.forEach((c, i) => {
-      const side = i % 2 === 0 ? 1 : -1;
-      const slot = Math.floor(i / 2) + 1;
-      // Stand beside the player on the map floor, alternating right and left
-      // and stepping slightly ahead so none block the player from the camera.
-      const x = side * (1.04 + (slot - 1) * 0.88);
-      const z = -0.42 * slot;
+      const [x, z] = PARTY_SPOTS[i] ?? [-1.2 - (i % 3) * 0.5, -0.7 - i * 0.4];
       c.holder.position.set(x, 0, z);
-      c.baseRot = REST_YAW + side * 0.24;
+      c.baseRot = REST_YAW - 0.26;
       c.holder.rotation.y = c.baseRot;
       if (c.plate) c.plate.sprite.position.set(x, PLATE_Y, z);
       c.shadow.position.set(x, 0.012, z);
