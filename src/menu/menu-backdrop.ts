@@ -291,8 +291,9 @@ function planHeroSpot(map: ArenaMap): HeroSpot {
   return { x: sp.x, y: sp.y - 0.05, z: sp.z, yaw: 0 };
 }
 
-// Third-person camera behind and above the hero, looking slightly left so the
-// character sits right of centre. A slow drift keeps the frame alive.
+// Third-person camera in front of the hero's spot, slightly above and looking
+// slightly left so the character sits right of centre. The hero faces the
+// camera. A slow drift keeps the frame alive.
 function poseHero(spot: HeroSpot, t: number, cam: ENG.PerspectiveCamera, partyCount = 0) {
   const fx = -Math.sin(spot.yaw);
   const fz = -Math.cos(spot.yaw);

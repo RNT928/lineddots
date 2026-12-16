@@ -1,6 +1,5 @@
-// The menu hero: YOUR combatant standing in the live arena, seen from a
-// third-person camera just behind the shoulder. Party members stand beside
-// you on the same map floor. The arena scene lights and shadows the group;
+// The menu hero: YOUR combatant standing in the live arena, facing the
+// third-person camera. Party members stand beside you on the same map floor. The arena scene lights and shadows the group;
 // this file only adds the characters, their nameplates, a soft contact
 // shadow and a small key + rim light rig to keep them the focal point.
 //
@@ -62,9 +61,11 @@ export function sameLoadout(a: HeroLoadout | null, b: HeroLoadout | null): boole
   );
 }
 
-// The combatant faces −Z at yaw 0. The camera sits behind (+Z) and looks
-// the same way, so a tiny yaw gives a three-quarter back view.
-const REST_YAW = 0.12;
+// The combatant faces −Z at yaw 0. The camera looks at the front, so the
+// holder turns the combatant around (spot yaw + π); a small offset gives a
+// three-quarter view toward the menu column.
+const FACE_CAMERA = Math.PI;
+const REST_YAW = -0.36;
 const AIM_PITCH = -0.5; // low ready: the muzzle rests toward the floor ahead
 const SPAWN_SECONDS = 1.1; // materialise-in on first show
 const FIRST_EMOTE_S = 5.5;
@@ -282,7 +283,7 @@ export class MenuHero {
     this.character = new Character({ colorHex: `#${this.color.getHexString()}`, castShadow: false });
     this.character.wearDye(dyeById(loadout.looks?.dye?.d), skinColorFor(loadout.seed || 'you'));
     this.holder.add(this.character.root);
-    this.holder.rotation.y = REST_YAW;
+    this.holder.rotation.y = FACE_CAMERA + REST_YAW;
     this.root.add(this.holder);
     this.anim = new CharacterAnimator(this.character, { driveYaw: false, holdGun: true });
     this.hat = new WornHat(this.character.sockets.headTop);
@@ -405,7 +406,7 @@ export class MenuHero {
     const character = new Character({ colorHex: skinColorFor(member.name), castShadow: false });
     character.wearDye(dyeById(member.looks?.dye?.d), skinColorFor(member.name));
     holder.add(character.root);
-    holder.rotation.y = REST_YAW;
+    holder.rotation.y = FACE_CAMERA + REST_YAW;
     const anim = new CharacterAnimator(character, { driveYaw: false, holdGun: true });
     const hat = new WornHat(character.sockets.headTop);
     const gear = hat.gear;
@@ -443,7 +444,7 @@ export class MenuHero {
     const color = new ENG.Color(dyeById(member.looks?.dye?.d)?.a ?? skinColorFor(member.name));
     const spawn = this.still ? 1 : 0;
     if (!this.still) character.setGlow(1.4, color);
-    return { member, holder, character, anim, hat, gun, plate, shadow, shadowGeo, shadowMat, shadowTex, color, baseRot: REST_YAW, spawn };
+    return { member, holder, character, anim, hat, gun, plate, shadow, shadowGeo, shadowMat, shadowTex, color, baseRot: FACE_CAMERA + REST_YAW, spawn };
   }
 
   // Party members gather to the left and slightly ahead of you on the floor,
@@ -464,7 +465,7 @@ export class MenuHero {
       const [x, z] = PARTY_SPOTS[i] ?? [-1.2 - (i % 3) * 0.5, -0.7 - i * 0.4];
       const [wx, wz] = this.worldOffset(x, z);
       c.holder.position.set(wx, 0, wz);
-      c.baseRot = this.spot.yaw + REST_YAW - 0.26;
+      c.baseRot = this.spot.yaw + FACE_CAMERA + REST_YAW - 0.26;
       c.holder.rotation.y = c.baseRot;
       if (c.plate) c.plate.sprite.position.set(wx, PLATE_Y, wz);
       c.shadow.position.set(wx, 0.012, wz);
@@ -498,7 +499,7 @@ export class MenuHero {
   setSpot(spot: HeroSpot) {
     this.spot = { ...spot };
     this.root.position.set(spot.x, spot.y, spot.z);
-    this.holder.rotation.y = this.spot.yaw + REST_YAW;
+    this.holder.rotation.y = this.spot.yaw + FACE_CAMERA + REST_YAW;
     this.placeLights();
     this.layoutParty();
   }
@@ -509,7 +510,7 @@ export class MenuHero {
     const fz = -Math.cos(s.yaw);
     const rx = Math.cos(s.yaw);
     const rz = -Math.sin(s.yaw);
-    // Key: above and behind the camera's left shoulder, so the back and
+    // Key: above and behind the camera's left shoulder, so the face and
     // shoulders read clearly against the dark map.
     this.keyLight.position.set(s.x - fx * 3 - rx * 2.2, s.y + 4.2, s.z - fz * 3 - rz * 2.2);
     this.keyTarget.position.set(s.x, s.y + 1.15, s.z);
@@ -544,7 +545,8 @@ export class MenuHero {
       this.holder.position.y = -0.07 * e * e * e;
     }
     this.character.setGlow(glow, this.color);
-    this.holder.rotation.y = this.spot.yaw + REST_YAW + this.hover * 0.42 + Math.sin(this.t * 0.21) * 0.025;
+    this.holder.rotation.y =
+      this.spot.yaw + FACE_CAMERA + REST_YAW * (1 - 0.8 * this.hover) + Math.sin(this.t * 0.21) * 0.025;
     this.keyLight.intensity = RIM * 0.95 * (1 + 0.12 * this.hover);
     this.rimLight.intensity = RIM * (1 + 0.45 * this.hover);
 
