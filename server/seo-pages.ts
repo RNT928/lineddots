@@ -147,16 +147,25 @@ export const STATUS_CSS = `
 .status-summary.down .dot{background:#fb7185}
 .status-when{margin:0 0 18px;font-size:13px;color:rgba(255,255,255,.5)}
 .status-list{list-style:none;margin:0;padding:0;border-top:1px solid rgba(255,255,255,.08)}
-.status-list li{display:flex;align-items:center;gap:12px;padding:13px 2px;border-bottom:1px solid rgba(255,255,255,.08)}
+.status-list li{padding:13px 2px;border-bottom:1px solid rgba(255,255,255,.08)}
+.svc-row{display:flex;align-items:center;gap:12px}
 .status-list .dot{width:10px;height:10px;border-radius:50%;flex:none}
 .status-list .svc{flex:1;min-width:0}
 .status-list .svc b{display:block;font-weight:600;color:#fff}
 .status-list .svc small{display:block;font-size:13px;color:rgba(255,255,255,.55)}
 .status-list .state{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
-.status-list .up .dot{background:#00d595}
-.status-list .up .state{color:#34d399}
-.status-list .down .dot{background:#fb7185}
-.status-list .down .state{color:#fb7185}
+.status-list li.up .dot{background:#00d595}
+.status-list li.up .state{color:#34d399}
+.status-list li.down .dot{background:#fb7185}
+.status-list li.down .state{color:#fb7185}
+.history{display:flex;align-items:center;gap:10px;margin:9px 0 1px 22px}
+.bars{display:flex;gap:2px;flex:1;min-width:0;height:18px}
+.bar{flex:1;min-width:2px;background:rgba(255,255,255,.08)}
+.bar.up{background:#00d595}
+.bar.down{background:#fb7185}
+.uptime{font-size:12px;color:rgba(255,255,255,.55);white-space:nowrap;font-variant-numeric:tabular-nums}
+.status-legend{margin:4px 0 0;font-size:13px;color:rgba(255,255,255,.5)}
+@media(max-width:520px){.history{margin-left:0}.uptime{font-size:11px}}
 `;
 
 // One FAQ row: native <details> so it works without scripts and is keyboard
@@ -513,18 +522,56 @@ export const SEO_PAGE_PATHS = [...STATIC_PAGES.map((p) => p.path), '/leaderboard
 // its own subdomain; in a single-process deployment every part runs here. The
 // database check runs in this process, so it covers the shared store either way.
 
-const STATUS_SERVICES: ReadonlyArray<{ name: string; detail: string; origin?: string }> = [
-  { name: 'Game site', detail: 'Pages, lobby and live matches' },
-  { name: 'Accounts', detail: 'Sign in, register and account security', origin: serviceOrigins.auth },
-  { name: 'Player data', detail: 'Profile, stats, season and leaderboards', origin: serviceOrigins.player },
-  { name: 'Economy', detail: 'Inventory, cases, market and trades', origin: serviceOrigins.economy },
-  { name: 'Moderation', detail: 'Reports, verdict and feedback', origin: serviceOrigins.moderation },
-  { name: 'Chat', detail: 'Community chat', origin: serviceOrigins.chat },
-  { name: 'Replays', detail: 'Shared replays and match replays', origin: serviceOrigins.replays },
+type StatusService = { key: string; name: string; detail: string; origin?: string };
+type StatusRow = { key: string; name: string; detail: string; up: boolean };
+
+const STATUS_SERVICES: readonly StatusService[] = [
+  { key: 'site', name: 'Game site', detail: 'Pages, lobby and live matches' },
+  { key: 'auth', name: 'Accounts', detail: 'Sign in, register and account security', origin: serviceOrigins.auth },
+  { key: 'player', name: 'Player data', detail: 'Profile, stats, season and leaderboards', origin: serviceOrigins.player },
+  { key: 'economy', name: 'Economy', detail: 'Inventory, cases, market and trades', origin: serviceOrigins.economy },
+  { key: 'moderation', name: 'Moderation', detail: 'Reports, verdict and feedback', origin: serviceOrigins.moderation },
+  { key: 'chat', name: 'Chat', detail: 'Community chat', origin: serviceOrigins.chat },
+  { key: 'replays', name: 'Replays', detail: 'Shared replays and match replays', origin: serviceOrigins.replays },
 ];
 
+// One row per check run and service. Kept for 7 days; the page shows 24 hours.
+sqlite.exec(`
+CREATE TABLE IF NOT EXISTS lined_status_history (
+  checked_at INTEGER NOT NULL,
+  service TEXT NOT NULL,
+  up INTEGER NOT NULL,
+  PRIMARY KEY (checked_at, service)
+);
+CREATE INDEX IF NOT EXISTS idx_status_history_time ON lined_status_history(checked_at);
+`);
+const statusInsertStmt = sqlite.prepare(
+  `INSERT OR IGNORE INTO lined_status_history (checked_at, service, up) VALUES (?, ?, ?)`,
+);
+const statusPruneStmt = sqlite.prepare(`DELETE FROM lined_status_history WHERE checked_at < ?`);
+const statusHistoryStmt = sqlite.prepare(
+  `SELECT service, checked_at, up FROM lined_status_history WHERE checked_at >= ? ORDER BY checked_at ASC`,
+);
+
 const STATUS_CACHE_MS = 10_000;
-let statusCache: { at: number; remote: boolean; rows: { name: string; detail: string; up: boolean }[] } | null = null;
+const STATUS_HOUR_MS = 3_600_000;
+const STATUS_KEEP_MS = 7 * 86_400_000;
+let statusCache: { at: number; remote: boolean; rows: StatusRow[] } | null = null;
+let lastStatusPrune = 0;
+let statusMonitorStarted = false;
+
+function recordStatusRows(at: number, rows: StatusRow[]): void {
+  const bucket = Math.floor(at / 60_000) * 60_000;
+  try {
+    for (const r of rows) statusInsertStmt.run(bucket, r.key, r.up ? 1 : 0);
+    if (at - lastStatusPrune >= STATUS_HOUR_MS) {
+      lastStatusPrune = at;
+      statusPruneStmt.run(at - STATUS_KEEP_MS);
+    }
+  } catch {
+    // Status history is best-effort; never break the page over a store error.
+  }
+}
 
 async function probeHealth(origin: string): Promise<boolean> {
   try {
@@ -549,13 +596,14 @@ function databaseUp(): boolean {
   }
 }
 
-async function statusRows(remote: boolean): Promise<{ name: string; detail: string; up: boolean }[]> {
+async function statusRows(remote: boolean, force = false): Promise<StatusRow[]> {
   const now = Date.now();
-  if (statusCache && statusCache.remote === remote && now - statusCache.at < STATUS_CACHE_MS) {
+  if (!force && statusCache && statusCache.remote === remote && now - statusCache.at < STATUS_CACHE_MS) {
     return statusCache.rows;
   }
   const checks = await Promise.all(
     STATUS_SERVICES.map(async (s) => ({
+      key: s.key,
       name: s.name,
       detail: s.detail,
       up: remote && s.origin ? await probeHealth(s.origin) : true,
@@ -563,27 +611,89 @@ async function statusRows(remote: boolean): Promise<{ name: string; detail: stri
   );
   const rows = [...checks];
   rows.splice(1, 0, {
+    key: 'database',
     name: 'Database',
     detail: 'Shared account, stats and economy store',
     up: databaseUp(),
   });
   statusCache = { at: now, remote, rows };
+  recordStatusRows(now, rows);
   return rows;
 }
 
+type StatusHistoryRow = { service: string; checked_at: number; up: number };
+type StatusHistoryView = {
+  bars: { state: 'up' | 'down' | 'none'; label: string }[];
+  uptime: number | null;
+};
+
+function readStatusHistory(now: number): StatusHistoryRow[] {
+  const start = Math.floor(now / STATUS_HOUR_MS) * STATUS_HOUR_MS - 23 * STATUS_HOUR_MS;
+  try {
+    return statusHistoryStmt.all(start) as StatusHistoryRow[];
+  } catch {
+    return [];
+  }
+}
+
+function statusHistoryFor(service: string, rows: StatusHistoryRow[], now: number): StatusHistoryView {
+  const end = Math.floor(now / STATUS_HOUR_MS) * STATUS_HOUR_MS;
+  const start = end - 23 * STATUS_HOUR_MS;
+  const up = new Array<number>(24).fill(0);
+  const down = new Array<number>(24).fill(0);
+  let totalUp = 0;
+  let total = 0;
+  for (const r of rows) {
+    if (r.service !== service) continue;
+    const idx = Math.floor((r.checked_at - start) / STATUS_HOUR_MS);
+    if (idx < 0 || idx > 23) continue;
+    if (r.up) {
+      up[idx]! += 1;
+      totalUp += 1;
+    } else {
+      down[idx]! += 1;
+    }
+    total += 1;
+  }
+  const bars = Array.from({ length: 24 }, (_, i) => {
+    const hour = new Date(start + i * STATUS_HOUR_MS).toISOString().slice(11, 13);
+    const state: 'up' | 'down' | 'none' = up[i]! + down[i]! === 0 ? 'none' : down[i]! > 0 ? 'down' : 'up';
+    const label = `${hour}:00 UTC — ${state === 'none' ? 'no data' : state === 'up' ? 'operational' : 'unavailable'}`;
+    return { state, label };
+  });
+  return { bars, uptime: total > 0 ? Math.round((totalUp / total) * 1000) / 10 : null };
+}
+
+function startStatusMonitor(remote: boolean): void {
+  if (statusMonitorStarted) return;
+  statusMonitorStarted = true;
+  const tick = () => {
+    void statusRows(remote, true).catch(() => {});
+  };
+  tick();
+  setInterval(tick, 60_000).unref();
+}
+
 async function statusPage(remote: boolean): Promise<string> {
+  const now = Date.now();
   const rows = await statusRows(remote);
+  const history = readStatusHistory(now);
   const allUp = rows.every((r) => r.up);
   const list = rows
-    .map(
-      (r) =>
-        `<li class="${r.up ? 'up' : 'down'}"><span class="dot" aria-hidden="true"></span><span class="svc"><b>${esc(r.name)}</b><small>${esc(r.detail)}</small></span><span class="state">${r.up ? 'Operational' : 'Unavailable'}</span></li>`,
-    )
+    .map((r) => {
+      const h = statusHistoryFor(r.key, history, now);
+      const bars = h.bars
+        .map((b) => `<span class="bar ${b.state}" title="${esc(b.label)}"></span>`)
+        .join('');
+      const uptime = h.uptime === null ? 'No history yet' : `${h.uptime}% uptime · 24h`;
+      return `<li class="${r.up ? 'up' : 'down'}"><div class="svc-row"><span class="dot" aria-hidden="true"></span><span class="svc"><b>${esc(r.name)}</b><small>${esc(r.detail)}</small></span><span class="state">${r.up ? 'Operational' : 'Unavailable'}</span></div><div class="history"><div class="bars" role="img" aria-label="Last 24 hours history for ${esc(r.name)}: ${h.uptime === null ? 'no data' : `${h.uptime}% uptime`}">${bars}</div><span class="uptime">${uptime}</span></div></li>`;
+    })
     .join('');
   const body = `
 <div class="status-summary ${allUp ? 'up' : 'down'}" role="status"><span class="dot" aria-hidden="true"></span>${allUp ? 'All systems operational' : 'Some services are unavailable'}</div>
-<p class="status-when">Checked at ${new Date().toISOString().slice(11, 19)} UTC. Reload the page to check again.</p>
+<p class="status-when">Checked at ${new Date(now).toISOString().slice(11, 19)} UTC. Reload the page to check again.</p>
 <ul class="status-list">${list}</ul>
+<p class="status-legend">History covers the last 24 hours. Each bar is one hour: green means every check passed, red means at least one check failed, and gray means no data. Checks run about once a minute.</p>
 <p>If a service is unavailable, some parts of the game may not work. Try again in a minute. If the problem stays, report it on <a href="/support">Support</a>.</p>`;
   return render({
     path: '/status',
@@ -615,6 +725,7 @@ export const NOT_FOUND_HTML = render({
 
 export function mountSeoPages(app: Express, opts: { remoteServices?: boolean } = {}): void {
   const remoteServices = opts.remoteServices === true;
+  startStatusMonitor(remoteServices);
   for (const page of STATIC_PAGES) {
     const html = render(page);
     app.get(page.path, (_req, res) => send(res, html, 3600));
