@@ -3580,7 +3580,7 @@ const FpsCounter = memo(function FpsCounter({ fps }: { fps: number }) {
 /* ───────────────────────── Click to play / paused ───────────────────────── */
 
 // Must match the .pause-exit animation duration in src/index.css.
-const PAUSE_EXIT_MS = 160;
+const PAUSE_EXIT_MS = 180;
 
 /* Pause card icons: thin line glyphs in the same 24-grid stroke style. */
 function PauseIcon({ d }: { d: string }) {
