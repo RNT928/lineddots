@@ -1,5 +1,5 @@
 import { apiFetch, gameServerUrl, gameServerUrlAt, replayApiFetch } from './backend';
-import { trackStep } from './telemetry';
+import { setTelemetryEnabled, trackStep } from './telemetry';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { memo } from 'react';
 import {
@@ -480,7 +480,9 @@ export default function LinedClient() {
   // "Play Again" with the same config).
   const [playId, setPlayId] = useState(0);
   // First-run onboarding (welcome card + startup options), shown once.
-  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(
+    () => typeof window !== 'undefined' && !window.localStorage.getItem('lined-onboarded'),
+  );
   // A ?join= invite arriving on the FIRST run is held here until onboarding is
   // done, so a first-time invitee still sees the welcome card before locking.
   const pendingJoinRef = useRef<MatchConfig | null>(null);
@@ -511,6 +513,12 @@ export default function LinedClient() {
     setDyeCalm(settings.reducedEffects);
     setFxQuality(settings.lowSpec ? 0.5 : 1);
   }, [settings.reducedEffects, settings.lowSpec]);
+
+  // Telemetry follows the online-features choice (welcome card / Settings) and
+  // waits until the first-run welcome is done, so a Decline never counts.
+  useEffect(() => {
+    setTelemetryEnabled(settings.onlineFeatures && !showOnboarding);
+  }, [settings.onlineFeatures, showOnboarding]);
 
   // Load persisted settings once on mount + backfill window-dependent defaults.
   useEffect(() => {
@@ -585,8 +593,8 @@ export default function LinedClient() {
   // otherwise. In a match the server assigns a random guest handle, which
   // overrides this label on the scoreboard.
   useEffect(() => {
-    if (auth.ready) trackStep('menu');
-  }, [auth.ready]);
+    if (auth.ready && !showOnboarding) trackStep('menu');
+  }, [auth.ready, showOnboarding]);
 
   useEffect(() => {
     if (!auth.ready) return;
@@ -3894,7 +3902,7 @@ function Lobby({
   // Poll the social state while a signed-in player sits in the menu (invites
   // expire on the server after 10 minutes, so a short interval is plenty).
   useEffect(() => {
-    if (!account) {
+    if (!account || !settings.onlineFeatures) {
       setFriendsData(null);
       setParty(null);
       setPartyInvites([]);
@@ -3903,7 +3911,7 @@ function Lobby({
     refreshFriends();
     const t = window.setInterval(refreshFriends, 15_000);
     return () => window.clearInterval(t);
-  }, [account, refreshFriends]);
+  }, [account, refreshFriends, settings.onlineFeatures]);
 
   // `nodeUrl` is set on a room published by another node in a multi-region
   // deployment (docs/MULTI-SERVER.md): the match socket must open on the node
@@ -3933,7 +3941,23 @@ function Lobby({
 
   // Connect the lobby browser once: it lists public rooms and runs the
   // quick-match / create handshakes. Resolved rooms start a multiplayer match.
+  // With online features off it stays disconnected and the menu runs offline.
   useEffect(() => {
+    if (!settings.onlineFeatures) {
+      setLobbyStatus('closed');
+      setRooms([]);
+      setSearching(false);
+      setPresence(null);
+      presenceRef.current = null;
+      setChatLog([]);
+      setFriendsData(null);
+      setParty(null);
+      setPartyInvites([]);
+      setRankedStatus(null);
+      setRankedRooms([]);
+      return;
+    }
+    setLobbyStatus('connecting');
     const lobby = new LobbyClient(serverUrl, settings.playerName || 'Player');
     lobbyRef.current = lobby;
     lobby.onRooms = setRooms;
@@ -3992,7 +4016,7 @@ function Lobby({
     // setting changes, so a custom URL isn't silently ignored until reload (#18).
     // playerName is handled by the cheap setName effect below — not a dep here,
     // so typing a name doesn't churn the socket. applyPresence is stable.
-  }, [serverUrl, startOnline, applyPresence, account?.username]);
+  }, [serverUrl, startOnline, applyPresence, account?.username, settings.onlineFeatures]);
 
   // Keep the server-side display name fresh without reconnecting.
   useEffect(() => {
@@ -4159,13 +4183,15 @@ function Lobby({
     lobbyRef.current?.quickMatch('any');
     window.setTimeout(() => setSearching(false), 6000);
   };
-  const playSub = searching
-    ? 'Finding a live arena…'
-    : offline
-      ? 'Server offline · play vs bots'
-      : !online
-        ? 'Linking to server…'
-        : 'Quick match · any mode';
+  const playSub = !settings.onlineFeatures
+    ? 'Online features off · play vs bots'
+    : searching
+      ? 'Finding a live arena…'
+      : offline
+        ? 'Server offline · play vs bots'
+        : !online
+          ? 'Linking to server…'
+          : 'Quick match · any mode';
 
   return (
     <div className={`menu-root fixed inset-0 z-50 overflow-hidden text-white ${settings.reducedEffects ? 'menu-reduced' : ''}`}>
@@ -4235,8 +4261,18 @@ function Lobby({
                 onLogout={onLogout}
               />
             )}
-            <ServerStatusChip status={lobbyStatus} />
-            {!dockOpen && (
+            {settings.onlineFeatures ? (
+              <ServerStatusChip status={lobbyStatus} />
+            ) : (
+              <span
+                title='Online features are off. Turn them on in Settings → Accessibility.'
+                className='clip-deck-sm inline-flex items-center gap-1.5 border border-white/15 px-2.5 py-1 font-display text-[12px] font-bold uppercase tracking-[0.1em] text-white/55'
+              >
+                <span className='h-1.5 w-1.5 rounded-full bg-white/35' />
+                Offline mode
+              </span>
+            )}
+            {settings.onlineFeatures && !dockOpen && (
               <button
                 type='button'
                 onClick={toggleDock}
@@ -4408,6 +4444,7 @@ function Lobby({
                 />
               </div>
             )}
+            {settings.onlineFeatures && (
             <div className='menu-dock-col pointer-events-none flex min-h-0 flex-1 flex-col items-end justify-end [&>*]:pointer-events-auto'>
               {dockCompact && (
                 <button
@@ -4490,6 +4527,7 @@ function Lobby({
                 )}
               </SocialDock>
             </div>
+            )}
           </div>
         </main>
 

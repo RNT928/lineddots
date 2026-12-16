@@ -96,6 +96,7 @@ export type Settings = {
   title: string; // equipped title flair (shown under the name + on the scoreboard/card)
   reducedEffects: boolean; // accessibility: suppress camera shake + kill flash + heavy bursts
   hideChat: boolean; // hide the in-game chat log + disable opening the composer
+  onlineFeatures: boolean; // online matches, lobbies, chat, friends, parties + usage counts
 };
 
 export type LinedStats = {

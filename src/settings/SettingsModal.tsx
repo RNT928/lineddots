@@ -68,7 +68,7 @@ const TAB_KEYS: Record<SettingsTab, ReadonlyArray<keyof Settings>> = {
     'worldBrightness',
   ],
   audio: ['volume', 'sfxVolume', 'uiSounds', 'announcerEnabled', 'announcerVolume', 'announcerPack', 'captions', 'voiceEnabled'],
-  accessibility: ['reducedEffects', 'hideChat', 'enemyBright', 'enemyColor', 'enemyOutline', 'enemyOutlineColor', 'enemyOutlineWidth'],
+  accessibility: ['reducedEffects', 'hideChat', 'onlineFeatures', 'enemyBright', 'enemyColor', 'enemyOutline', 'enemyOutlineColor', 'enemyOutlineWidth'],
   profile: [],
 };
 
@@ -546,6 +546,17 @@ export function SettingsModal({
             value={settings.hideChat}
             def={D.hideChat}
             onChange={(v) => set({ hideChat: v })}
+          />,
+        ),
+        row(
+          'online',
+          'online features online matches lobbies chat friends parties privacy',
+          <ToggleRow
+            label='Online features'
+            hint='Online matches, lobbies, chat, friends and parties. Off keeps you offline: solo, story and training still work.'
+            value={settings.onlineFeatures}
+            def={D.onlineFeatures}
+            onChange={(v) => set({ onlineFeatures: v })}
           />,
         ),
       ],

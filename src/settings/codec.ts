@@ -114,6 +114,7 @@ export const DEFAULT_SETTINGS: Settings = {
   title: DEFAULT_TITLE,
   reducedEffects: prefersReducedMotion(),
   hideChat: false,
+  onlineFeatures: true,
 };
 
 // Enemy outline thickness range (CSS px) — "within reason": thick enough to
@@ -221,6 +222,7 @@ export function decodeSettings(code: string): Settings | null {
       enemyOutlineWidth: clampOutlineWidth(parsed.enemyOutlineWidth ?? DEFAULT_SETTINGS.enemyOutlineWidth),
       touchControls: !!(parsed.touchControls ?? DEFAULT_SETTINGS.touchControls),
       touchSensitivity: clampTouchSensitivity(parsed.touchSensitivity ?? DEFAULT_SETTINGS.touchSensitivity),
+      onlineFeatures: parsed.onlineFeatures !== false,
       crosshair: { ...DEFAULT_CROSSHAIR, ...(parsed.crosshair ?? {}) },
       keybinds: mergeKeybinds(parsed.keybinds),
       viewmodelOffset: { ...DEFAULT_VIEWMODEL_OFFSET, ...(parsed.viewmodelOffset ?? {}) },

@@ -475,6 +475,45 @@ ${faq(
 <h2 id="still">Still stuck?</h2>
 <p>Open a ticket at the top of this page with your username, your browser, what you tried and what happens. Reports with clear steps and a screenshot get fixed fastest. Prefer a quick note without a reference code? The in-game feedback form also goes straight to the developer.</p>`,
   },
+  {
+    path: '/terms',
+    title: 'Terms of Service — Lined',
+    description:
+      'The short rules for playing Lined online: play fair, keep your account safe, and what to expect from the free service.',
+    heading: 'Terms of Service',
+    body: `
+<p class="lede">The short rules for playing Lined online.</p>
+<h2>Play fair</h2>
+<p>Lined is a game of aim and movement. Do not cheat, exploit bugs, or forge stats, scores, Elo or match results. The game rules are the same for everyone.</p>
+<h2>Your account</h2>
+<p>Accounts are optional. If you create one, keep your password safe and do not share it. You are responsible for what happens on your account. Account names and chat must follow the <a href="${REPO_URL}/blob/master/CODE_OF_CONDUCT.md" target="_blank" rel="noreferrer">Code of Conduct</a>.</p>
+<h2>Moderation</h2>
+<p>Staff can suspend or ban accounts that break these rules or try to harm the game or other players. If you think a ban is a mistake, open a ticket on <a href="/support">Support</a>.</p>
+<h2>The service</h2>
+<p>Lined is free to play and provided as-is. Features may change or go offline, and progress or cosmetics have no cash value. The source code is available under the <a href="${REPO_URL}/blob/master/LICENSE" target="_blank" rel="noreferrer">Lined License 1.0</a>.</p>
+<p>Questions about these rules? Open a ticket on <a href="/support">Support</a>.</p>`,
+  },
+  {
+    path: '/privacy',
+    title: 'Privacy Policy — Lined',
+    description:
+      'What Lined stores when you play as a guest or with an optional account, and how to keep online features off.',
+    heading: 'Privacy Policy',
+    body: `
+<p class="lede">What Lined stores when you play.</p>
+<h2>No account needed</h2>
+<p>You can play as a guest. Guest settings, keybinds and local progress stay in this browser's local storage.</p>
+<h2>Optional account</h2>
+<p>If you register, we store your username, a password hash, and your progress (XP, levels, credits, cosmetics, stats and ranked Elo). Email is optional and is only used for account recovery and mail; it is encrypted on the server.</p>
+<h2>Online play</h2>
+<p>Online matches send your in-game inputs and results to the game server so matches stay in sync and the leaderboards stay fair. Public profile pages show your username, stats and cosmetics.</p>
+<h2>Usage counts</h2>
+<p>We record simple page-step counts (for example: menu opened, match started) to see how the game is used. They hold no personal data.</p>
+<h2>Turning online features off</h2>
+<p>Choose <b>Decline</b> on the welcome card, or turn <b>Online features</b> off in Settings → Accessibility. You stay offline: no online matches, lobbies, chat, friends, parties or usage counts. Solo, story and training still work. You can turn it back on at any time.</p>
+<h2>Your choices</h2>
+<p>Questions about your data? Open a ticket on <a href="/support">Support</a>.</p>`,
+  },
 ];
 
 // The live board: re-rendered at most once a minute (it's a full-table sort).

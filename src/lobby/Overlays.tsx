@@ -54,10 +54,11 @@ const IconLowSpec = ({ size = 18 }: { size?: number }) => (
   </Icon>
 );
 
-// First-run welcome: a deck card over the live play scene, shown once
-// (guarded by the `lined-onboarded` localStorage flag). Done saves the two
-// startup options; Skip leaves the settings as they are. Escape / backdrop =
-// Skip.
+// First-run welcome: a two-page deck card over the live play scene, shown once
+// (guarded by the `lined-onboarded` localStorage flag). Page 1 sets the two
+// startup options; page 2 asks about online features. Agree / Decline saves
+// everything; Skip leaves the settings as they are. Escape / backdrop = Skip
+// on page 1, Back on page 2.
 export function OnboardingModal({
   reducedMotion,
   lowSpec,
@@ -67,17 +68,19 @@ export function OnboardingModal({
   reducedMotion: boolean;
   lowSpec: boolean;
   onSkip: () => void;
-  onDone: (patch: { reducedEffects: boolean; lowSpec: boolean }) => void;
+  onDone: (patch: { reducedEffects: boolean; lowSpec: boolean; onlineFeatures: boolean }) => void;
 }) {
+  const [page, setPage] = useState<1 | 2>(1);
   const [reduced, setReduced] = useState(reducedMotion);
   const [low, setLow] = useState(lowSpec);
   const opt = 'deck-press clip-deck-sm flex items-center justify-between gap-3 border px-4 py-3 text-left transition-colors';
   const off = 'border-white/12 bg-white/[0.03] text-white/75 hover:border-white/30 hover:bg-white/[0.07]';
   const on = 'border-cyan-300/60 bg-cyan-400/[0.12] text-cyan-100';
   const state = (v: boolean) => `font-mono text-[10px] font-semibold tracking-[0.16em] ${v ? 'text-cyan-300' : 'text-white/40'}`;
+  const link = 'text-cyan-300 underline decoration-cyan-300/40 underline-offset-4 transition hover:text-cyan-200';
   return (
     <ModalShell
-      onClose={onSkip}
+      onClose={() => (page === 1 ? onSkip() : setPage(1))}
       label='Welcome to Lined'
       fixed
       z='z-[60]'
@@ -88,7 +91,7 @@ export function OnboardingModal({
       padded={false}
       closeSound='none'
     >
-      <div className='flex flex-col gap-6 px-7 py-7 sm:px-10 sm:py-8'>
+      <div key={page} className='deck-rise flex flex-col gap-6 px-7 py-7 sm:px-10 sm:py-8'>
         <div className='flex flex-col items-center gap-2 text-center'>
           <div className='deck-label !text-cyan-200/80'>Welcome to</div>
           <div className='flex items-center gap-3'>
@@ -101,59 +104,101 @@ export function OnboardingModal({
             One railgun. One shot. Pure movement.
           </p>
         </div>
-        <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
-          <button
-            type='button'
-            aria-pressed={reduced}
-            onClick={() => setReduced((v) => !v)}
-            {...sfxProps('uiClick')}
-            className={`${opt} ${reduced ? on : off}`}
-          >
-            <span className='flex items-center gap-2.5'>
-              <IconMotion />
-              <span className='font-display text-[12px] font-semibold uppercase tracking-[0.1em]'>Reduced motion</span>
-            </span>
-            <span className={state(reduced)}>{reduced ? 'ON' : 'OFF'}</span>
-          </button>
-          <button
-            type='button'
-            aria-pressed={low}
-            onClick={() => setLow((v) => !v)}
-            {...sfxProps('uiClick')}
-            className={`${opt} ${low ? on : off}`}
-          >
-            <span className='flex items-center gap-2.5'>
-              <IconLowSpec />
-              <span className='font-display text-[12px] font-semibold uppercase tracking-[0.1em]'>Low-spec mode</span>
-            </span>
-            <span className={state(low)}>{low ? 'ON' : 'OFF'}</span>
-          </button>
-        </div>
-        <TextButton
-          onClick={() => {
-            setReduced(false);
-            setLow(false);
-          }}
-          sound='uiBack'
-          className='mx-auto !text-cyan-200/70 hover:!text-cyan-100'
-        >
-          Use Lined&apos;s standard settings
-        </TextButton>
-        <div className='flex items-center justify-between gap-4 border-t border-white/10 pt-5'>
-          <DeckButton onClick={onSkip} size='sm' center sound='uiBack'>
-            ✕ Skip
-          </DeckButton>
-          <DeckButton
-            onClick={() => onDone({ reducedEffects: reduced, lowSpec: low })}
-            solid
-            accent='emerald'
-            size='sm'
-            center
-            sound='uiConfirm'
-          >
-            → Done
-          </DeckButton>
-        </div>
+        {page === 1 ? (
+          <>
+            <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+              <button
+                type='button'
+                aria-pressed={reduced}
+                onClick={() => setReduced((v) => !v)}
+                {...sfxProps('uiClick')}
+                className={`${opt} ${reduced ? on : off}`}
+              >
+                <span className='flex items-center gap-2.5'>
+                  <IconMotion />
+                  <span className='font-display text-[12px] font-semibold uppercase tracking-[0.1em]'>Reduced motion</span>
+                </span>
+                <span className={state(reduced)}>{reduced ? 'ON' : 'OFF'}</span>
+              </button>
+              <button
+                type='button'
+                aria-pressed={low}
+                onClick={() => setLow((v) => !v)}
+                {...sfxProps('uiClick')}
+                className={`${opt} ${low ? on : off}`}
+              >
+                <span className='flex items-center gap-2.5'>
+                  <IconLowSpec />
+                  <span className='font-display text-[12px] font-semibold uppercase tracking-[0.1em]'>Low-spec mode</span>
+                </span>
+                <span className={state(low)}>{low ? 'ON' : 'OFF'}</span>
+              </button>
+            </div>
+            <TextButton
+              onClick={() => {
+                setReduced(false);
+                setLow(false);
+              }}
+              sound='uiBack'
+              className='mx-auto !text-cyan-200/70 hover:!text-cyan-100'
+            >
+              Use Lined&apos;s standard settings
+            </TextButton>
+            <div className='flex items-center justify-between gap-4 border-t border-white/10 pt-5'>
+              <DeckButton onClick={onSkip} size='sm' center sound='uiBack'>
+                ✕ Skip
+              </DeckButton>
+              <DeckButton onClick={() => setPage(2)} solid accent='emerald' size='sm' center sound='uiConfirm'>
+                → Next
+              </DeckButton>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className='flex flex-col gap-3 text-center'>
+              <p className='font-sans text-[15px] leading-relaxed text-white/85'>
+                Agree to the{' '}
+                <a href='/terms' target='_blank' rel='noreferrer' className={link}>
+                  Terms of Service
+                </a>{' '}
+                and{' '}
+                <a href='/privacy' target='_blank' rel='noreferrer' className={link}>
+                  Privacy Policy
+                </a>{' '}
+                to use online features.
+              </p>
+              <p className='mx-auto max-w-[27rem] font-sans text-[13px] leading-relaxed text-white/50'>
+                Declining keeps online features off: no online matches, lobbies, chat, friends or parties.
+                You can change this later in Settings.
+              </p>
+            </div>
+            <div className='flex items-center justify-between gap-4 border-t border-white/10 pt-5'>
+              <DeckButton onClick={() => setPage(1)} size='sm' center sound='uiBack'>
+                ← Back
+              </DeckButton>
+              <div className='flex items-center gap-3'>
+                <DeckButton
+                  onClick={() => onDone({ reducedEffects: reduced, lowSpec: low, onlineFeatures: false })}
+                  size='sm'
+                  center
+                  sound='uiBack'
+                >
+                  ✕ Decline
+                </DeckButton>
+                <DeckButton
+                  onClick={() => onDone({ reducedEffects: reduced, lowSpec: low, onlineFeatures: true })}
+                  solid
+                  accent='emerald'
+                  size='sm'
+                  center
+                  sound='uiConfirm'
+                >
+                  → Agree
+                </DeckButton>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </ModalShell>
   );
