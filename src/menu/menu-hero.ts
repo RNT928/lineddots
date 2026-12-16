@@ -449,14 +449,25 @@ export class MenuHero {
   // Party members gather to the left and slightly ahead of you on the floor,
   // inside the open centre of the menu (the right column sits over the map
   // further right, so nobody stands there).
+  // Formation offsets are camera-relative (x = right, z = toward camera);
+  // turn them into world offsets for the spot's facing.
+  private worldOffset(x: number, z: number): [number, number] {
+    const fx = -Math.sin(this.spot.yaw);
+    const fz = -Math.cos(this.spot.yaw);
+    const rx = Math.cos(this.spot.yaw);
+    const rz = -Math.sin(this.spot.yaw);
+    return [rx * x - fx * z, rz * x - fz * z];
+  }
+
   private layoutParty() {
     this.companions.forEach((c, i) => {
       const [x, z] = PARTY_SPOTS[i] ?? [-1.2 - (i % 3) * 0.5, -0.7 - i * 0.4];
-      c.holder.position.set(x, 0, z);
-      c.baseRot = REST_YAW - 0.26;
+      const [wx, wz] = this.worldOffset(x, z);
+      c.holder.position.set(wx, 0, wz);
+      c.baseRot = this.spot.yaw + REST_YAW - 0.26;
       c.holder.rotation.y = c.baseRot;
-      if (c.plate) c.plate.sprite.position.set(x, PLATE_Y, z);
-      c.shadow.position.set(x, 0.012, z);
+      if (c.plate) c.plate.sprite.position.set(wx, PLATE_Y, wz);
+      c.shadow.position.set(wx, 0.012, wz);
     });
   }
 
@@ -487,7 +498,9 @@ export class MenuHero {
   setSpot(spot: HeroSpot) {
     this.spot = { ...spot };
     this.root.position.set(spot.x, spot.y, spot.z);
+    this.holder.rotation.y = this.spot.yaw + REST_YAW;
     this.placeLights();
+    this.layoutParty();
   }
 
   private placeLights() {
@@ -531,7 +544,7 @@ export class MenuHero {
       this.holder.position.y = -0.07 * e * e * e;
     }
     this.character.setGlow(glow, this.color);
-    this.holder.rotation.y = REST_YAW + this.hover * 0.42 + Math.sin(this.t * 0.21) * 0.025;
+    this.holder.rotation.y = this.spot.yaw + REST_YAW + this.hover * 0.42 + Math.sin(this.t * 0.21) * 0.025;
     this.keyLight.intensity = RIM * 0.95 * (1 + 0.12 * this.hover);
     this.rimLight.intensity = RIM * (1 + 0.45 * this.hover);
 
