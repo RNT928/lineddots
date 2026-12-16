@@ -25,6 +25,7 @@ export function MenuBackdropView({
   party = [],
   heroSlot,
   heroHover = false,
+  heroZoom = false,
   heroEmote = 0,
   bloomScale = 0.8,
 }: {
@@ -38,6 +39,7 @@ export function MenuBackdropView({
   party?: readonly HeroPartyMember[]; // other party members standing beside the hero
   heroSlot?: RefObject<HTMLElement | null>;
   heroHover?: boolean;
+  heroZoom?: boolean; // camera moves in on the hero (first-run welcome)
   heroEmote?: number;
   bloomScale?: number; // player's Bloom intensity setting (0..1.5)
 }) {
@@ -50,6 +52,7 @@ export function MenuBackdropView({
   const heroRef = useRef(hero);
   const partyRef = useRef(party);
   const hoverRef = useRef(heroHover);
+  const zoomRef = useRef(heroZoom);
   const bloomRef = useRef(bloomScale);
   const [ready, setReady] = useState(false);
 
@@ -82,6 +85,7 @@ export function MenuBackdropView({
             if (import.meta.env.DEV) (window as unknown as { __menuBackdrop?: MenuBackdrop }).__menuBackdrop = bd;
             bd.setActive(activeRef.current);
             bd.setHeroHover(hoverRef.current);
+            bd.setHeroZoom(zoomRef.current);
             bd.setBloomScale(bloomRef.current);
             setReady(true);
           } catch (err) {
@@ -121,6 +125,11 @@ export function MenuBackdropView({
     hoverRef.current = heroHover;
     backdropRef.current?.setHeroHover(heroHover);
   }, [heroHover]);
+
+  useEffect(() => {
+    zoomRef.current = heroZoom;
+    backdropRef.current?.setHeroZoom(heroZoom);
+  }, [heroZoom, ready]);
 
   useEffect(() => {
     bloomRef.current = bloomScale;

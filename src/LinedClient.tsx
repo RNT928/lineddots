@@ -673,6 +673,7 @@ export default function LinedClient() {
         lastProgression={lastProgression}
         account={auth.account}
         auth={auth}
+        onboarding={showOnboarding}
         onOpenLogin={() => setLoginOpen(true)}
         onLogout={auth.logout}
       />
@@ -3756,6 +3757,7 @@ function Lobby({
   onOpenLogin,
   onLogout,
   lastProgression = null,
+  onboarding = false,
 }: {
   settings: Settings;
   onChangeSettings: (s: Settings) => void;
@@ -3765,6 +3767,8 @@ function Lobby({
   auth: AuthApi;
   onOpenLogin: () => void;
   onLogout: () => void;
+  // First-run welcome card is up: hide the menu chrome and zoom in on the hero.
+  onboarding?: boolean;
   // The finished match's server reward (when the shell passes it through);
   // otherwise the banner diffs the profile before/after the match.
   lastProgression?: ProgressionResp | null;
@@ -4174,14 +4178,25 @@ function Lobby({
         hero={wide ? heroLoadout : null}
         party={wide ? partyHeroes : []}
         heroSlot={heroSlotRef}
-        heroHover={heroHover && !modalOpen}
+        heroHover={heroHover && !modalOpen && !onboarding}
+        heroZoom={onboarding}
       />
-      <div aria-hidden='true' className='menu-scrim menu-scrim-play pointer-events-none absolute inset-0' />
+      <div
+        aria-hidden='true'
+        className={`menu-scrim menu-scrim-play pointer-events-none absolute inset-0 transition-opacity duration-700 ease-out ${
+          onboarding ? 'opacity-0' : 'opacity-100'
+        }`}
+      />
       <a href='#lobby-main' className='deck-skip-link'>
         Skip to content
       </a>
       <MenuToasts />
-      <div className='relative flex h-full w-full flex-col px-5 pb-4 pt-4 sm:px-10 sm:pt-5 lg:px-14'>
+      <div
+        inert={onboarding}
+        className={`relative flex h-full w-full flex-col px-5 pb-4 pt-4 transition-opacity duration-500 ease-out sm:px-10 sm:pt-5 lg:px-14 ${
+          onboarding ? 'pointer-events-none opacity-0' : 'opacity-100'
+        }`}
+      >
         {/* ── Top bar: who you are (left) · account + server (right) ─── */}
         <header className='relative z-20 flex shrink-0 flex-wrap items-start justify-between gap-3'>
           <div className='menu-in-top w-full sm:w-auto sm:min-w-[19rem] sm:max-w-[29rem] sm:flex-1' style={{ ['--d' as string]: 0 }}>

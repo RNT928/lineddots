@@ -219,12 +219,12 @@ export function ModalShell({
   const round = shape === 'round';
   const hasTitleRow = !!title || !!actions || (!round && !!onClose);
   const backdropCls =
-    backdrop === 'heavy' ? 'bg-black/85 backdrop-blur-sm' : backdrop === 'soft' ? 'bg-[#03060e]/45' : 'bg-black/80';
+    backdrop === 'heavy' ? 'bg-black/85 backdrop-blur-sm' : backdrop === 'soft' ? 'bg-[#03060e]/35' : 'bg-black/80';
 
   const node = (
     <div
       className={`${fixed ? 'fixed' : 'absolute'} inset-0 ${z ?? 'z-20'} flex items-center ${
-        align === 'left' ? 'justify-center lg:justify-start lg:pl-[min(8vw,7rem)]' : 'justify-center'
+        align === 'left' ? 'justify-center lg:justify-start lg:pl-[4vw]' : 'justify-center'
       } p-3 pointer-events-auto`}
     >
       <div

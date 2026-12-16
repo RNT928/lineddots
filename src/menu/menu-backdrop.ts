@@ -36,6 +36,8 @@ const HERO_CAM_BACK = 5.6; // metres behind the character
 const HERO_CAM_UP = 2.55; // metres above the floor: slightly elevated
 const HERO_LOOK_Y = 1.45; // look target height on the character
 const HERO_LOOK_SIDE = 0.86; // look slightly left of the hero → hero right of centre
+const HERO_ZOOM_BACK = 1.8; // metres closer to the hero while the welcome card is up
+const HERO_ZOOM_SIDE = 1.45; // nudge the hero further right, clear of the welcome card
 const HERO_GRADE = 0.95; // arena exposure multiplier in hero mode
 
 export type BackdropOptions = {
@@ -293,15 +295,16 @@ function planHeroSpot(map: ArenaMap): HeroSpot {
 
 // Third-person camera in front of the hero's spot, slightly above and looking
 // slightly left so the character sits right of centre. The hero faces the
-// camera. A slow drift keeps the frame alive.
-function poseHero(spot: HeroSpot, t: number, cam: ENG.PerspectiveCamera, partyCount = 0) {
+// camera. A slow drift keeps the frame alive. `zoom` (0..1) moves the camera
+// in and nudges the hero right for the first-run welcome card.
+function poseHero(spot: HeroSpot, t: number, cam: ENG.PerspectiveCamera, partyCount = 0, zoom = 0) {
   const fx = -Math.sin(spot.yaw);
   const fz = -Math.cos(spot.yaw);
   const rx = Math.cos(spot.yaw);
   const rz = -Math.sin(spot.yaw);
   // Pull back a little as the party grows so everyone stays in frame.
-  const back = HERO_CAM_BACK + Math.min(4, partyCount) * 0.4;
-  const side = HERO_LOOK_SIDE * (back / HERO_CAM_BACK);
+  const back = HERO_CAM_BACK - HERO_ZOOM_BACK * zoom + Math.min(4, partyCount) * 0.4;
+  const side = HERO_LOOK_SIDE * (back / HERO_CAM_BACK) * (1 + (HERO_ZOOM_SIDE - 1) * zoom);
   const sway = Math.sin(t * 0.19) * 0.14;
   const breath = Math.sin(t * 0.27) * 0.04;
   cam.position.set(
@@ -584,6 +587,8 @@ export class MenuBackdrop {
   private party: HeroPartyMember[] = [];
   private heroFrame: HeroFrame | null = null;
   private heroHover = false;
+  private heroZoom = false;
+  private heroZoomCur = 0;
   private readonly rand = mulberry((Date.now() & 0xffff) ^ 0x9e37);
   private readonly resizeObs: ResizeObserver | null = null;
   private readonly onVisibility = () => {
@@ -713,6 +718,18 @@ export class MenuBackdrop {
     this.redrawIfIdle();
   }
 
+  // Zoom the camera in on the hero while the first-run welcome card is up.
+  // Eases while the loop is live; snaps (and draws) while it is paused.
+  setHeroZoom(on: boolean) {
+    if (this.heroZoom === on) return;
+    this.heroZoom = on;
+    if (this.disposed) return;
+    if (!this.active || !this.running || this.still) {
+      this.heroZoomCur = on ? 1 : 0;
+      this.renderFrame();
+    }
+  }
+
   heroEmote() {
     this.hero?.emoteNow();
   }
@@ -797,6 +814,7 @@ export class MenuBackdrop {
     this.shotT += step;
     if (this.heroMode) this.shotT %= 3600;
     else if (this.shotT >= SHOT_SECONDS) this.nextMap();
+    this.heroZoomCur += ((this.heroZoom ? 1 : 0) - this.heroZoomCur) * (1 - Math.exp(-6 * step));
     this.hero?.update(step);
     this.renderFrame();
   };
@@ -862,7 +880,7 @@ export class MenuBackdrop {
   private renderFrame() {
     if (this.heroMode) {
       if (!this.heroSpot) return;
-      poseHero(this.heroSpot, this.still ? 0 : this.shotT, this.stage.camera, this.party.length);
+      poseHero(this.heroSpot, this.still ? 0 : this.shotT, this.stage.camera, this.party.length, this.heroZoomCur);
     } else {
       if (!this.shot) return;
       poseAt(this.shot, this.shotT, this.stage.camera, this.look);
