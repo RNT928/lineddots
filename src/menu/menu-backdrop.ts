@@ -723,14 +723,14 @@ export class MenuBackdrop {
   }
 
   // Zoom the camera in on the hero while the first-run welcome card is up.
-  // Runs a timed ease (longer on the way out) while the loop is live; snaps
-  // and draws while it is paused.
+  // Runs a timed ease (longer on the way out); a still frame snaps instead.
+  // If the loop is paused the ease waits and finishes when it resumes.
   setHeroZoom(on: boolean) {
     if (this.heroZoom === on) return;
     this.heroZoom = on;
     if (this.disposed) return;
     const target = on ? 1 : 0;
-    if (!this.active || !this.running || this.still) {
+    if (this.still) {
       this.heroZoomCur = target;
       this.heroZoomFrom = target;
       this.heroZoomTo = target;
@@ -742,6 +742,7 @@ export class MenuBackdrop {
     this.heroZoomTo = target;
     this.heroZoomT = 0;
     this.heroZoomDur = on ? 1.1 : 1.6;
+    if (!this.active || !this.running) this.renderFrame();
   }
 
   heroEmote() {
