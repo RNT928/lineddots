@@ -418,7 +418,6 @@ const INITIAL_HUD: HudState = {
   boostReady: false,
   character: DEFAULT_CHARACTER,
   ability: idleAbilityHud(DEFAULT_CHARACTER),
-  speed: 0,
   locked: false,
   currentStreak: 0,
   bestStreak: 0,
@@ -767,7 +766,6 @@ function GameView({
       scores: s.scores,
       frags: s.locked ? 0 : s.frags,
       bestStreak: s.locked ? 0 : s.bestStreak,
-      speed: s.locked ? 0 : s.speed,
       netRttMs: s.netRttMs,
       bombPrompt: s.bomb?.prompt ?? null,
     }),
@@ -2053,7 +2051,7 @@ function HudOverlay({
 
 // Static layout. Each piece below subscribes to its own slice of the store, so
 // a HudState push only re-renders the pieces whose slice actually changed (a
-// push with only `speed` changed re-renders the speed readout alone).
+// push with only `fps` changed re-renders the FPS readout alone).
 const HudLayout = memo(function HudLayout({
   settings,
   info,
@@ -2090,7 +2088,7 @@ const HudLayout = memo(function HudLayout({
       {/* Your own card is NOT shown on your kills — it's broadcast so the VICTIM
           sees it on their killcam. The killer's card shows on YOUR killcam below. */}
       <HudKillcam reduced={settings.reducedEffects} />
-      {!dead && <HudSpeedAndStreak />}
+      {!dead && <HudStreak />}
       {!dead && <HudCooldowns />}
       <HudVoice />
       {settings.showFps && <HudFps />}
@@ -2534,7 +2532,7 @@ const NetStatusPill = memo(function NetStatusPill({
     status === 'closed' ? 'reconnecting' :
     status === 'error' ? 'error' :
     'offline';
-  // Bottom-left (above the Speed readout): the top-right column is the killfeed +
+  // Bottom-left (above the Streak readout): the top-right column is the killfeed +
   // FPS, and the pill used to paint over the 2nd killfeed row in any live match (#12).
   return (
     <div className='hud-panel absolute bottom-[5.5rem] left-6 flex items-center gap-1.5 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-white/85'>
@@ -2863,7 +2861,7 @@ function InGameChat({
     onSend(t); // empty just closes — game.sendChat ignores blank text
   };
 
-  // Anchored above the net-status pill (bottom-28) + speed/streak (bottom-6) so
+  // Anchored above the net-status pill (bottom-28) + streak (bottom-6) so
   // the message log + composer never overlap the live player count/ping.
   return (
     <div className='pointer-events-none absolute bottom-40 left-6 z-30 flex w-[28rem] max-w-[44vw] flex-col gap-1 font-mono'>
@@ -3264,31 +3262,12 @@ const BannerCard = memo(function BannerCard({
   );
 });
 
-/* ───────────────────────── Speed + streak (bottom-left) ───────────────────────── */
+/* ───────────────────────── Streak (bottom-left) ───────────────────────── */
 
-function HudSpeedAndStreak() {
+function HudStreak() {
   return (
     <div className='absolute bottom-6 left-6 flex items-end gap-6'>
-      <SpeedReadout />
       <StreakReadout />
-    </div>
-  );
-}
-
-// Live speed — re-renders only when the displayed tenth changes. The number
-// ticks (CSS scale pop) on each dash, the action that changes it.
-function SpeedReadout() {
-  const text = useHudSlice((s) => s.speed.toFixed(1));
-  const dashId = useHudSlice((s) => s.dashId);
-  return (
-    <div>
-      <div className='hud-num-label'>Speed</div>
-      <div className='hud-num'>
-        <span key={dashId} className={dashId > 0 ? 'hud-tick' : undefined}>
-          {text}
-        </span>
-        <span className='ml-1 font-mono text-xs font-normal text-white/45'>m/s</span>
-      </div>
     </div>
   );
 }
@@ -3642,8 +3621,8 @@ function ClickToPlay({
   const controls = touch
     ? 'Left stick moves · drag anywhere to aim · hold FIRE'
     : `${moveKeys} move · ${keyLabel(kb.jump)} jump · ${keyLabel(kb.dash)} dash · ${abilityHint} · ${guardHint} · ${fireHint} · ${keyLabel(kb.restart) || 'R'} reload · ${keyLabel(kb.scoreboard)} scores · Esc menu`;
-  // Pause menu: the live game keeps rendering behind a blurred scrim, with a
-  // sharp readout chip top-left. The action panel sits on the right like the
+  // Pause menu: the live game keeps rendering behind a blurred scrim. The
+  // action panel sits on the right like the
   // reference: session title, status line, a full-width Back to Game button,
   // icon rows, and the red leave bar. Clicking the blurred arena resumes.
   return (
@@ -3666,19 +3645,6 @@ function ClickToPlay({
         aria-hidden='true'
         className='pointer-events-none absolute inset-0 bg-gradient-to-r from-black/10 via-transparent to-black/55'
       />
-      {/* Sharp top-left live readout (speed + You), over the blur. */}
-      <div className='pointer-events-none absolute left-5 top-5 hidden items-center gap-3 rounded-[12px] border border-white/10 bg-[#0b0c0f]/85 px-4 py-2.5 shadow-[0_8px_30px_rgba(0,0,0,0.45)] sm:flex'>
-        <div className='leading-tight'>
-          <div className='flex items-baseline gap-2'>
-            <span className='font-display text-[20px] font-bold leading-none tabular-nums text-white'>
-              {Math.round(hud.speed)}
-            </span>
-            <span className='font-mono text-[10px] uppercase tracking-[0.14em] text-white/50'>u/s</span>
-            <span className='font-display text-[13px] font-semibold uppercase tracking-[0.06em] text-cyan-200'>You</span>
-          </div>
-          <div className='mt-1 font-sans text-[11px] text-white/45'>{info.mapName || 'Lined'}</div>
-        </div>
-      </div>
       {/* Controls hint, bottom-left over the blur. */}
       {!touch && (
         <div className='pointer-events-none absolute bottom-6 left-6 hidden max-w-[calc(100%-31rem)] lg:block'>
@@ -3735,10 +3701,9 @@ function ClickToPlay({
               Statistics
             </button>
             {statsOpen && (
-              <div className='deck-rise mb-1 grid grid-cols-3 gap-3 border-l border-cyan-400/40 bg-white/[0.03] px-4 py-3'>
+              <div className='deck-rise mb-1 grid grid-cols-2 gap-3 border-l border-cyan-400/40 bg-white/[0.03] px-4 py-3'>
                 <Stat label='Frags' value={hud.frags} />
                 <Stat label='Best streak' value={hud.bestStreak} />
-                <Stat label='Top speed' value={hud.speed.toFixed(1)} />
               </div>
             )}
           </nav>

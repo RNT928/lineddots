@@ -344,17 +344,6 @@ void drawHud(int width, int height) {
       fy += eh + S(4);
     }
   }
-  // Bottom-left: speed readout.
-  if (!dead) {
-    const float sx = pad, sy = h - pad - S(72);
-    trackedText(o, "SPEED", sx, sy, px2, S(2), kMutedRgb, 0.9f);
-    if (g_game.player.sliding()) trackedText(o, "SLIDING", sx + S(84), sy, px2, S(1.5f), kCyanRgb);
-    else if (!g_game.player.onGround) trackedText(o, "AIRBORNE", sx + S(84), sy, px2, S(1.5f), kAmberRgb, 0.9f);
-    std::snprintf(line, sizeof(line), "%.1f", std::hypot(g_game.player.vel.x, g_game.player.vel.z));
-    addText(o, line, sx, sy + S(18), P(6), kWhiteRgb);
-    addText(o, "M/S", sx + textWidth(line, P(6)) + S(8), sy + S(18) + S(26), px2, kFaintRgb);
-  }
-
   // Bottom-centre: vitals plate (health | weapon + charge) and frag status.
   if (!dead) {
     const float vw = S(330), vh = S(70), vx = cx - vw * 0.5f, vy = h - S(116);

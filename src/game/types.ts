@@ -334,7 +334,6 @@ export type HudState = {
   boostReady: boolean; // a boostable surface is in range under the crosshair
   character: CharacterId; // the picked character (and so the RMB ability)
   ability: AbilityHud; // the ability's cooldown / open window, for the HUD pip
-  speed: number;
   locked: boolean;
   currentStreak: number;
   bestStreak: number;

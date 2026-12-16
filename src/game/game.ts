@@ -6760,7 +6760,6 @@ export class Game {
   }
 
   private emitHud() {
-    const speed = Math.hypot(this.player.vel.x, this.player.vel.z);
     const pct = (hit: number, fired: number): number | null =>
       fired > 0 ? (hit / fired) * 100 : null;
     const scores: PlayerScore[] = [
@@ -6951,7 +6950,6 @@ export class Game {
       boostReady: this.player.boostInRange && this.player.boostEnabled,
       character: this.character,
       ability: this.abilityHud(),
-      speed,
       locked: this.locked,
       currentStreak: this.medals.currentStreak,
       bestStreak: this.medals.bestStreak,
