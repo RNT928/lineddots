@@ -4251,6 +4251,16 @@ function Lobby({
               refreshKey={refreshTick}
               onGranted={refreshMeta}
             />
+            {!account && (
+              <button
+                type='button'
+                onClick={() => openSettingsAt('controls')}
+                {...sfxProps('uiClick')}
+                className='clip-deck-sm inline-flex items-center gap-1.5 border border-white/15 bg-black/40 px-2.5 py-1 font-display text-[13px] font-semibold uppercase tracking-[0.06em] text-white/75 transition hover:border-cyan-300/60 hover:text-cyan-100'
+              >
+                Settings
+              </button>
+            )}
             {account && (
               <AccountMenu
                 isAdmin={account.isAdmin}
