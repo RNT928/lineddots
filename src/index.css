@@ -685,10 +685,12 @@ canvas {
    for the exit before unmounting). */
 .pause-enter {
   animation: deck-fade-in 0.2s ease-out both;
+  will-change: opacity;
 }
 .pause-exit {
   animation: deck-fade-out 0.16s ease-in both;
   pointer-events: none;
+  will-change: opacity;
 }
 
 @media (prefers-reduced-motion: reduce) {
