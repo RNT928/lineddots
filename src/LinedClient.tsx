@@ -768,6 +768,7 @@ function GameView({
       frags: s.locked ? 0 : s.frags,
       bestStreak: s.locked ? 0 : s.bestStreak,
       speed: s.locked ? 0 : s.speed,
+      netRttMs: s.netRttMs,
       bombPrompt: s.bomb?.prompt ?? null,
     }),
     shallowEqual,
@@ -1282,6 +1283,7 @@ function GameView({
           onPlay={requestPlay}
           onOpenSettings={() => setSettingsOpen(true)}
           onLeave={leave}
+          online={config.mode === 'multiplayer'}
           // Latest raw push: the slice above re-renders us whenever a field the
           // paused card shows changes (only while unlocked, i.e. while it's shown).
           hud={hudStore.getState()}
@@ -3551,10 +3553,35 @@ const FpsCounter = memo(function FpsCounter({ fps }: { fps: number }) {
 
 /* ───────────────────────── Click to play / paused ───────────────────────── */
 
+/* Pause card icons: thin line glyphs in the same 24-grid stroke style. */
+function PauseIcon({ d }: { d: string }) {
+  return (
+    <svg
+      width={18}
+      height={18}
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth={1.7}
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      aria-hidden='true'
+      className='shrink-0'
+    >
+      <path d={d} />
+    </svg>
+  );
+}
+const ICON_GEAR =
+  'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.35a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.08a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03Z';
+const ICON_STATS = 'M5 20V10 M12 20V4 M19 20v-7';
+const ICON_DOOR = 'M10 4h8a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-8 M14 12H3 M7 8l-4 4 4 4';
+
 function ClickToPlay({
   onPlay,
   onOpenSettings,
   onLeave,
+  online,
   hud,
   settings,
   info,
@@ -3563,11 +3590,13 @@ function ClickToPlay({
   onPlay: () => void;
   onOpenSettings: () => void;
   onLeave: () => void;
+  online: boolean;
   hud: HudState;
   settings: Settings;
   info: HudMatchInfo;
   touch: boolean;
 }) {
+  const [statsOpen, setStatsOpen] = useState(false);
   const kb = settings.keybinds;
   // Build the controls hint from the actual bindings so it stays correct after a
   // rebind (#26f). Move = the 4 movement keys; the rest follow their bindings.
@@ -3582,40 +3611,112 @@ function ClickToPlay({
   const controls = touch
     ? 'Left stick moves · drag anywhere to aim · hold FIRE'
     : `${moveKeys} move · ${keyLabel(kb.jump)} jump · ${keyLabel(kb.dash)} dash · ${abilityHint} · ${guardHint} · ${fireHint} · ${keyLabel(kb.restart) || 'R'} reload · ${keyLabel(kb.scoreboard)} scores · Esc menu`;
-  // The pause menu: a dimmed sheet over the live arena with the deck's big
-  // display type. Clicking anywhere (the canvas underneath) re-locks the
-  // pointer; the buttons are the explicit paths. Menu toasts (e.g. from the
-  // in-match Settings sheet) rail here — never over live gameplay.
+  // Pause menu: the live game keeps rendering behind a blurred scrim, with a
+  // sharp readout chip top-left. The action panel sits on the right like the
+  // reference: session title, status line, a full-width Back to Game button,
+  // icon rows, and the red leave bar. Clicking the blurred arena resumes.
   return (
-    <div className='absolute inset-0 flex flex-col items-center justify-center bg-black/70 text-white pointer-events-auto'>
-      <div className='relative flex flex-col items-center px-6 text-center'>
-        <div className='font-mono text-[11px] font-semibold uppercase tracking-[0.3em] text-cyan-300'>
-          {info.mapName ? `${info.mapName} · ` : ''}
-          {info.modeLine}
-        </div>
-        <div className='mt-3 font-display text-5xl font-bold uppercase tracking-[0.06em] sm:text-6xl'>
-          {touch ? 'Tap to play' : 'Click to play'}
-        </div>
-        <div className='mt-3 font-mono text-[11px] uppercase tracking-[0.12em] text-white/50'>{controls}</div>
-        <div className='mt-8 flex flex-wrap items-center justify-center gap-3'>
-          <DeckButton onClick={onPlay} solid accent='emerald' size='lg' center className='min-w-[10rem]'>
-            Play
-          </DeckButton>
-          <DeckButton onClick={onOpenSettings} center>
-            Settings
-          </DeckButton>
-          <DeckButton onClick={onLeave} accent='rose' center sound='uiBack'>
-            Leave
-          </DeckButton>
-        </div>
-        {hud.frags > 0 && (
-          <div className='mt-10 grid grid-cols-3 gap-8 border-t border-white/10 pt-5 text-center font-mono'>
-            <Stat label='Frags' value={hud.frags} />
-            <Stat label='Best streak' value={hud.bestStreak} />
-            <Stat label='Top speed' value={hud.speed.toFixed(1)} />
+    <div className='pointer-events-auto absolute inset-0 z-30 flex text-white'>
+      {/* Blurred live arena. Clicking it re-locks the pointer and resumes. */}
+      <button
+        type='button'
+        aria-label={touch ? 'Tap to play' : 'Click to play'}
+        onClick={onPlay}
+        className={`absolute inset-0 cursor-pointer border-0 bg-[#05070c]/45 ${
+          settings.lowSpec ? 'backdrop-blur-[3px]' : 'backdrop-blur-[6px]'
+        }`}
+      />
+      <div
+        aria-hidden='true'
+        className='pointer-events-none absolute inset-0 bg-gradient-to-r from-black/10 via-transparent to-black/55'
+      />
+      {/* Sharp top-left live readout (speed + You), over the blur. */}
+      <div className='pointer-events-none absolute left-5 top-5 hidden items-center gap-3 rounded-[12px] border border-white/10 bg-[#0b0c0f]/85 px-4 py-2.5 shadow-[0_8px_30px_rgba(0,0,0,0.45)] sm:flex'>
+        <div className='leading-tight'>
+          <div className='flex items-baseline gap-2'>
+            <span className='font-display text-[20px] font-bold leading-none tabular-nums text-white'>
+              {Math.round(hud.speed)}
+            </span>
+            <span className='font-mono text-[10px] uppercase tracking-[0.14em] text-white/50'>u/s</span>
+            <span className='font-display text-[13px] font-semibold uppercase tracking-[0.06em] text-cyan-200'>You</span>
           </div>
-        )}
+          <div className='mt-1 font-sans text-[11px] text-white/45'>{info.mapName || 'Lined'}</div>
+        </div>
       </div>
+      {/* Controls hint, bottom-left over the blur. */}
+      {!touch && (
+        <div className='pointer-events-none absolute bottom-6 left-6 hidden max-w-[calc(100%-31rem)] lg:block'>
+          <div className='clip-deck-sm inline-block border border-white/10 bg-[#07090e]/70 px-3.5 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-white/55 backdrop-blur-sm'>
+            {controls}
+          </div>
+        </div>
+      )}
+      {/* Right action panel. */}
+      <aside className='relative ml-auto flex h-full w-full max-w-[29rem] shrink-0 flex-col overflow-y-auto border-l border-white/10 bg-[#07090e]/85 px-7 py-8 sm:px-11'>
+        <div className='my-auto flex w-full flex-col'>
+          <div className='font-mono text-[10px] font-semibold uppercase tracking-[0.28em] text-cyan-300'>
+            {online ? 'Multiplayer' : 'Offline'}
+          </div>
+          <h2 className='mt-2 font-display text-4xl font-bold tracking-[0.02em] text-white'>
+            {info.mapName || 'Lined'}
+          </h2>
+          <div className='mt-1.5 font-mono text-[12px] tabular-nums text-white/55'>
+            {online ? `${hud.netPeers} online · ${Math.round(hud.netRttMs)} ms` : info.modeLine}
+          </div>
+          <div className='mt-3 flex items-center gap-2 font-mono text-[11px] text-white/65'>
+            <span className='h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)]' />
+            Not paused <span className='text-white/30'>·</span> {online ? 'Multiplayer' : 'Solo'}
+          </div>
+          <DeckButton
+            onClick={onPlay}
+            solid
+            accent='emerald'
+            size='lg'
+            full
+            center
+            className='mt-7 py-4 tracking-[0.1em]'
+          >
+            {touch ? 'Tap to Play' : 'Back to Game'}
+          </DeckButton>
+          <nav aria-label='Pause menu' className='mt-6 flex flex-col'>
+            <button
+              type='button'
+              onClick={onOpenSettings}
+              {...sfxProps('uiClick')}
+              className='flex w-full items-center gap-3.5 px-1 py-3 font-sans text-[15px] text-white/80 transition hover:text-white'
+            >
+              <PauseIcon d={ICON_GEAR} />
+              Options…
+            </button>
+            <button
+              type='button'
+              aria-expanded={statsOpen}
+              onClick={() => setStatsOpen((v) => !v)}
+              {...sfxProps('uiClick')}
+              className='flex w-full items-center gap-3.5 px-1 py-3 font-sans text-[15px] text-white/80 transition hover:text-white'
+            >
+              <PauseIcon d={ICON_STATS} />
+              Statistics
+            </button>
+            {statsOpen && (
+              <div className='deck-rise mb-1 grid grid-cols-3 gap-3 border-l border-cyan-400/40 bg-white/[0.03] px-4 py-3'>
+                <Stat label='Frags' value={hud.frags} />
+                <Stat label='Best streak' value={hud.bestStreak} />
+                <Stat label='Top speed' value={hud.speed.toFixed(1)} />
+              </div>
+            )}
+          </nav>
+          <button
+            type='button'
+            onClick={onLeave}
+            {...sfxProps('uiBack')}
+            className='clip-deck-sm mt-4 flex w-full items-center gap-3.5 border border-rose-400/25 bg-rose-500/[0.08] px-4 py-3.5 font-sans text-[15px] text-rose-300 transition hover:border-rose-300/50 hover:bg-rose-500/15 hover:text-rose-200'
+          >
+            <PauseIcon d={ICON_DOOR} />
+            {online ? 'Disconnect' : 'Leave match'}
+          </button>
+        </div>
+      </aside>
       <MenuToasts />
     </div>
   );
@@ -3624,8 +3725,8 @@ function ClickToPlay({
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
     <div>
-      <div className='deck-label'>{label}</div>
-      <div className='mt-1 font-display text-2xl font-bold tabular-nums'>{value}</div>
+      <div className='deck-label !text-[9px]'>{label}</div>
+      <div className='mt-1 font-display text-xl font-bold tabular-nums'>{value}</div>
     </div>
   );
 }
