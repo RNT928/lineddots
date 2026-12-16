@@ -3616,7 +3616,7 @@ function ClickToPlay({
   // reference: session title, status line, a full-width Back to Game button,
   // icon rows, and the red leave bar. Clicking the blurred arena resumes.
   return (
-    <div className='pointer-events-auto absolute inset-0 z-30 flex text-white'>
+    <div className='pointer-events-auto absolute inset-0 z-10 flex text-white'>
       {/* Blurred live arena. Clicking it re-locks the pointer and resumes. */}
       <button
         type='button'
