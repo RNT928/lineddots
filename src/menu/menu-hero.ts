@@ -572,6 +572,7 @@ export class MenuHero {
     let h: number;
     let offsetX: number;
     let centerX = 0;
+    let bottom = floor;
     if (this.companions.length === 0) {
       const ppm = Math.min((frame.vh * HERO_HEIGHT) / BODY_M, frame.w / 1.15, frame.h / (BODY_M + 0.45));
       h = span * ppm;
@@ -588,6 +589,8 @@ export class MenuHero {
       h = span * ppm;
       w = Math.max(h * 0.8, worldW * ppm);
       offsetX = frame.x + frame.w / 2 - w / 2;
+      // A wide party is width-limited: lift the group to sit in the slot.
+      bottom = floor - Math.max(0, frame.h - h) * 0.42;
     }
     const cam = this.camera;
     const dist = span / 2 / Math.tan(ENG.MathUtils.degToRad(FOV / 2));
@@ -597,7 +600,7 @@ export class MenuHero {
     cam.position.set(centerX, midY, dist);
     cam.lookAt(centerX, midY, 0);
     // The frame is the camera's "full" image; the canvas is a window onto it.
-    cam.setViewOffset(w, h, -offsetX, -(floor - h), Math.max(1, frame.vw), Math.max(1, frame.vh));
+    cam.setViewOffset(w, h, -offsetX, -(bottom - h), Math.max(1, frame.vw), Math.max(1, frame.vh));
     cam.updateMatrixWorld();
   }
 
