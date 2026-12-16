@@ -1,6 +1,6 @@
-import * as ENG from '@lined/engine';
-import { ConvexGeometry } from '@lined/engine/addons/geometries/ConvexGeometry.js';
-import { mergeGeometries } from '@lined/engine/addons/utils/BufferGeometryUtils.js';
+import * as THREE from 'three';
+import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // ─────────────────────────────────────────────────────────────────────────
 // Railgun geometry (procedural, no asset). A chunky Q3-style rail: a heavy
@@ -64,16 +64,16 @@ type EdgeMode = 'hull' | 'none' | 'all';
 
 // A box with every edge chamfered by `c` (convex hull of the 24 cut corners):
 // flat-shaded bevels that catch a highlight on each edge.
-export function chamferBox(w: number, h: number, d: number, c: number): ENG.BufferGeometry {
+export function chamferBox(w: number, h: number, d: number, c: number): THREE.BufferGeometry {
   const x = w / 2, y = h / 2, z = d / 2;
-  const pts: ENG.Vector3[] = [];
+  const pts: THREE.Vector3[] = [];
   for (const sx of [-1, 1]) {
     for (const sy of [-1, 1]) {
       for (const sz of [-1, 1]) {
         pts.push(
-          new ENG.Vector3(sx * x, sy * (y - c), sz * (z - c)),
-          new ENG.Vector3(sx * (x - c), sy * y, sz * (z - c)),
-          new ENG.Vector3(sx * (x - c), sy * (y - c), sz * z),
+          new THREE.Vector3(sx * x, sy * (y - c), sz * (z - c)),
+          new THREE.Vector3(sx * (x - c), sy * y, sz * (z - c)),
+          new THREE.Vector3(sx * (x - c), sy * (y - c), sz * z),
         );
       }
     }
@@ -84,13 +84,13 @@ export function chamferBox(w: number, h: number, d: number, c: number): ENG.Buff
 // Hull through chamfered rectangles ("stations") along Z: tapered receivers,
 // wedges and stocks. Each station is [z, width, height, yCentre]; the first and
 // last get a chamfered end face.
-export function stationPrism(stations: Array<[number, number, number, number]>, c: number): ENG.BufferGeometry {
-  const pts: ENG.Vector3[] = [];
+export function stationPrism(stations: Array<[number, number, number, number]>, c: number): THREE.BufferGeometry {
+  const pts: THREE.Vector3[] = [];
   const ring = (z: number, w: number, h: number, yc: number) => {
     const x = w / 2, y = h / 2;
     for (const sx of [-1, 1]) {
       for (const sy of [-1, 1]) {
-        pts.push(new ENG.Vector3(sx * x, yc + sy * (y - c), z), new ENG.Vector3(sx * (x - c), yc + sy * y, z));
+        pts.push(new THREE.Vector3(sx * x, yc + sy * (y - c), z), new THREE.Vector3(sx * (x - c), yc + sy * y, z));
       }
     }
   };
@@ -112,26 +112,26 @@ export function stationPrism(stations: Array<[number, number, number, number]>, 
 // axis, crisp at every chamfer). List the profile with z increasing for an
 // outward-facing side. Bands that change radius AND z are chamfers: they get
 // the edge flag (a per-vertex `edge` attribute read by put()).
-function latheZ(profile: Array<[number, number]>, seg: number): ENG.BufferGeometry {
-  const bands: ENG.BufferGeometry[] = [];
+function latheZ(profile: Array<[number, number]>, seg: number): THREE.BufferGeometry {
+  const bands: THREE.BufferGeometry[] = [];
   for (let i = 0; i < profile.length - 1; i++) {
     const a = profile[i];
     const b = profile[i + 1];
     if (a[0] === b[0] && a[1] === b[1]) continue;
-    const g = new ENG.LatheGeometry([new ENG.Vector2(a[0], a[1]), new ENG.Vector2(b[0], b[1])], seg);
+    const g = new THREE.LatheGeometry([new THREE.Vector2(a[0], a[1]), new THREE.Vector2(b[0], b[1])], seg);
     g.rotateX(Math.PI / 2); // lathe +Y → +Z
     const p = prep(g);
     const chamfer = a[0] !== b[0] && a[1] !== b[1] && a[0] > 0 && b[0] > 0 ? 1 : 0;
-    p.setAttribute('edge', new ENG.BufferAttribute(new Float32Array(p.attributes.position.count).fill(chamfer), 1));
+    p.setAttribute('edge', new THREE.BufferAttribute(new Float32Array(p.attributes.position.count).fill(chamfer), 1));
     bands.push(p);
   }
   const merged = mergeGeometries(bands, false);
   for (const g of bands) g.dispose();
-  return merged ?? new ENG.BufferGeometry();
+  return merged ?? new THREE.BufferGeometry();
 }
 
 // Normalise to non-indexed position/normal (+ optional edge) so every part merges.
-function prep(g: ENG.BufferGeometry): ENG.BufferGeometry {
+function prep(g: THREE.BufferGeometry): THREE.BufferGeometry {
   let out = g;
   if (g.index) {
     out = g.toNonIndexed();
@@ -147,20 +147,20 @@ function prep(g: ENG.BufferGeometry): ENG.BufferGeometry {
 // ── Builder ─────────────────────────────────────────────────────────────────
 
 export class GunBuilder {
-  readonly parts: ENG.BufferGeometry[] = [];
-  private readonly m = new ENG.Matrix4();
-  private readonly q = new ENG.Quaternion();
-  private readonly e = new ENG.Euler();
-  private readonly p = new ENG.Vector3();
-  private readonly one = new ENG.Vector3(1, 1, 1);
+  readonly parts: THREE.BufferGeometry[] = [];
+  private readonly m = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly e = new THREE.Euler();
+  private readonly p = new THREE.Vector3();
+  private readonly one = new THREE.Vector3(1, 1, 1);
 
   // Add a part in model space. `axisY` marks a lathe around (0, axisY) so the
   // finish pattern wraps it cylindrically.
-  put(part: number, geo: ENG.BufferGeometry, pos: V3 = [0, 0, 0], rot?: V3, edge: EdgeMode = 'hull', axisY = NO_AXIS) {
+  put(part: number, geo: THREE.BufferGeometry, pos: V3 = [0, 0, 0], rot?: V3, edge: EdgeMode = 'hull', axisY = NO_AXIS) {
     const g = prep(geo);
     const n = g.attributes.position.count;
     const nor = g.attributes.normal;
-    const lathe = g.attributes.edge as ENG.BufferAttribute | undefined;
+    const lathe = g.attributes.edge as THREE.BufferAttribute | undefined;
     const attr = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       let e = 0;
@@ -177,7 +177,7 @@ export class GunBuilder {
       attr[i * 3 + 2] = axisY;
     }
     if (lathe) g.deleteAttribute('edge');
-    g.setAttribute('gun', new ENG.BufferAttribute(attr, 3));
+    g.setAttribute('gun', new THREE.BufferAttribute(attr, 3));
     this.q.setFromEuler(this.e.set(rot?.[0] ?? 0, rot?.[1] ?? 0, rot?.[2] ?? 0));
     g.applyMatrix4(this.m.compose(this.p.set(...pos), this.q, this.one));
     this.parts.push(g);
@@ -187,8 +187,8 @@ export class GunBuilder {
     this.put(part, latheZ(profile, seg), [0, y, 0], undefined, 'none', y);
   }
 
-  merge(): ENG.BufferGeometry {
-    const merged = mergeGeometries(this.parts, false) ?? new ENG.BufferGeometry();
+  merge(): THREE.BufferGeometry {
+    const merged = mergeGeometries(this.parts, false) ?? new THREE.BufferGeometry();
     for (const g of this.parts) g.dispose();
     this.parts.length = 0;
     merged.computeBoundingSphere();
@@ -200,7 +200,7 @@ export class GunBuilder {
 // Rotate a model-space offset by an Euler (for parts placed along a tilted
 // member, e.g. the grip's finger ridges).
 function along(origin: V3, rot: V3, local: V3): V3 {
-  const v = new ENG.Vector3(...local).applyEuler(new ENG.Euler(...rot));
+  const v = new THREE.Vector3(...local).applyEuler(new THREE.Euler(...rot));
   return [origin[0] + v.x, origin[1] + v.y, origin[2] + v.z];
 }
 
@@ -209,11 +209,11 @@ function hexBolt(b: GunBuilder, pos: V3, r: number, axis: 'x' | 'y' | 'z', sign 
   const rot: V3 = axis === 'x' ? [0, 0, Math.PI / 2] : axis === 'z' ? [Math.PI / 2, 0, 0] : [0, 0, 0];
   const off = (d: number): V3 =>
     axis === 'x' ? [pos[0] + sign * d, pos[1], pos[2]] : axis === 'y' ? [pos[0], pos[1] + sign * d, pos[2]] : [pos[0], pos[1], pos[2] + sign * d];
-  b.put(PART.METAL, new ENG.CylinderGeometry(r * 1.3, r * 1.3, 0.0012, 10), off(0), rot, 'none');
-  b.put(PART.METAL_LT, new ENG.CylinderGeometry(r * 0.92, r, 0.0032, 6), off(0.0018), rot, 'none');
+  b.put(PART.METAL, new THREE.CylinderGeometry(r * 1.3, r * 1.3, 0.0012, 10), off(0), rot, 'none');
+  b.put(PART.METAL_LT, new THREE.CylinderGeometry(r * 0.92, r, 0.0032, 6), off(0.0018), rot, 'none');
 }
 
-function buildGeometry(lod: GunLod): ENG.BufferGeometry {
+function buildGeometry(lod: GunLod): THREE.BufferGeometry {
   const hi = lod === 'high';
   const SEG = hi ? 32 : 10;
   const b = new GunBuilder();
@@ -244,7 +244,24 @@ function buildGeometry(lod: GunLod): ENG.BufferGeometry {
     b.put(P.METAL, chamferBox(0.036, 0.006, 0.016, 0.0018), [0, 0.103, 0.114]);
     for (const sx of [-1, 1]) b.put(P.METAL_LT, chamferBox(0.009, 0.014, 0.012, 0.002), [sx * 0.0105, 0.11, 0.114]);
   } else {
-    b.put(P.METAL_LT, new ENG.BoxGeometry(0.056, 0.01, 0.18), [0, 0.105, 0.0], undefined, 'none');
+    b.put(P.METAL_LT, new THREE.BoxGeometry(0.056, 0.01, 0.18), [0, 0.105, 0.0], undefined, 'none');
+  }
+  // Compact holographic sight: the circular reticle is visible in first person
+  // without changing the grip, barrel axis, or third-person silhouette scale.
+  if (hi) {
+    b.put(P.METAL, chamferBox(0.052, 0.009, 0.052, 0.003), [0, 0.112, 0.073]);
+    b.put(P.METAL_LT, chamferBox(0.046, 0.004, 0.044, 0.0015), [0, 0.118, 0.073]);
+    for (const sx of [-1, 1]) {
+      b.put(P.METAL, chamferBox(0.006, 0.037, 0.009, 0.0018), [sx * 0.019, 0.137, 0.073]);
+    }
+    b.put(P.METAL, chamferBox(0.044, 0.005, 0.009, 0.0015), [0, 0.157, 0.073]);
+    b.put(P.GLOW, new THREE.TorusGeometry(0.016, 0.0018, 6, hi ? 32 : 16), [0, 0.14, 0.067], undefined, 'none');
+    b.put(P.GLOW, new THREE.SphereGeometry(0.0022, 8, 6), [0, 0.14, 0.067], undefined, 'none');
+    // Fine witness marks and flush fasteners make the top rail read as a
+    // precision-mounted optic rather than a featureless block.
+    for (let i = 0; i < 3; i++) {
+      b.put(P.METAL_LT, chamferBox(0.002, 0.0014, 0.008, 0.0005), [0, 0.1208, 0.052 + i * 0.014]);
+    }
   }
   // Flanks: charge window + bezel, accent status strip under the top cover,
   // vents, a bolted access plate low on the flank (the Tracked counter's seat
@@ -252,22 +269,22 @@ function buildGeometry(lod: GunLod): ENG.BufferGeometry {
   for (const sx of [-1, 1]) {
     const wz = (WINDOW_Z[0] + WINDOW_Z[1]) / 2;
     const wl = WINDOW_Z[0] - WINDOW_Z[1];
-    b.put(P.WINDOW, new ENG.BoxGeometry(0.006, 0.03, wl), [sx * 0.0475, 0.036, wz], undefined, 'none');
-    b.put(P.GLOW, new ENG.BoxGeometry(0.004, 0.004, 0.23), [sx * 0.0495, 0.0665, -0.065], undefined, 'none');
+    b.put(P.WINDOW, new THREE.BoxGeometry(0.006, 0.03, wl), [sx * 0.0475, 0.036, wz], undefined, 'none');
+    b.put(P.GLOW, new THREE.BoxGeometry(0.004, 0.004, 0.23), [sx * 0.0495, 0.0665, -0.065], undefined, 'none');
     if (hi) {
       b.put(P.METAL_LT, chamferBox(0.008, 0.008, wl + 0.02, 0.0025), [sx * 0.0495, 0.055, wz]);
       b.put(P.METAL_LT, chamferBox(0.008, 0.008, wl + 0.02, 0.0025), [sx * 0.0495, 0.017, wz]);
       b.put(P.METAL_LT, chamferBox(0.008, 0.03, 0.008, 0.0025), [sx * 0.0495, 0.036, WINDOW_Z[0] + 0.006]);
       b.put(P.METAL_LT, chamferBox(0.008, 0.03, 0.008, 0.0025), [sx * 0.0495, 0.036, WINDOW_Z[1] - 0.006]);
       // Strip channel: a dark slot the accent strip sits in.
-      b.put(P.RUBBER, new ENG.BoxGeometry(0.003, 0.008, 0.236), [sx * 0.0483, 0.0665, -0.065], undefined, 'none');
+      b.put(P.RUBBER, new THREE.BoxGeometry(0.003, 0.008, 0.236), [sx * 0.0483, 0.0665, -0.065], undefined, 'none');
       for (let i = 0; i < 3; i++) {
         b.put(P.RUBBER, chamferBox(0.004, 0.04, 0.009, 0.0015), [sx * 0.0495, 0.034, -0.168 - i * 0.022], [0.25, 0, 0]);
       }
       // Access plate + its four screws.
       b.put(P.METAL, chamferBox(0.003, 0.026, 0.13, 0.0012), [sx * 0.0495, -0.006, -0.035]);
       for (const [py, pz] of [[0.002, 0.024], [0.002, -0.094], [-0.014, 0.024], [-0.014, -0.094]] as const) {
-        b.put(P.METAL_LT, new ENG.CylinderGeometry(0.0022, 0.0022, 0.0026, 6), [sx * 0.051, py, pz], [0, 0, Math.PI / 2], 'none');
+        b.put(P.METAL_LT, new THREE.CylinderGeometry(0.0022, 0.0022, 0.0026, 6), [sx * 0.051, py, pz], [0, 0, Math.PI / 2], 'none');
       }
       // Hex-head bolts pinning the side plate.
       for (const [by, bz] of [[0.058, 0.074], [0.058, -0.204], [-0.014, 0.074], [-0.014, -0.204]] as const) {
@@ -310,7 +327,7 @@ function buildGeometry(lod: GunLod): ENG.BufferGeometry {
       [0.412, 0.034, 0.016, 0.063],
     ], 0.005));
     for (const [py, pz] of [[0.042, 0.405], [-0.084, 0.405]] as const) {
-      b.put(P.METAL_LT, new ENG.CylinderGeometry(0.0045, 0.0045, 0.038, 8), [0, py, pz], [0, 0, Math.PI / 2], 'none');
+      b.put(P.METAL_LT, new THREE.CylinderGeometry(0.0045, 0.0045, 0.038, 8), [0, py, pz], [0, 0, Math.PI / 2], 'none');
     }
   }
 
@@ -335,7 +352,7 @@ function buildGeometry(lod: GunLod): ENG.BufferGeometry {
     // A metal backstrap and a screw each side (the stipple is in the shader).
     b.put(P.METAL, chamferBox(0.04, 0.17, 0.006, 0.002), along(gripAt, gripRot, [0, 0.0, 0.042]), gripRot);
     for (const sx of [-1, 1]) {
-      b.put(P.METAL_LT, new ENG.CylinderGeometry(0.0034, 0.0034, 0.003, 6), along(gripAt, gripRot, [sx * 0.031, 0.045, 0.01]), [0, 0, Math.PI / 2], 'none');
+      b.put(P.METAL_LT, new THREE.CylinderGeometry(0.0034, 0.0034, 0.003, 6), along(gripAt, gripRot, [sx * 0.031, 0.045, 0.01]), [0, 0, Math.PI / 2], 'none');
     }
   } else {
     b.put(P.RUBBER, chamferBox(0.06, 0.2, 0.082, 0.014), gripAt, gripRot);
@@ -414,7 +431,7 @@ function buildGeometry(lod: GunLod): ENG.BufferGeometry {
   ], SEG);
   if (hi) b.lathe(P.METAL_LT, [[0.058, -0.812], [0.061, -0.809], [0.061, -0.797], [0.058, -0.794]], SEG);
   b.put(P.RUBBER, latheZ([[0, -0.868], [0.027, -0.868]], SEG), [0, BARREL_Y, 0], undefined, 'none');
-  b.put(P.GLOW, new ENG.TorusGeometry(0.036, 0.006, 6, hi ? 40 : 12), [0, BARREL_Y, -0.873], undefined, 'none');
+  b.put(P.GLOW, new THREE.TorusGeometry(0.036, 0.006, 6, hi ? 40 : 12), [0, BARREL_Y, -0.873], undefined, 'none');
   for (let i = 0; i < 3; i++) {
     const a = Math.PI / 2 + (i * Math.PI * 2) / 3;
     b.put(P.METAL_LT, chamferBox(0.014, 0.022, 0.13, 0.004),
@@ -431,10 +448,10 @@ function buildGeometry(lod: GunLod): ENG.BufferGeometry {
   return b.merge();
 }
 
-const cache = new Map<GunLod, ENG.BufferGeometry>();
+const cache = new Map<GunLod, THREE.BufferGeometry>();
 
 // The whole gun as one geometry for a LOD. Shared: never dispose it.
-export function railgunGeometry(lod: GunLod): ENG.BufferGeometry {
+export function railgunGeometry(lod: GunLod): THREE.BufferGeometry {
   let g = cache.get(lod);
   if (!g) {
     g = buildGeometry(lod);
@@ -450,11 +467,11 @@ export function isEnergyPart(part: number): boolean {
   return part >= PART.GLOW;
 }
 
-const splitCache = new Map<GunLod, { lit: ENG.BufferGeometry; energy: ENG.BufferGeometry }>();
+const splitCache = new Map<GunLod, { lit: THREE.BufferGeometry; energy: THREE.BufferGeometry }>();
 
 // The LOD split into its lit shell and its glowing parts (third person: the
 // shell shares a per-finish material, the glow is per gun). Shared + cached.
-export function railgunGeometrySplit(lod: GunLod): { lit: ENG.BufferGeometry; energy: ENG.BufferGeometry } {
+export function railgunGeometrySplit(lod: GunLod): { lit: THREE.BufferGeometry; energy: THREE.BufferGeometry } {
   let s = splitCache.get(lod);
   if (s) return s;
   const src = railgunGeometry(lod);
@@ -466,13 +483,13 @@ export function railgunGeometrySplit(lod: GunLod): { lit: ENG.BufferGeometry; en
     for (let t = 0; t < pos.count; t += 3) {
       if (isEnergyPart(Math.round(gun.getX(t))) === energy) idx.push(t, t + 1, t + 2);
     }
-    const g = new ENG.BufferGeometry();
-    const copy = (a: ENG.BufferAttribute | ENG.InterleavedBufferAttribute, size: number) => {
+    const g = new THREE.BufferGeometry();
+    const copy = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, size: number) => {
       const out = new Float32Array(idx.length * size);
       idx.forEach((v, j) => {
         for (let k = 0; k < size; k++) out[j * size + k] = a.getComponent(v, k);
       });
-      return new ENG.BufferAttribute(out, size);
+      return new THREE.BufferAttribute(out, size);
     };
     g.setAttribute('position', copy(pos, 3));
     g.setAttribute('normal', copy(nor, 3));
