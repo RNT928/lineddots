@@ -14,10 +14,10 @@
 // independent by construction.
 
 import * as ENG from '@lined/engine';
-import { applyMapShadowFlags, createRenderer, createScene, PostFxPipeline } from '../game/renderer';
+import { applyMapShadowFlags, createRenderer, createScene, getArenaLighting, PostFxPipeline } from '../game/renderer';
 import { buildMapMesh, mapById, MAPS, rayAabb, type ArenaMap } from '../game/map';
 import type { AABB, Vec3 } from '../game/types';
-import { MenuHero, type HeroFrame, type HeroLoadout, type HeroPartyMember } from './menu-hero';
+import { MenuHero, type HeroFrame, type HeroLoadout, type HeroPartyMember, type HeroSpot } from './menu-hero';
 
 // The rotation (the practice range is the one bright, empty room — skip it).
 export const BACKDROP_MAPS: readonly string[] = ['reactor', 'causeway', 'lounge', 'nuketown', 'containeryard', 'derrick'];
@@ -29,6 +29,14 @@ const MENU_BLOOM_THRESHOLD = 2.4; // only real emissives bloom, not specular gli
 const SHOT_SECONDS = 24; // one orbit segment per map before the crossfade
 const CROSSFADE_MS = 1400;
 const FOV = 58; // cinematic, not the 90° gameplay FOV
+// Third-person play scene: one dark night arena, the camera behind the hero.
+const HERO_MAP = 'causeway';
+const HERO_FOV = 48;
+const HERO_CAM_BACK = 5.6; // metres behind the character
+const HERO_CAM_UP = 2.55; // metres above the floor: slightly elevated
+const HERO_LOOK_Y = 1.45; // look target height on the character
+const HERO_LOOK_SIDE = 0.86; // look slightly left of the hero → hero right of centre
+const HERO_GRADE = 0.66; // arena exposure multiplier in hero mode
 
 export type BackdropOptions = {
   maps?: readonly string[];
@@ -228,6 +236,86 @@ function poseAt(s: Shot, t: number, cam: ENG.PerspectiveCamera, look: ENG.Vector
   cam.lookAt(look);
 }
 
+// Pick a standing spot + facing for the third-person scene: an open spawn
+// with a clear camera arc behind it and a long view ahead.
+function planHeroSpot(map: ArenaMap): HeroSpot {
+  const b = map.bounds;
+  const ceil = ceilingOf(map);
+  const solids = map.boxes.slice(2);
+  const points = map.spawns.length ? map.spawns : [map.spawn];
+  let best: { score: number; spot: HeroSpot } | null = null;
+  for (const sp of points) {
+    const gy = sp.y - 0.05;
+    if (gy + HERO_CAM_UP > ceil - 0.4) continue;
+    for (let k = 0; k < 16; k++) {
+      const yaw = (k / 16) * Math.PI * 2;
+      const fx = -Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      let clear = true;
+      for (let d = 0.8; d <= HERO_CAM_BACK + 0.01 && clear; d += 0.8) {
+        const px = sp.x - fx * d;
+        const pz = sp.z - fz * d;
+        const py = gy + 1.1 + (HERO_CAM_UP - 1.1) * (d / HERO_CAM_BACK);
+        if (px < b.min.x + 0.8 || px > b.max.x - 0.8 || pz < b.min.z + 0.8 || pz > b.max.z - 0.8) {
+          clear = false;
+          break;
+        }
+        for (const box of solids) {
+          if (
+            px > box.min.x - 0.35 && px < box.max.x + 0.35 &&
+            py > box.min.y - 0.2 && py < box.max.y + 0.3 &&
+            pz > box.min.z - 0.35 && pz < box.max.z + 0.35
+          ) {
+            clear = false;
+            break;
+          }
+        }
+      }
+      if (!clear) continue;
+      const eye = { x: sp.x, y: gy + 1.55, z: sp.z };
+      const ahead = freeDistance(eye, { x: fx, y: 0, z: fz }, solids, 28);
+      const cam = { x: sp.x - fx * HERO_CAM_BACK, y: gy + HERO_CAM_UP, z: sp.z - fz * HERO_CAM_BACK };
+      const toHero = { x: fx, y: (gy + 1.1 - cam.y) / HERO_CAM_BACK, z: fz };
+      const len = Math.hypot(toHero.x, toHero.y, toHero.z);
+      toHero.x /= len;
+      toHero.y /= len;
+      toHero.z /= len;
+      const back = freeDistance(cam, toHero, solids, HERO_CAM_BACK);
+      if (back < HERO_CAM_BACK * 0.65) continue;
+      const score = Math.min(ahead, 24) + Math.min(back, 6) * 0.8;
+      if (!best || score > best.score) best = { score, spot: { x: sp.x, y: gy, z: sp.z, yaw } };
+    }
+  }
+  if (best) return best.spot;
+  const sp = map.spawn;
+  return { x: sp.x, y: sp.y - 0.05, z: sp.z, yaw: 0 };
+}
+
+// Third-person camera behind and above the hero, looking slightly left so the
+// character sits right of centre. A slow drift keeps the frame alive.
+function poseHero(spot: HeroSpot, t: number, cam: ENG.PerspectiveCamera) {
+  const fx = -Math.sin(spot.yaw);
+  const fz = -Math.cos(spot.yaw);
+  const rx = Math.cos(spot.yaw);
+  const rz = -Math.sin(spot.yaw);
+  const sway = Math.sin(t * 0.19) * 0.14;
+  const breath = Math.sin(t * 0.27) * 0.04;
+  cam.position.set(
+    spot.x - fx * HERO_CAM_BACK + rx * sway,
+    spot.y + HERO_CAM_UP + breath,
+    spot.z - fz * HERO_CAM_BACK + rz * sway,
+  );
+  cam.fov = HERO_FOV;
+  cam.filmOffset = 0;
+  cam.lookAt(
+    spot.x - rx * HERO_LOOK_SIDE + Math.sin(t * 0.12) * 0.08,
+    spot.y + HERO_LOOK_Y,
+    spot.z - rz * HERO_LOOK_SIDE + Math.cos(t * 0.11) * 0.08,
+  );
+  cam.updateProjectionMatrix();
+  cam.updateMatrixWorld();
+}
+
 /* ── Stage: one renderer + scene + post chain + the current arena ──────── */
 
 function disposeObject(root: ENG.Object3D) {
@@ -254,10 +342,13 @@ class Stage {
   map: ArenaMap | null = null;
   mapId = '';
   // Second pass drawn into the same frame right after the arena (before
-  // bloom/vignette): the menu hero. Off while a levelshot is captured.
+  // bloom/vignette): legacy overlay hook. Off while a levelshot is captured.
   overlay: ((renderer: ENG.WebGLRenderer) => void) | null = null;
   overlayEnabled = true;
+  heroRoot: ENG.Object3D | null = null; // hidden while capturing a levelshot
   private mapMesh: ENG.Group | null = null;
+  private gradeWanted = false;
+  private gradeBase: { exposure: number; env: number; sun: number; hemi: number; fill: number } | null = null;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -304,6 +395,44 @@ class Stage {
     this.mapMesh = mesh;
     this.map = map;
     this.mapId = id;
+    this.gradeBase = null;
+    this.applyGrade();
+  }
+
+  // Darken the arena for the third-person hero scene so the character reads
+  // as the focal point. Reversible, and re-applied after each map load.
+  setHeroGrade(on: boolean) {
+    this.gradeWanted = on;
+    this.applyGrade();
+  }
+
+  private applyGrade() {
+    const l = getArenaLighting(this.scene);
+    if (this.gradeBase) {
+      this.renderer.toneMappingExposure = this.gradeBase.exposure;
+      this.scene.environmentIntensity = this.gradeBase.env;
+      if (l) {
+        l.sun.intensity = this.gradeBase.sun;
+        l.hemi.intensity = this.gradeBase.hemi;
+        l.fill.intensity = this.gradeBase.fill;
+      }
+      this.gradeBase = null;
+    }
+    if (!this.gradeWanted) return;
+    this.gradeBase = {
+      exposure: this.renderer.toneMappingExposure,
+      env: this.scene.environmentIntensity,
+      sun: l?.sun.intensity ?? 0,
+      hemi: l?.hemi.intensity ?? 0,
+      fill: l?.fill.intensity ?? 0,
+    };
+    this.renderer.toneMappingExposure *= HERO_GRADE;
+    this.scene.environmentIntensity *= 0.5;
+    if (l) {
+      l.sun.intensity *= 0.55;
+      l.hemi.intensity *= 0.55;
+      l.fill.intensity *= 0.6;
+    }
   }
 
   render() {
@@ -367,7 +496,11 @@ function captureLevelshot(stage: Stage): string | null {
   cam.updateProjectionMatrix();
   poseAt(shot, SHOT_SECONDS * 0.3, cam, look);
   stage.overlayEnabled = false; // the arena only — no menu hero in a levelshot
+  const hr = stage.heroRoot;
+  const hrWas = hr?.visible ?? false;
+  if (hr) hr.visible = false;
   stage.render();
+  if (hr) hr.visible = hrWas;
   stage.overlayEnabled = true;
   let url: string | null = null;
   try {
@@ -422,7 +555,10 @@ export function renderLevelshot(mapId: string, opts: { lowSpec?: boolean } = {})
 
 export class MenuBackdrop {
   private stage: Stage;
-  private readonly maps: readonly string[];
+  private maps: readonly string[];
+  private readonly poolMaps: readonly string[];
+  private heroMode = false;
+  private heroSpot: HeroSpot | null = null;
   private readonly still: boolean;
   private readonly frameMs: number;
   private readonly scale: number;
@@ -460,7 +596,9 @@ export class MenuBackdrop {
     // Only arenas with a clean orbit make the rotation (cramped duel maps can
     // fail it; they still get a spawn-view levelshot for the loading screen).
     const clean = pool.filter((id) => planShot(mapById(id), () => 0, true) !== null);
-    this.maps = clean.length ? clean : pool.length ? pool : ['reactor'];
+    this.poolMaps = clean.length ? clean : pool.length ? pool : ['reactor'];
+    this.heroMode = !!opts.hero;
+    this.maps = this.heroMode ? [HERO_MAP] : this.poolMaps;
     this.still = !!opts.still;
     this.frameMs = 1000 / Math.max(10, opts.fps ?? 30);
     this.scale = opts.scale ?? (opts.lowSpec ? 0.55 : 0.75);
@@ -471,8 +609,7 @@ export class MenuBackdrop {
     this.stage.postFx.setBloomThreshold(MENU_BLOOM_THRESHOLD);
     const want = opts.startMap ?? lastMapId;
     const start = want ? this.maps.indexOf(want) : -1;
-    this.mapIndex = start >= 0 ? start : Math.floor(this.rand() * this.maps.length);
-    this.stage.overlay = (renderer) => this.hero?.render(renderer);
+    this.mapIndex = this.heroMode ? 0 : start >= 0 ? start : Math.floor(this.rand() * this.maps.length);
     this.heroLoadout = opts.hero ?? null;
     this.party = [...(opts.party ?? [])];
     this.resize();
@@ -517,12 +654,33 @@ export class MenuBackdrop {
     this.heroLoadout = loadout;
     if (!loadout) {
       this.dropHero();
-    } else if (this.hero) {
-      this.hero.setLoadout(loadout);
+      if (this.heroMode) this.exitHeroMode();
     } else {
-      this.ensureHero();
+      if (!this.heroMode) this.enterHeroMode();
+      if (this.hero) this.hero.setLoadout(loadout);
+      else this.ensureHero();
     }
     this.redrawIfIdle();
+  }
+
+  // Switch the backdrop into the third-person play scene.
+  private enterHeroMode() {
+    this.heroMode = true;
+    this.maps = [HERO_MAP];
+    this.mapIndex = 0;
+    this.enterMap(HERO_MAP);
+    this.hero?.setSpot(this.heroSpot ?? { x: 0, y: 0, z: 0, yaw: 0 });
+    this.shotT = 0;
+  }
+
+  // Back to the arena flyover (no hero on this layout).
+  private exitHeroMode() {
+    this.heroMode = false;
+    this.heroSpot = null;
+    this.maps = this.poolMaps;
+    this.mapIndex = Math.floor(this.rand() * this.maps.length);
+    this.stage.setHeroGrade(false);
+    this.enterMap(this.maps[this.mapIndex] ?? HERO_MAP);
   }
 
   // Party members beside the hero (empty = solo). Re-frames the group.
@@ -532,11 +690,16 @@ export class MenuBackdrop {
     this.redrawIfIdle();
   }
 
-  // Where the hero stands (canvas CSS px); null or tiny = hidden.
+  // The DOM slot tells us whether the layout has room for the hero.
   setHeroFrame(frame: HeroFrame | null) {
     this.heroFrame = frame;
-    this.ensureHero();
-    this.hero?.setFrame(frame);
+    if (!this.heroMode) return;
+    if (frame && frame.w >= 2 && frame.h >= 2) {
+      this.ensureHero();
+      this.hero?.setShown(true);
+    } else {
+      this.hero?.setShown(false);
+    }
     this.redrawIfIdle();
   }
 
@@ -551,18 +714,20 @@ export class MenuBackdrop {
   }
 
   private ensureHero() {
-    if (this.hero || this.disposed || !this.heroLoadout) return;
+    if (this.hero || this.disposed || !this.heroLoadout || !this.heroMode) return;
     const f = this.heroFrame;
     if (!f || f.w < 2 || f.h < 2) return;
-    const env = (this.stage.scene.environment as ENG.Texture | null) ?? null;
-    const hero = new MenuHero(this.heroLoadout, env, { still: this.still, party: this.party });
+    const hero = new MenuHero(this.heroLoadout, { still: this.still, party: this.party, scene: this.stage.scene });
     hero.onDirty = () => this.redrawIfIdle();
-    hero.setFrame(f);
+    hero.setSpot(this.heroSpot ?? { x: 0, y: 0, z: 0, yaw: 0 });
     hero.setHover(this.heroHover);
+    hero.setShown(!!f && f.w >= 2 && f.h >= 2);
+    this.stage.heroRoot = hero.root;
     this.hero = hero;
   }
 
   private dropHero() {
+    if (this.stage.heroRoot === this.hero?.root) this.stage.heroRoot = null;
     this.hero?.dispose();
     this.hero = null;
   }
@@ -626,7 +791,8 @@ export class MenuBackdrop {
     const step = Math.min(0.25, this.acc / 1000);
     this.acc = 0;
     this.shotT += step;
-    if (this.shotT >= SHOT_SECONDS) this.nextMap();
+    if (this.heroMode) this.shotT %= 3600;
+    else if (this.shotT >= SHOT_SECONDS) this.nextMap();
     this.hero?.update(step);
     this.renderFrame();
   };
@@ -635,7 +801,7 @@ export class MenuBackdrop {
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
     const pr = Math.min(window.devicePixelRatio || 1, 1.25) * this.scale;
-    this.stage.setSize(w, h, pr, this.shift);
+    this.stage.setSize(w, h, pr, this.heroMode ? 0 : this.shift);
   }
 
   private enterMap(id: string) {
@@ -643,7 +809,15 @@ export class MenuBackdrop {
     lastMapId = id;
     const map = this.stage.map;
     if (!map) return;
-    this.shot = planShot(map, this.rand) ?? spawnShot(map);
+    this.stage.setHeroGrade(this.heroMode);
+    if (this.heroMode) {
+      this.heroSpot = planHeroSpot(map);
+      this.shot = null;
+      this.hero?.setSpot(this.heroSpot);
+    } else {
+      this.heroSpot = null;
+      this.shot = planShot(map, this.rand) ?? spawnShot(map);
+    }
     this.shotT = 0;
     // Pre-fill the loading screen's levelshot for this map while we're here
     // (landscape canvases only — a portrait phone frame would crop badly).
@@ -682,8 +856,13 @@ export class MenuBackdrop {
   }
 
   private renderFrame() {
-    if (!this.shot) return;
-    poseAt(this.shot, this.shotT, this.stage.camera, this.look);
+    if (this.heroMode) {
+      if (!this.heroSpot) return;
+      poseHero(this.heroSpot, this.still ? 0 : this.shotT, this.stage.camera);
+    } else {
+      if (!this.shot) return;
+      poseAt(this.shot, this.shotT, this.stage.camera, this.look);
+    }
     this.stage.render();
   }
 }

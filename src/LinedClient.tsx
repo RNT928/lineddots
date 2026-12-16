@@ -4170,12 +4170,12 @@ function Lobby({
         lowSpec={settings.lowSpec || LIGHT_DEVICE}
         bloomScale={settings.bloomIntensity ?? 0.8}
         onMap={onBackdropMap}
-        hero={heroLoadout}
-        party={partyHeroes}
+        hero={wide ? heroLoadout : null}
+        party={wide ? partyHeroes : []}
         heroSlot={heroSlotRef}
         heroHover={heroHover && !modalOpen}
       />
-      <div aria-hidden='true' className='menu-scrim pointer-events-none absolute inset-0' />
+      <div aria-hidden='true' className='menu-scrim menu-scrim-play pointer-events-none absolute inset-0' />
       <a href='#lobby-main' className='deck-skip-link'>
         Skip to content
       </a>

@@ -738,6 +738,15 @@ canvas {
       linear-gradient(0deg, rgba(3, 4, 6, 0.85), rgba(3, 4, 6, 0) 30%);
   }
 }
+/* Third-person play scene: the arena is darkened to a night mood, with a
+   clear pool around the character (right of centre) and dark edges. */
+.menu-scrim-play {
+  background:
+    radial-gradient(ellipse 42% 56% at 60% 60%, rgba(4, 8, 18, 0) 0%, rgba(4, 8, 18, 0.08) 52%, rgba(4, 8, 18, 0.5) 100%),
+    linear-gradient(90deg, rgba(3, 5, 11, 0.96) 0%, rgba(3, 5, 11, 0.9) 25%, rgba(3, 5, 11, 0.72) 33%, rgba(4, 8, 18, 0.32) 41%, rgba(4, 8, 18, 0.08) 50%, rgba(4, 8, 18, 0.26) 68%, rgba(4, 8, 18, 0.62) 100%),
+    linear-gradient(180deg, rgba(3, 5, 11, 0.6) 0%, rgba(3, 5, 11, 0) 17%, rgba(3, 5, 11, 0) 67%, rgba(3, 5, 11, 0.72) 100%),
+    linear-gradient(0deg, rgba(9, 17, 42, 0.28), rgba(9, 17, 42, 0.28));
+}
 
 .menu-wordmark {
   display: flex;

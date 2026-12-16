@@ -1,19 +1,13 @@
-// The menu hero: YOUR combatant, standing on a spawn pad beside the menu
-// column in your loadout (hat + unusual, railgun finish in hand, skin colour
-// from your name), idling at the low ready with the equipped emote every
-// 20–30 s. The Fortnite / Valorant lobby pattern.
-//
-// Not a renderer of its own: MenuBackdrop draws this scene as a second pass
-// into the SAME frame as the arena (depth cleared, before bloom/vignette), so
-// the visor and pad glow bloom like everything else and there is one WebGL
-// context. The camera frames the character into a DOM rect the lobby lays
-// out (setFrame), via a view offset — the layout decides where the hero
-// stands, the 3D just fills it.
+// The menu hero: YOUR combatant standing in the live arena, seen from a
+// third-person camera just behind the shoulder. Party members stand beside
+// you on the same map floor. The arena scene lights and shadows the group;
+// this file only adds the characters, their nameplates, a soft contact
+// shadow and a small key + rim light rig to keep them the focal point.
 //
 // Built from the game's own pieces (Character / CharacterAnimator / WornHat /
 // attachRailgun). Motion is dt-based (frame-rate independent); a still frame
-// is just update(0) + one render. Everything created here is disposed here —
-// the body geometry and hat sources are shared caches and are left alone.
+// is just update(0). Everything created here is disposed here — the body
+// geometry and hat sources are shared caches and are left alone.
 
 import * as ENG from '@lined/engine';
 import { CharacterAnimator } from '../game/character-anim';
@@ -51,6 +45,7 @@ function heroColor(l: HeroLoadout): string {
   return dyeById(l.looks?.dye?.d)?.a ?? skinColorFor(l.seed || 'you');
 }
 
+// Where the hero stands: a rect in canvas CSS pixels plus the canvas size.
 export type HeroFrame = { x: number; y: number; w: number; h: number; vw: number; vh: number };
 
 export function sameLoadout(a: HeroLoadout | null, b: HeroLoadout | null): boolean {
@@ -67,21 +62,19 @@ export function sameLoadout(a: HeroLoadout | null, b: HeroLoadout | null): boole
   );
 }
 
-const FACE_CAMERA = Math.PI; // the combatant faces −Z; turn it to the +Z camera
-const REST_YAW = -0.36; // 3/4 turn toward the menu column
+// The combatant faces −Z at yaw 0. The camera sits behind (+Z) and looks
+// the same way, so a tiny yaw gives a three-quarter back view.
+const REST_YAW = 0.12;
 const AIM_PITCH = -0.5; // low ready: the muzzle rests toward the floor ahead
-const SPAN_BOTTOM = -0.2; // metres framed below the feet (the pad's lip)
-const SPAN_TOP = 2.62; // …and above them (hat, unusual and emote headroom)
-const FOV = 19; // long lens: flattering, little perspective stretch
 const SPAWN_SECONDS = 1.1; // materialise-in on first show
 const FIRST_EMOTE_S = 5.5;
 const EMOTE_GAP_MIN = 20;
 const EMOTE_GAP_MAX = 30;
 const RIM = 2.4;
-const HERO_HEIGHT = 0.7; // the combatant stands ~70% of the viewport tall
-const BODY_M = 1.9; // helmet-crown height in metres (what HERO_HEIGHT measures)
 const FOOT_REST_Y = 0.095; // planted ankle height (rig rest)
 const HOVER_HZ = 7;
+
+export type HeroSpot = { x: number; y: number; z: number; yaw: number }; // ground point + facing
 
 // Floating nameplate (name + cyan "You"), drawn as a crisp camera-facing sprite.
 const PLATE_Y = 2.03;
@@ -193,12 +186,12 @@ function radialTexture(stops: [number, number][]): ENG.CanvasTexture | null {
 }
 
 export class MenuHero {
-  readonly scene = new ENG.Scene();
-  readonly camera = new ENG.PerspectiveCamera(FOV, 1, 0.1, 60);
+  readonly root = new ENG.Group(); // placed at the standing spot on the map
   // Called when something changed outside the update loop (a hat finished
   // loading) so a paused / still backdrop can redraw one frame.
   onDirty: (() => void) | null = null;
 
+  private readonly world: ENG.Scene; // the arena scene
   private readonly holder = new ENG.Group(); // yaw + entrance lift
   private readonly character: Character;
   private readonly anim: CharacterAnimator;
@@ -206,25 +199,22 @@ export class MenuHero {
   private gun: ENG.Group | null = null;
   private loadout: HeroLoadout;
   private readonly color = new ENG.Color();
-  private readonly rim: ENG.DirectionalLight;
-  private readonly back: ENG.DirectionalLight;
+  private readonly keyLight = new ENG.DirectionalLight(0xdbe7ff, RIM * 0.95);
+  private readonly rimLight = new ENG.DirectionalLight(0xffffff, RIM);
+  private readonly keyTarget = new ENG.Object3D();
+  private readonly rimTarget = new ENG.Object3D();
   private readonly shadow: ENG.Mesh;
   private readonly shadowMat: ENG.MeshBasicMaterial;
-  private readonly ringMat: ENG.MeshBasicMaterial;
-  private readonly poolMat: ENG.MeshBasicMaterial;
-  private readonly haloMat: ENG.MeshBasicMaterial;
-  private readonly halo: ENG.Mesh;
   private selfPlate: Plate | null = null;
   private companions: Companion[] = [];
   private party: HeroPartyMember[] = [];
-  private bounds = { minX: -0.62, maxX: 0.62 }; // group extent in world metres
+  private spot: HeroSpot = { x: 0, y: 0, z: 0, yaw: 0 };
   private readonly owned: { geo: ENG.BufferGeometry[]; mat: ENG.Material[]; tex: ENG.Texture[] } = {
     geo: [],
     mat: [],
     tex: [],
   };
   private readonly still: boolean;
-  private frame: HeroFrame | null = null;
   private t = 0;
   private spawn = 0; // 0 → 1 materialise
   private hover = 0;
@@ -238,87 +228,23 @@ export class MenuHero {
 
   constructor(
     loadout: HeroLoadout,
-    env: ENG.Texture | null,
-    opts: { still?: boolean; party?: readonly HeroPartyMember[] } = {},
+    opts: { still?: boolean; party?: readonly HeroPartyMember[]; scene: ENG.Scene },
   ) {
     this.loadout = { ...loadout };
     this.still = !!opts.still;
     this.color.set(heroColor(loadout));
-    const scene = this.scene;
-    scene.environment = env; // the arena's PMREM room (owned + freed by the stage)
-    scene.environmentIntensity = 0.16;
+    this.world = opts.scene;
 
-    // Lighting: a warm key from camera-left, a cool fill, and a hard rim in
-    // YOUR colour from behind — the silhouette reads against any arena.
-    scene.add(new ENG.HemisphereLight(0xcfe2f2, 0x15171c, 0.22));
-    const key = new ENG.DirectionalLight(0xfff0dc, 1.0);
-    key.position.set(-4.6, 3.8, 2.6);
-    scene.add(key);
-    const fill = new ENG.DirectionalLight(0x8fb0ff, 0.14);
-    fill.position.set(3.5, 1.2, 3);
-    scene.add(fill);
-    this.rim = new ENG.DirectionalLight(this.color, RIM);
-    this.rim.position.set(2.8, 1.3, -5);
-    scene.add(this.rim);
-    this.back = new ENG.DirectionalLight(this.color, RIM * 0.6);
-    this.back.position.set(-3, 1.6, -5);
-    scene.add(this.back);
+    // The group lives in the arena scene so the map lights, shadows and fog
+    // apply to it. A key + colour rim ride on the world scene around the spot.
+    this.root.name = 'menu-hero';
+    this.world.add(this.root);
+    this.keyLight.target = this.keyTarget;
+    this.rimLight.target = this.rimTarget;
+    this.world.add(this.keyLight, this.keyTarget, this.rimLight, this.rimTarget);
 
-    // A dark vignette behind the body (camera-facing, in the scene — not the
-    // turning holder): quiets the arena right behind the hero (neon trims,
-    // bright floors) so the silhouette cuts out, Valorant-style.
-    const haloTex = radialTexture([
-      [0, 0.92],
-      [0.5, 0.7],
-      [0.82, 0.22],
-      [1, 0],
-    ]);
-    this.haloMat = new ENG.MeshBasicMaterial({
-      color: 0x02040a,
-      map: haloTex,
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const haloGeo = new ENG.PlaneGeometry(5.6, 5.2);
-    const halo = (this.halo = new ENG.Mesh(haloGeo, this.haloMat));
-    halo.position.set(0, 1.05, -1.4);
-    halo.renderOrder = -2;
-    scene.add(halo);
-
-    // The spawn pad: a dark machined disc, a glowing lip in your colour, and a
-    // light pool + contact shadow under the boots.
-    const padGeo = new ENG.CylinderGeometry(0.66, 0.72, 0.08, 72, 1);
-    const padMat = new ENG.MeshStandardMaterial({ color: 0x0c0f15, metalness: 0.6, roughness: 0.55 });
-    const pad = new ENG.Mesh(padGeo, padMat);
-    pad.position.y = -0.04;
-    scene.add(pad);
-    const ringGeo = new ENG.RingGeometry(0.6, 0.64, 96);
-    this.ringMat = new ENG.MeshBasicMaterial({ color: 0xffffff, side: ENG.DoubleSide });
-    const ring = new ENG.Mesh(ringGeo, this.ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.002;
-    scene.add(ring);
-    const poolTex = radialTexture([
-      [0, 0.0],
-      [0.55, 0.12],
-      [0.86, 0.55],
-      [1, 0],
-    ]);
-    this.poolMat = new ENG.MeshBasicMaterial({
-      color: this.color,
-      map: poolTex,
-      transparent: true,
-      opacity: 0.55,
-      blending: ENG.AdditiveBlending,
-      depthWrite: false,
-    });
-    const poolGeo = new ENG.CircleGeometry(0.62, 64);
-    const pool = new ENG.Mesh(poolGeo, this.poolMat);
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.y = 0.003;
-    scene.add(pool);
+    // Soft contact shadow under the boots (the map's own sun shadow is coarse
+    // at this distance). No spawn pad: the group stands on the real floor.
     const shadowTex = radialTexture([
       [0, 0.75],
       [0.5, 0.4],
@@ -328,24 +254,24 @@ export class MenuHero {
       color: 0x000000,
       map: shadowTex,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.8,
       depthWrite: false,
     }));
     const shadowGeo = new ENG.CircleGeometry(0.46, 48);
     const shadow = (this.shadow = new ENG.Mesh(shadowGeo, shadowMat));
     shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.004;
-    scene.add(shadow);
-    this.owned.geo.push(haloGeo, padGeo, ringGeo, poolGeo, shadowGeo);
-    this.owned.mat.push(this.haloMat, padMat, this.ringMat, this.poolMat, shadowMat);
-    for (const t of [haloTex, poolTex, shadowTex]) if (t) this.owned.tex.push(t);
+    shadow.position.y = 0.012;
+    this.root.add(shadow);
+    this.owned.geo.push(shadowGeo);
+    this.owned.mat.push(shadowMat);
+    if (shadowTex) this.owned.tex.push(shadowTex);
 
     // The combatant.
     this.character = new Character({ colorHex: `#${this.color.getHexString()}`, castShadow: false });
     this.character.wearDye(dyeById(loadout.looks?.dye?.d), skinColorFor(loadout.seed || 'you'));
     this.holder.add(this.character.root);
-    this.holder.rotation.y = FACE_CAMERA + REST_YAW;
-    scene.add(this.holder);
+    this.holder.rotation.y = REST_YAW;
+    this.root.add(this.holder);
     this.anim = new CharacterAnimator(this.character, { driveYaw: false, holdGun: true });
     this.hat = new WornHat(this.character.sockets.headTop);
     if (!this.applyLooks(loadout.looks)) {
@@ -366,11 +292,6 @@ export class MenuHero {
     } else {
       this.character.setGlow(1.4, this.color);
     }
-  }
-
-  get visible(): boolean {
-    const f = this.frame;
-    return !!f && f.w > 1 && f.h > 1;
   }
 
   // v3 looks → the gear (hat + face + back + unusual). False = no looks/gear.
@@ -430,7 +351,7 @@ export class MenuHero {
 
   private refreshSelfPlate() {
     if (this.selfPlate) {
-      this.scene.remove(this.selfPlate.sprite);
+      this.root.remove(this.selfPlate.sprite);
       this.selfPlate.mat.dispose();
       this.selfPlate.tex.dispose();
       this.selfPlate = null;
@@ -438,7 +359,7 @@ export class MenuHero {
     const plate = makePlate(this.selfName(), '#ffffff', true);
     if (!plate) return;
     plate.sprite.position.set(0, PLATE_Y, 0);
-    this.scene.add(plate.sprite);
+    this.root.add(plate.sprite);
     this.selfPlate = plate;
   }
 
@@ -463,8 +384,6 @@ export class MenuHero {
     for (const c of prev.values()) this.dropCompanion(c);
     this.companions = ordered;
     this.layoutParty();
-    this.halo.visible = ordered.length === 0;
-    this.applyFrame();
     this.onDirty?.();
   }
 
@@ -474,7 +393,7 @@ export class MenuHero {
     const character = new Character({ colorHex: skinColorFor(member.name), castShadow: false });
     character.wearDye(dyeById(member.looks?.dye?.d), skinColorFor(member.name));
     holder.add(character.root);
-    holder.rotation.y = FACE_CAMERA + REST_YAW;
+    holder.rotation.y = REST_YAW;
     const anim = new CharacterAnimator(character, { driveYaw: false, holdGun: true });
     const hat = new WornHat(character.sockets.headTop);
     const gear = hat.gear;
@@ -490,7 +409,7 @@ export class MenuHero {
     const gun = attachRailgun(character, railgunFinishById(legacy.railgunFinish).data);
     for (let i = 0; i < 8; i++) anim.update({ dt: 0.1, yaw: 0, pitch: AIM_PITCH, pos: ORIGIN });
     const plate = makePlate(member.name, nameColorById(legacy.nameColor).color, false);
-    if (plate) this.scene.add(plate.sprite);
+    if (plate) this.root.add(plate.sprite);
     // Soft contact shadow on the floor, same falloff as the hero's own.
     const shadowTex = radialTexture([
       [0, 0.7],
@@ -507,45 +426,38 @@ export class MenuHero {
     });
     const shadow = new ENG.Mesh(shadowGeo, shadowMat);
     shadow.rotation.x = -Math.PI / 2;
-    this.scene.add(shadow);
-    this.scene.add(holder);
+    this.root.add(shadow);
+    this.root.add(holder);
     const color = new ENG.Color(dyeById(member.looks?.dye?.d)?.a ?? skinColorFor(member.name));
     const spawn = this.still ? 1 : 0;
     if (!this.still) character.setGlow(1.4, color);
-    return { member, holder, character, anim, hat, gun, plate, shadow, shadowGeo, shadowMat, shadowTex, color, baseRot: FACE_CAMERA + REST_YAW, spawn };
+    return { member, holder, character, anim, hat, gun, plate, shadow, shadowGeo, shadowMat, shadowTex, color, baseRot: REST_YAW, spawn };
   }
 
   private layoutParty() {
-    let minX = -0.62;
-    let maxX = 0.62;
     this.companions.forEach((c, i) => {
       const side = i % 2 === 0 ? 1 : -1;
       const slot = Math.floor(i / 2) + 1;
-      const x = side * (0.88 + (slot - 1) * 0.76);
-      const z = -0.4 * slot;
+      // Stand beside the player on the map floor, alternating right and left
+      // and stepping slightly ahead so none block the player from the camera.
+      const x = side * (1.04 + (slot - 1) * 0.88);
+      const z = -0.42 * slot;
       c.holder.position.set(x, 0, z);
-      c.baseRot = FACE_CAMERA + (side > 0 ? -0.36 : 0.24);
+      c.baseRot = REST_YAW + side * 0.24;
       c.holder.rotation.y = c.baseRot;
       if (c.plate) c.plate.sprite.position.set(x, PLATE_Y, z);
-      c.shadow.position.set(x, 0.004, z);
-      const half = c.plate ? Math.max(0.48, c.plate.sprite.scale.x / 2) : 0.48;
-      minX = Math.min(minX, x - half);
-      maxX = Math.max(maxX, x + half);
+      c.shadow.position.set(x, 0.012, z);
     });
-    const selfHalf = this.selfPlate ? Math.max(0.5, this.selfPlate.sprite.scale.x / 2) : 0.62;
-    minX = Math.min(minX, -selfHalf);
-    maxX = Math.max(maxX, selfHalf);
-    this.bounds = { minX, maxX };
   }
 
   private dropCompanion(c: Companion) {
-    this.scene.remove(c.holder);
+    this.root.remove(c.holder);
     if (c.plate) {
-      this.scene.remove(c.plate.sprite);
+      this.root.remove(c.plate.sprite);
       c.plate.mat.dispose();
       c.plate.tex.dispose();
     }
-    this.scene.remove(c.shadow);
+    this.root.remove(c.shadow);
     c.shadowGeo.dispose();
     c.shadowMat.dispose();
     c.shadowTex?.dispose();
@@ -555,53 +467,32 @@ export class MenuHero {
     c.character.dispose();
   }
 
-  setFrame(frame: HeroFrame | null) {
-    this.frame = frame;
-    this.applyFrame();
+  // Hide / show without tearing the characters down (a narrow layout hides
+  // the hero slot while keeping the backdrop).
+  setShown(on: boolean) {
+    this.root.visible = on;
   }
 
-  // Scale: the body stands HERO_HEIGHT of the viewport tall (never wider
-  // than its slot allows); centred in the slot, the pad's lip on its floor.
-  // In a party the whole group is framed, still inside the slot.
-  private applyFrame() {
-    const frame = this.frame;
-    if (!frame || frame.w < 2 || frame.h < 2) return;
-    const span = SPAN_TOP - SPAN_BOTTOM;
-    const floor = frame.y + frame.h; // pad lip (SPAN_BOTTOM) sits here
-    let w: number;
-    let h: number;
-    let offsetX: number;
-    let centerX = 0;
-    let bottom = floor;
-    if (this.companions.length === 0) {
-      const ppm = Math.min((frame.vh * HERO_HEIGHT) / BODY_M, frame.w / 1.15, frame.h / (BODY_M + 0.45));
-      h = span * ppm;
-      w = h * 0.8;
-      offsetX = frame.x + frame.w / 2 - w / 2;
-    } else {
-      const worldW = Math.max(1.15, this.bounds.maxX - this.bounds.minX + 0.16);
-      centerX = (this.bounds.minX + this.bounds.maxX) / 2;
-      const ppm = Math.min(
-        (frame.vh * HERO_HEIGHT) / BODY_M,
-        frame.h / (BODY_M + 0.45),
-        frame.w / worldW,
-      );
-      h = span * ppm;
-      w = Math.max(h * 0.8, worldW * ppm);
-      offsetX = frame.x + frame.w / 2 - w / 2;
-      // A wide party is width-limited: lift the group to sit in the slot.
-      bottom = floor - Math.max(0, frame.h - h) * 0.42;
-    }
-    const cam = this.camera;
-    const dist = span / 2 / Math.tan(ENG.MathUtils.degToRad(FOV / 2));
-    const midY = (SPAN_TOP + SPAN_BOTTOM) / 2;
-    cam.fov = FOV;
-    cam.aspect = w / h;
-    cam.position.set(centerX, midY, dist);
-    cam.lookAt(centerX, midY, 0);
-    // The frame is the camera's "full" image; the canvas is a window onto it.
-    cam.setViewOffset(w, h, -offsetX, -(bottom - h), Math.max(1, frame.vw), Math.max(1, frame.vh));
-    cam.updateMatrixWorld();
+  // Ground point + facing chosen by the backdrop from the arena's spawns.
+  setSpot(spot: HeroSpot) {
+    this.spot = { ...spot };
+    this.root.position.set(spot.x, spot.y, spot.z);
+    this.placeLights();
+  }
+
+  private placeLights() {
+    const s = this.spot;
+    const fx = -Math.sin(s.yaw);
+    const fz = -Math.cos(s.yaw);
+    const rx = Math.cos(s.yaw);
+    const rz = -Math.sin(s.yaw);
+    // Key: above and behind the camera's left shoulder, so the back and
+    // shoulders read clearly against the dark map.
+    this.keyLight.position.set(s.x - fx * 3 - rx * 2.2, s.y + 4.2, s.z - fz * 3 - rz * 2.2);
+    this.keyTarget.position.set(s.x, s.y + 1.15, s.z);
+    // Rim: ahead and to the right, in the player colour, to cut an edge.
+    this.rimLight.position.set(s.x + fx * 3.2 + rx * 2.2, s.y + 2.7, s.z + fz * 3.2 + rz * 2.2);
+    this.rimTarget.position.set(s.x, s.y + 1.1, s.z);
   }
 
   setHover(on: boolean) {
@@ -630,12 +521,9 @@ export class MenuHero {
       this.holder.position.y = -0.07 * e * e * e;
     }
     this.character.setGlow(glow, this.color);
-    this.holder.rotation.y = FACE_CAMERA + REST_YAW * (1 - 0.8 * this.hover) + Math.sin(this.t * 0.19) * 0.035;
-    this.rim.intensity = RIM * (1 + 0.5 * this.hover);
-    this.back.intensity = RIM * 0.6 * (1 + 0.5 * this.hover);
-    const pulse = 0.5 + 0.5 * Math.sin(this.t * 1.7);
-    this.ringMat.color.copy(this.color).multiplyScalar(1.5 + 0.25 * pulse + 0.9 * this.hover);
-    this.poolMat.opacity = 0.32 + 0.06 * pulse + 0.18 * this.hover;
+    this.holder.rotation.y = REST_YAW + this.hover * 0.42 + Math.sin(this.t * 0.21) * 0.025;
+    this.keyLight.intensity = RIM * 0.95 * (1 + 0.12 * this.hover);
+    this.rimLight.intensity = RIM * (1 + 0.45 * this.hover);
 
     // Emote cadence: idle at the ready, the equipped emote every 20–30 s.
     if (this.emoteLeft > 0) {
@@ -678,18 +566,6 @@ export class MenuHero {
     this.shadowMat.opacity = 0.85 * (1 - 0.45 * k);
   }
 
-  // Second pass: composite over whatever the renderer just drew (the arena),
-  // depth cleared so the hero always sits in front. Runs inside the arena's
-  // render (scene.onAfterRender) so it lands in the same HDR buffer.
-  render(renderer: ENG.WebGLRenderer) {
-    if (this.disposed || !this.visible) return;
-    const auto = renderer.autoClear;
-    renderer.autoClear = false;
-    renderer.clearDepth();
-    renderer.render(this.scene, this.camera);
-    renderer.autoClear = auto;
-  }
-
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
@@ -702,7 +578,7 @@ export class MenuHero {
     for (const c of this.companions) this.dropCompanion(c);
     this.companions = [];
     if (this.selfPlate) {
-      this.scene.remove(this.selfPlate.sprite);
+      this.root.remove(this.selfPlate.sprite);
       this.selfPlate.mat.dispose();
       this.selfPlate.tex.dispose();
       this.selfPlate = null;
@@ -710,8 +586,8 @@ export class MenuHero {
     this.owned.geo.forEach((g) => g.dispose());
     this.owned.mat.forEach((m) => m.dispose());
     this.owned.tex.forEach((t) => t.dispose());
-    this.scene.environment = null; // the stage owns it
-    this.scene.clear();
+    this.world.remove(this.root);
+    this.world.remove(this.keyLight, this.keyTarget, this.rimLight, this.rimTarget);
   }
 
   private startEmote() {
@@ -732,10 +608,8 @@ export class MenuHero {
   }
 
   private applyColor() {
-    // Contrast, not tint: an icy rim cuts any armour colour out of any map.
-    this.rim.color.copy(RIM_COLOR);
-    this.back.color.copy(this.color).lerp(RIM_COLOR, 0.65);
-    this.poolMat.color.copy(this.color);
-    this.ringMat.color.copy(this.color).multiplyScalar(1.5);
+    // Cool key on the back, player-coloured rim on the silhouette.
+    this.keyLight.color.set(0xdbe7ff);
+    this.rimLight.color.copy(this.color).lerp(RIM_COLOR, 0.45);
   }
 }
