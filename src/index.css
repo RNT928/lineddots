@@ -682,8 +682,8 @@ canvas {
 }
 /* Pause / click-to-play card: fades in when the pointer unlocks, and fades
    out when the player goes back to the game (LinedClient keeps it mounted
-   for the exit before unmounting — keep the 160 ms exit in sync with the
-   pauseMounted timer there). */
+   for the exit before unmounting — keep the 160 ms exit in sync with
+   PAUSE_EXIT_MS there). */
 .pause-enter {
   animation: deck-fade-in 0.2s ease-out both;
   will-change: opacity;
