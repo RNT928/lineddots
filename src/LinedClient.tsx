@@ -3648,6 +3648,7 @@ function ClickToPlay({
   // icon rows, and the red leave bar. Clicking the blurred arena resumes.
   return (
     <div
+      inert={leaving}
       className={`pointer-events-auto absolute inset-0 z-10 flex text-white ${
         settings.reducedEffects ? '' : leaving ? 'pause-exit' : 'pause-enter'
       }`}
