@@ -679,6 +679,7 @@ export const MAX_KILLFEED_ENTRIES = 6;
 export const MAX_TOASTS = 4;
 export const HIT_MARKER_DURATION_SEC = 0.32;
 export const HIT_MARKER_KILL_DURATION_SEC = 0.55;
+export const HIT_DAMAGE_DURATION_SEC = 0.85;
 export const KILL_CONFIRM_DURATION_SEC = 1.6;
 export const KILLCAM_DURATION_SEC = 2.4;
 

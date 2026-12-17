@@ -132,6 +132,7 @@ function derive(prev: HudSnapshot, next: HudState): HudSnapshot {
     toasts: sameIds(prev.toasts, next.toasts) ? prev.toasts : next.toasts,
     banner: keepById(prev.banner, next.banner),
     hitMarker: keepById(prev.hitMarker, next.hitMarker),
+    hitDamage: keepById(prev.hitDamage, next.hitDamage),
     killConfirm: keepById(prev.killConfirm, next.killConfirm),
     killFlash: keepById(prev.killFlash, next.killFlash),
     // One death per killcam: while it stays non-null it is the same death.

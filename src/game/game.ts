@@ -26,6 +26,7 @@ import {
   SCOPE_POSE,
   EYE_HEIGHT,
   HIT_MARKER_KILL_DURATION_SEC,
+  HIT_DAMAGE_DURATION_SEC,
   MAX_FOV,
   MIN_FOV,
   KILL_CONFIRM_DURATION_SEC,
@@ -250,6 +251,7 @@ import type {
   BombPhase,
   CardPayload,
   ChatLine,
+  HitDamage,
   HitMarker,
   HudState,
   VoiceHud,
@@ -721,6 +723,7 @@ export class Game {
   private toasts: ToastEntry[] = [];
   private banner: BannerState | null = null;
   private hitMarker: HitMarker | null = null;
+  private hitDamage: HitDamage | null = null;
   private killConfirm: KillConfirm | null = null;
   private killFlash: KillFlash | null = null;
   private damageFlash = 0; // 0..1, set on death, decays — red "you were hit" vignette
@@ -3273,7 +3276,14 @@ export class Game {
               this.emitHud();
               return;
             }
-            if (h.killed) return; // the authoritative kill broadcast owns the kill feedback
+            // Show the server-authoritative damage taken off the victim on
+            // every hit, including the killing hit (whose feedback otherwise
+            // comes from the kill broadcast).
+            this.showHitDamage(h.damage, h.headshot, h.killed);
+            if (h.killed) {
+              this.emitHud();
+              return; // the authoritative kill broadcast owns the kill feedback
+            }
             this.hitMarker = {
               id: this.nextEventId++,
               kind: h.headshot ? 'headshot' : 'hit',
@@ -5045,6 +5055,7 @@ export class Game {
   ) {
     const bots = this.bots?.bots ?? [];
     let anyKill = false;
+    let totalDamage = 0;
     for (const bot of bots) {
       if (!bot.state.alive) continue;
       if (bot.isInvulnerable()) continue; // spawn-protected: the blast doesn't land
@@ -5074,8 +5085,10 @@ export class Game {
       const falloff = 1 - dist / radius;
       const damage = minDamage + (maxDamage - minDamage) * falloff;
       this.effects.spawnHitFlash(this.scene, new ENG.Vector3(cx, cy, cz), 0xffc27a);
-      const hpLeft = Math.max(0, (this.botHp.get(bot.state.id) ?? PLAYER_MAX_HP) - damage);
+      const hpBefore = this.botHp.get(bot.state.id) ?? PLAYER_MAX_HP;
+      const hpLeft = Math.max(0, hpBefore - damage);
       this.botHp.set(bot.state.id, hpLeft);
+      totalDamage += hpBefore - hpLeft;
       if (hpLeft > 0) continue;
       anyKill = true;
       this.spawnKillEffect(
@@ -5104,7 +5117,12 @@ export class Game {
       });
       this.awardMedals(medals);
     }
-    if (!anyKill) return;
+    // Blast damage shows its counter even when it only chipped a bot.
+    if (totalDamage > 0) this.showHitDamage(totalDamage, false, anyKill);
+    if (!anyKill) {
+      if (totalDamage > 0) this.emitHud();
+      return;
+    }
     this.hitMarker = {
       id: this.nextEventId++,
       kind: 'kill',
@@ -5716,13 +5734,16 @@ export class Game {
     let firstKillName = '';
     let anyHitHeadshot = false;
     let anyKill = false;
+    let totalDamage = 0;
 
     for (const hit of localHits.values()) {
       const bot = hit.bot;
       anyHitHeadshot = anyHitHeadshot || hit.headshot;
       this.effects.spawnHitFlash(this.scene, hit.point, 0xffd1d8);
-      const hpLeft = Math.max(0, (this.botHp.get(bot.state.id) ?? PLAYER_MAX_HP) - hit.damage);
+      const hpBefore = this.botHp.get(bot.state.id) ?? PLAYER_MAX_HP;
+      const hpLeft = Math.max(0, hpBefore - hit.damage);
       this.botHp.set(bot.state.id, hpLeft);
+      totalDamage += hpBefore - hpLeft;
       if (hpLeft > 0) {
         // Chip damage: hit flash + marker, no frag.
         this.audio.hitConfirm(hit.headshot, 0.45);
@@ -5774,6 +5795,7 @@ export class Game {
     }
 
     this.playerShotsHit += 1;
+    this.showHitDamage(totalDamage, anyHitHeadshot, anyKill);
     this.hitMarker = {
       id: this.nextEventId++,
       kind: anyHitHeadshot ? 'headshot' : anyKill ? 'kill' : 'hit',
@@ -6657,6 +6679,22 @@ export class Game {
     };
   }
 
+  // Floating damage counter: how much HP YOUR hit took off an enemy. `amount`
+  // is the damage actually applied (a spread or blast sums its targets). The
+  // popup keys off its own event id so the CSS animation runs once per hit.
+  private showHitDamage(amount: number, headshot: boolean, kill: boolean) {
+    const rounded = Math.round(amount);
+    if (rounded <= 0) return;
+    this.hitDamage = {
+      id: this.nextEventId++,
+      amount: rounded,
+      headshot,
+      kill,
+      remaining: HIT_DAMAGE_DURATION_SEC,
+      total: HIT_DAMAGE_DURATION_SEC,
+    };
+  }
+
   private tickHudTimers(dt: number) {
     for (let i = this.killfeed.length - 1; i >= 0; i--) {
       this.killfeed[i].remaining -= dt;
@@ -6673,6 +6711,10 @@ export class Game {
     if (this.hitMarker) {
       this.hitMarker.remaining -= dt;
       if (this.hitMarker.remaining <= 0) this.hitMarker = null;
+    }
+    if (this.hitDamage) {
+      this.hitDamage.remaining -= dt;
+      if (this.hitDamage.remaining <= 0) this.hitDamage = null;
     }
     if (this.killConfirm) {
       this.killConfirm.remaining -= dt;
@@ -6962,6 +7004,7 @@ export class Game {
       netJoined: this.netJoined,
       mapSwitchId: this.mapSwitchId,
       hitMarker: this.hitMarker ? { ...this.hitMarker } : null,
+      hitDamage: this.hitDamage ? { ...this.hitDamage } : null,
       killConfirm: this.killConfirm ? { ...this.killConfirm } : null,
       killFlash: this.killFlash ? { ...this.killFlash } : null,
       damageFlash: this.damageFlash,

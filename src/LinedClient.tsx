@@ -112,6 +112,7 @@ import {
 import type {
   BannerState,
   ChatLine,
+  HitDamage,
   HitMarker,
   HudState,
   KillFlash,
@@ -430,6 +431,7 @@ const INITIAL_HUD: HudState = {
   netJoined: false,
   mapSwitchId: 0,
   hitMarker: null,
+  hitDamage: null,
   killConfirm: null,
   killFlash: null,
   damageFlash: 0,
@@ -2072,6 +2074,7 @@ const HudLayout = memo(function HudLayout({
       <HudDamageVignette />
       {!dead && <HudReloadBar />}
       {!dead && <HudHitMarker />}
+      {!dead && <HudHitDamage />}
       <HudKillfeed />
       <HudToasts />
       <HudMiniLeaderboard />
@@ -2130,6 +2133,10 @@ function HudReloadBar() {
 
 function HudHitMarker() {
   return <HitMarkerLayer marker={useHudSlice((s) => s.hitMarker)} />;
+}
+
+function HudHitDamage() {
+  return <HitDamageLayer hit={useHudSlice((s) => s.hitDamage)} />;
 }
 
 function HudKillfeed() {
@@ -2801,6 +2808,22 @@ const HitMarkerLayer = memo(function HitMarkerLayer({ marker }: { marker: HitMar
           <line x1='36' y1='36' x2='30' y2='30' />
         </g>
       </svg>
+    </div>
+  );
+});
+
+// Floating damage counter under the crosshair: how much HP the hit took off.
+// Keyed on the hit id so the pop-and-drift (.hud-dmg) runs once per hit; colour
+// echoes the hit marker (white body, amber headshot, rose kill).
+const HitDamageLayer = memo(function HitDamageLayer({ hit }: { hit: HitDamage | null }) {
+  if (!hit) return null;
+  const color = hit.headshot ? '#facc15' : hit.kill ? '#fb7185' : '#ffffff';
+  return (
+    <div key={hit.id} className='hud-dmg-anchor pointer-events-none'>
+      <div className='hud-dmg' style={{ ...cssVars({ '--hud-total': `${hit.total}s` }), color }}>
+        <span className='hud-dmg-num'>{hit.amount}</span>
+        <span className='hud-dmg-unit'>DMG</span>
+      </div>
     </div>
   );
 });

@@ -144,6 +144,17 @@ export type HitMarker = {
   total: number;
 };
 
+// Floating damage counter: how much HP YOUR hit took off an enemy. One entry
+// per hit event (a spread or blast sums every target it damaged).
+export type HitDamage = {
+  id: number;
+  amount: number;
+  headshot: boolean;
+  kill: boolean;
+  remaining: number;
+  total: number;
+};
+
 // "Gibbed <victim>" floating text when YOU score a kill.
 export type KillConfirm = {
   id: number;
@@ -349,6 +360,7 @@ export type HudState = {
   netJoined: boolean;
   mapSwitchId: number;
   hitMarker: HitMarker | null;
+  hitDamage: HitDamage | null;
   killConfirm: KillConfirm | null;
   killFlash: KillFlash | null;
   damageFlash: number; // 0..1 red "you were hit" vignette intensity (decays)

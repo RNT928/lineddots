@@ -274,6 +274,62 @@
   color: #fcd34d;
 }
 
+/* ── Damage counter ("18 DMG" under the crosshair on each hit) ─────────────
+   Shows how much HP your hit took off an enemy. Pops in, drifts up, fades —
+   once per hit event, keyed on the event id. Reduced motion drops the scale
+   and travel and keeps the fade. */
+.hud-dmg-anchor {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 2.4rem);
+  transform: translateX(-50%);
+}
+.hud-dmg {
+  display: flex;
+  align-items: baseline;
+  gap: 0.2rem;
+  white-space: nowrap;
+  animation: hud-dmg var(--hud-total) linear both;
+  will-change: transform, opacity;
+  text-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.55),
+    0 0 12px rgba(0, 0, 0, 0.5);
+}
+@keyframes hud-dmg {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(calc(1 + 0.35 * var(--hud-motion)));
+    animation-timing-function: var(--hud-ease-out);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    animation-timing-function: linear;
+  }
+  60% {
+    opacity: 1;
+    animation-timing-function: ease-in;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(calc(-12px * var(--hud-motion))) scale(1);
+  }
+}
+.hud-dmg-num {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.55rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.hud-dmg-unit {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  opacity: 0.8;
+}
+
 /* ── Banner (BIG announce) — one orchestrated in/out ──────────────────────
    Title scales in, the bar under it draws 80 ms later, the subtitle rises
    in at 120 ms; the whole block fades out on its pre-scheduled delay. */
