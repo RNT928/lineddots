@@ -144,13 +144,18 @@ export type HitMarker = {
   total: number;
 };
 
-// Floating damage counter: how much HP YOUR hit took off an enemy. One entry
-// per hit event (a spread or blast sums every target it damaged).
+// Floating damage counter: how much HP YOUR hits took off an enemy. It pops at
+// the hit point on the enemy (screen fractions x/y). Repeated hits on the same
+// target add into one counter ("10 DMG" → "20 DMG"); a spread or blast that
+// touches several targets keeps its summed total in one popup.
 export type HitDamage = {
   id: number;
   amount: number;
   headshot: boolean;
   kill: boolean;
+  targetId: string | null; // victim the counter is stacking on (null = several)
+  x: number; // 0..1 across the HUD
+  y: number; // 0..1 down the HUD
   remaining: number;
   total: number;
 };

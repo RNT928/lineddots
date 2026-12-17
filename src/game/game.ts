@@ -27,6 +27,7 @@ import {
   EYE_HEIGHT,
   HIT_MARKER_KILL_DURATION_SEC,
   HIT_DAMAGE_DURATION_SEC,
+  HIT_DAMAGE_STACK_SEC,
   MAX_FOV,
   MIN_FOV,
   KILL_CONFIRM_DURATION_SEC,
@@ -3278,8 +3279,13 @@ export class Game {
             }
             // Show the server-authoritative damage taken off the victim on
             // every hit, including the killing hit (whose feedback otherwise
-            // comes from the kill broadcast).
-            this.showHitDamage(h.damage, h.headshot, h.killed);
+            // comes from the kill broadcast). Newer servers also send the
+            // victim id + world hit point so the counter sits on the enemy.
+            const at =
+              h.x !== undefined && h.y !== undefined && h.z !== undefined
+                ? { x: h.x, y: h.y, z: h.z }
+                : null;
+            this.showHitDamage(h.damage, h.headshot, h.killed, h.target ?? null, at);
             if (h.killed) {
               this.emitHud();
               return; // the authoritative kill broadcast owns the kill feedback
@@ -5056,6 +5062,9 @@ export class Game {
     const bots = this.bots?.bots ?? [];
     let anyKill = false;
     let totalDamage = 0;
+    let hitCount = 0;
+    let hitTargetId: string | null = null;
+    let hitPos: { x: number; y: number; z: number } | null = null;
     for (const bot of bots) {
       if (!bot.state.alive) continue;
       if (bot.isInvulnerable()) continue; // spawn-protected: the blast doesn't land
@@ -5088,7 +5097,17 @@ export class Game {
       const hpBefore = this.botHp.get(bot.state.id) ?? PLAYER_MAX_HP;
       const hpLeft = Math.max(0, hpBefore - damage);
       this.botHp.set(bot.state.id, hpLeft);
-      totalDamage += hpBefore - hpLeft;
+      const dealt = hpBefore - hpLeft;
+      if (dealt > 0) {
+        totalDamage += dealt;
+        hitCount += 1;
+        if (hitCount === 1) {
+          hitTargetId = bot.state.id;
+          hitPos = { x: cx, y: cy + 0.25, z: cz };
+        } else {
+          hitTargetId = null; // several victims: keep the summed popup unstacked
+        }
+      }
       if (hpLeft > 0) continue;
       anyKill = true;
       this.spawnKillEffect(
@@ -5118,7 +5137,7 @@ export class Game {
       this.awardMedals(medals);
     }
     // Blast damage shows its counter even when it only chipped a bot.
-    if (totalDamage > 0) this.showHitDamage(totalDamage, false, anyKill);
+    if (totalDamage > 0) this.showHitDamage(totalDamage, false, anyKill, hitTargetId, hitPos);
     if (!anyKill) {
       if (totalDamage > 0) this.emitHud();
       return;
@@ -5735,6 +5754,9 @@ export class Game {
     let anyHitHeadshot = false;
     let anyKill = false;
     let totalDamage = 0;
+    let hitCount = 0;
+    let hitTargetId: string | null = null;
+    let hitPos: { x: number; y: number; z: number } | null = null;
 
     for (const hit of localHits.values()) {
       const bot = hit.bot;
@@ -5743,7 +5765,17 @@ export class Game {
       const hpBefore = this.botHp.get(bot.state.id) ?? PLAYER_MAX_HP;
       const hpLeft = Math.max(0, hpBefore - hit.damage);
       this.botHp.set(bot.state.id, hpLeft);
-      totalDamage += hpBefore - hpLeft;
+      const dealt = hpBefore - hpLeft;
+      if (dealt > 0) {
+        totalDamage += dealt;
+        hitCount += 1;
+        if (hitCount === 1) {
+          hitTargetId = bot.state.id;
+          hitPos = { x: hit.point.x, y: hit.point.y, z: hit.point.z };
+        } else {
+          hitTargetId = null; // several victims: keep the summed popup unstacked
+        }
+      }
       if (hpLeft > 0) {
         // Chip damage: hit flash + marker, no frag.
         this.audio.hitConfirm(hit.headshot, 0.45);
@@ -5795,7 +5827,7 @@ export class Game {
     }
 
     this.playerShotsHit += 1;
-    this.showHitDamage(totalDamage, anyHitHeadshot, anyKill);
+    this.showHitDamage(totalDamage, anyHitHeadshot, anyKill, hitTargetId, hitPos);
     this.hitMarker = {
       id: this.nextEventId++,
       kind: anyHitHeadshot ? 'headshot' : anyKill ? 'kill' : 'hit',
@@ -6679,19 +6711,47 @@ export class Game {
     };
   }
 
-  // Floating damage counter: how much HP YOUR hit took off an enemy. `amount`
+  // Floating damage counter: how much HP YOUR hits took off an enemy. `amount`
   // is the damage actually applied (a spread or blast sums its targets). The
-  // popup keys off its own event id so the CSS animation runs once per hit.
-  private showHitDamage(amount: number, headshot: boolean, kill: boolean) {
+  // popup sits at the hit point on the enemy. Hits on the same target inside
+  // HIT_DAMAGE_STACK_SEC add into one counter (10 → 20); each hit bumps the id
+  // so the CSS pop replays with the new total.
+  private showHitDamage(
+    amount: number,
+    headshot: boolean,
+    kill: boolean,
+    targetId: string | null = null,
+    worldPos: { x: number; y: number; z: number } | null = null,
+  ) {
     const rounded = Math.round(amount);
     if (rounded <= 0) return;
+    const prev = this.hitDamage;
+    const merge =
+      prev !== null && !prev.kill && targetId !== null && prev.targetId === targetId
+        ? prev
+        : null;
+    const at = worldPos ? this.projectToHud(worldPos) : { x: 0.5, y: 0.58 };
     this.hitDamage = {
       id: this.nextEventId++,
-      amount: rounded,
-      headshot,
-      kill,
-      remaining: HIT_DAMAGE_DURATION_SEC,
+      amount: (merge?.amount ?? 0) + rounded,
+      headshot: merge ? merge.headshot || headshot : headshot,
+      kill: merge ? merge.kill || kill : kill,
+      targetId,
+      x: at.x,
+      y: at.y,
+      remaining: HIT_DAMAGE_STACK_SEC,
       total: HIT_DAMAGE_DURATION_SEC,
+    };
+  }
+
+  // World point → HUD screen fraction (0..1), clamped inside the viewport.
+  // Falls back to just under the crosshair when the point is behind the camera.
+  private projectToHud(p: { x: number; y: number; z: number }): { x: number; y: number } {
+    const v = this.tmpV3.set(p.x, p.y, p.z).project(this.camera);
+    if (v.z < -1 || v.z > 1) return { x: 0.5, y: 0.58 };
+    return {
+      x: Math.min(0.96, Math.max(0.04, v.x * 0.5 + 0.5)),
+      y: Math.min(0.94, Math.max(0.06, 0.5 - v.y * 0.5)),
     };
   }
 

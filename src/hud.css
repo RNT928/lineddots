@@ -274,15 +274,14 @@
   color: #fcd34d;
 }
 
-/* ── Damage counter ("18 DMG" under the crosshair on each hit) ─────────────
-   Shows how much HP your hit took off an enemy. Pops in, drifts up, fades —
-   once per hit event, keyed on the event id. Reduced motion drops the scale
-   and travel and keeps the fade. */
+/* ── Damage counter ("18 DMG" on the enemy you hit) ────────────────────────
+   Shows how much HP your hits took off the enemy. Sits at the hit point on the
+   player (left/top set inline from the projected world point). Pops in, drifts
+   up, fades — keyed on the event id, so a stacked hit replays the pop with the
+   new total. Reduced motion drops the scale and travel and keeps the fade. */
 .hud-dmg-anchor {
   position: absolute;
-  left: 50%;
-  top: calc(50% + 2.4rem);
-  transform: translateX(-50%);
+  transform: translate(-50%, -100%);
 }
 .hud-dmg {
   display: flex;

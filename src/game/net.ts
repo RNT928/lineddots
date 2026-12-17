@@ -281,7 +281,20 @@ type DamageMessage = {
 };
 // Your shot connected (sent to the shooter) — instant hit feedback. A guard
 // (katana parry / riot shield) answers with `blocked: true` and 0 damage.
-type HitMessage = { type: 'hit'; damage: number; headshot: boolean; killed: boolean; blocked?: boolean };
+// `target` + x/y/z (world hit point on the victim) place the damage counter on
+// the enemy you hit; older servers omit them and the client falls back to the
+// crosshair.
+type HitMessage = {
+  type: 'hit';
+  damage: number;
+  headshot: boolean;
+  killed: boolean;
+  blocked?: boolean;
+  target?: string;
+  x?: number;
+  y?: number;
+  z?: number;
+};
 // Your guard broke (shield durability spent) — the HUD shows it and the block
 // is gone for the rest of the life.
 type ShieldMessage = { type: 'shield'; hits: number };
@@ -409,7 +422,16 @@ export type NetEvents = {
     ms: number;
   }) => void; // another player's RPG rocket → fly it + bloom the blast
   onDamage?: (d: { hp: number; amount: number; by?: string; headshot?: boolean }) => void;
-  onHit?: (h: { damage: number; headshot: boolean; killed: boolean; blocked?: boolean }) => void;
+  onHit?: (h: {
+    damage: number;
+    headshot: boolean;
+    killed: boolean;
+    blocked?: boolean;
+    target?: string;
+    x?: number;
+    y?: number;
+    z?: number;
+  }) => void;
   onShield?: (s: { hits: number }) => void; // your shield just took a hit / broke
   onBlocked?: () => void; // your guard stopped an incoming hit
   onHeal?: (hp: number) => void; // your medkit finished (authoritative HP)
@@ -1560,7 +1582,16 @@ export class NetClient {
       return;
     }
     if (msg.type === 'hit') {
-      this.events.onHit?.({ damage: msg.damage, headshot: msg.headshot, killed: msg.killed, blocked: !!msg.blocked });
+      this.events.onHit?.({
+        damage: msg.damage,
+        headshot: msg.headshot,
+        killed: msg.killed,
+        blocked: !!msg.blocked,
+        target: msg.target,
+        x: msg.x,
+        y: msg.y,
+        z: msg.z,
+      });
       return;
     }
     if (msg.type === 'blocked') {

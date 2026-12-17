@@ -680,6 +680,8 @@ export const MAX_TOASTS = 4;
 export const HIT_MARKER_DURATION_SEC = 0.32;
 export const HIT_MARKER_KILL_DURATION_SEC = 0.55;
 export const HIT_DAMAGE_DURATION_SEC = 0.85;
+// How long the counter keeps adding hits on the same target before it resets.
+export const HIT_DAMAGE_STACK_SEC = 2.0;
 export const KILL_CONFIRM_DURATION_SEC = 1.6;
 export const KILLCAM_DURATION_SEC = 2.4;
 

@@ -3110,6 +3110,10 @@ export function attachLinedWs(wss: WebSocketServer) {
             damage,
             headshot: false,
             killed: victim.hp <= 0,
+            target: victim.id,
+            x: victim.pos.x,
+            y: victim.pos.y + PLAYER_HEIGHT * 0.75,
+            z: victim.pos.z,
           });
           if (victim.hp <= 0) killed.push({ victim, headshot: false });
         }
@@ -3200,6 +3204,10 @@ export function attachLinedWs(wss: WebSocketServer) {
             damage,
             headshot: false,
             killed: victim.hp <= 0,
+            target: victim.id,
+            x: victim.pos.x,
+            y: victim.pos.y + PLAYER_HEIGHT * 0.75,
+            z: victim.pos.z,
           });
           if (victim.hp <= 0) killed.push({ victim, headshot: false });
         }
@@ -3346,6 +3354,10 @@ export function attachLinedWs(wss: WebSocketServer) {
         damage: hit.damage,
         headshot: hit.headshot,
         killed: victim.hp <= 0,
+        target: victim.id,
+        x: victim.pos.x,
+        y: victim.pos.y + PLAYER_HEIGHT * 0.75,
+        z: victim.pos.z,
       });
       if (victim.hp <= 0) killed.push({ victim, headshot: hit.headshot });
     }
@@ -3509,6 +3521,10 @@ export function attachLinedWs(wss: WebSocketServer) {
           damage,
           headshot: false,
           killed: victim.hp <= 0,
+          target: victim.id,
+          x: victim.pos.x,
+          y: victim.pos.y + PLAYER_HEIGHT * 0.75,
+          z: victim.pos.z,
         });
         if (victim.hp <= 0) killed.push({ victim, headshot: false });
       }
@@ -3660,7 +3676,16 @@ export function attachLinedWs(wss: WebSocketServer) {
       for (const victim of caught) {
         victim.hp = Math.max(0, victim.hp - PLAYER_MAX_HP);
         sendRaw(victim.socket, { type: 'damage', hp: victim.hp, amount: PLAYER_MAX_HP, by: trap.owner, headshot: false });
-        sendRaw(owner.socket, { type: 'hit', damage: PLAYER_MAX_HP, headshot: false, killed: true });
+        sendRaw(owner.socket, {
+          type: 'hit',
+          damage: PLAYER_MAX_HP,
+          headshot: false,
+          killed: true,
+          target: victim.id,
+          x: victim.pos.x,
+          y: victim.pos.y + PLAYER_HEIGHT * 0.75,
+          z: victim.pos.z,
+        });
         killed.push({ victim, headshot: false });
       }
       scoreKills(owner, room, killed, now, false);
