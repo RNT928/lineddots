@@ -45,38 +45,42 @@ export function PartyPanel({
 
   if (!signedIn) {
     return (
-      <div className='flex flex-1 flex-col items-center justify-center gap-3 px-5 py-8 text-center'>
-        <span className='lb-state-icon'>
-          <IconUsers size={20} />
-        </span>
-        <div className='font-display text-[13px] font-semibold uppercase tracking-[0.1em] text-white/80'>
-          Parties need an account
+      <div className='deck-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-5 text-center'>
+        <div className='m-auto flex flex-col items-center gap-3 py-6'>
+          <span className='lb-state-icon'>
+            <IconUsers size={20} />
+          </span>
+          <div className='font-display text-[13px] font-semibold uppercase tracking-[0.1em] text-white/80'>
+            Parties need an account
+          </div>
+          <p className='max-w-[16rem] font-sans text-[12px] leading-relaxed text-white/50'>
+            Create a free account to start a party, invite friends and start matches together.
+          </p>
+          <DeckButton onClick={onLogin} solid accent='emerald' size='sm' center>
+            Create account / Log in
+          </DeckButton>
         </div>
-        <p className='max-w-[16rem] font-sans text-[12px] leading-relaxed text-white/50'>
-          Create a free account to start a party, invite friends and start matches together.
-        </p>
-        <DeckButton onClick={onLogin} solid accent='emerald' size='sm' center>
-          Create account / Log in
-        </DeckButton>
       </div>
     );
   }
 
   if (!party) {
     return (
-      <div className='flex flex-1 flex-col items-center justify-center gap-3 px-5 py-8 text-center'>
-        <span className='lb-state-icon'>
-          <IconUsers size={20} />
-        </span>
-        <div className='font-display text-[13px] font-semibold uppercase tracking-[0.1em] text-white/80'>
-          No party yet
+      <div className='deck-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-5 text-center'>
+        <div className='m-auto flex flex-col items-center gap-3 py-6'>
+          <span className='lb-state-icon'>
+            <IconUsers size={20} />
+          </span>
+          <div className='font-display text-[13px] font-semibold uppercase tracking-[0.1em] text-white/80'>
+            No party yet
+          </div>
+          <p className='max-w-[16rem] font-sans text-[12px] leading-relaxed text-white/50'>
+            Start a party, invite your friends, then start a match for everyone at once.
+          </p>
+          <DeckButton onClick={onCreate} solid accent='emerald' size='sm' center>
+            Start a party
+          </DeckButton>
         </div>
-        <p className='max-w-[16rem] font-sans text-[12px] leading-relaxed text-white/50'>
-          Start a party, invite your friends, then start a match for everyone at once.
-        </p>
-        <DeckButton onClick={onCreate} solid accent='emerald' size='sm' center>
-          Start a party
-        </DeckButton>
       </div>
     );
   }

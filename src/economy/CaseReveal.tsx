@@ -40,6 +40,7 @@ const PREWARM_CAP_MS = 2600; // never hold the crate longer than this for thumbn
 const SPIN_S = 5.1;
 const CREEP_S = 0.9;
 const SHORT_SPIN_S = 1.0;
+const AUTO_ROLL_MS = 1700; // pause on the landed card before the next auto open
 
 type Phase = 'crate' | 'spin' | 'hold' | 'reveal';
 type CrateState = 'drop' | 'wait' | 'burst' | 'gone';
@@ -110,7 +111,9 @@ export function CaseReveal({
   credits,
   freeRolls,
   againPay,
+  autoRoll = false,
   onAgain,
+  onAutoRoll,
   onEquip,
   onLanded,
   onClose,
@@ -124,7 +127,9 @@ export function CaseReveal({
   credits: number;
   freeRolls: number;
   againPay: CasePay | null; // how "Open another" would pay (null = can't)
+  autoRoll?: boolean; // keep opening the same case automatically
   onAgain: () => void;
+  onAutoRoll?: (on: boolean) => void;
   onEquip: (item: ItemInstanceWire) => void;
   onLanded: () => void;
   onClose: () => void;
@@ -168,6 +173,10 @@ export function CaseReveal({
   const cuePlayed = useRef(false); // the Legendary+ cue already went out during the hold
   const onLandedRef = useRef(onLanded);
   onLandedRef.current = onLanded;
+  const onAgainRef = useRef(onAgain);
+  onAgainRef.current = onAgain;
+  const onAutoRollRef = useRef(onAutoRoll);
+  onAutoRollRef.current = onAutoRoll;
 
   const later = (ms: number, f: () => void) => {
     timers.current.push(window.setTimeout(f, ms));
@@ -360,6 +369,18 @@ export function CaseReveal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Auto roll: once the card is on screen, open the next one by itself.
+  // Pauses while the preview is open and stops when nothing can pay.
+  useEffect(() => {
+    if (phase !== 'reveal' || !autoRoll || previewing) return;
+    if (!againPay) {
+      onAutoRollRef.current?.(false);
+      return;
+    }
+    const t = window.setTimeout(() => onAgainRef.current(), AUTO_ROLL_MS);
+    return () => window.clearTimeout(t);
+  }, [phase, autoRoll, previewing, againPay]);
+
   // The card is in: measure the hero for the FX origin, then move focus in.
   useLayoutEffect(() => {
     if (phase !== 'reveal') return;
@@ -539,6 +560,17 @@ export function CaseReveal({
                 )}
                 <button type='button' className='lk-action lk-action-buy' data-action='open-again' disabled={!againPay} {...sfxProps('none')} onClick={onAgain}>
                   {againText}
+                </button>
+                <button
+                  type='button'
+                  className={`lk-action ${autoRoll ? 'lk-action-done' : 'lk-action-ghost'}`}
+                  data-action='reveal-auto'
+                  aria-pressed={autoRoll}
+                  title='Open this case again and again until you turn it off or run out'
+                  {...sfxProps('uiToggle')}
+                  onClick={() => onAutoRoll?.(!autoRoll)}
+                >
+                  Auto roll · {autoRoll ? 'On' : 'Off'}
                 </button>
                 <button type='button' className='lk-action lk-action-muted' data-action='to-inventory' {...sfxProps('uiClick')} onClick={close}>
                   To inventory

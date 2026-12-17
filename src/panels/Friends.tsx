@@ -36,19 +36,21 @@ export function FriendsPanel({
 
   if (!signedIn) {
     return (
-      <div className='flex flex-1 flex-col items-center justify-center gap-3 px-5 py-8 text-center'>
-        <span className='lb-state-icon'>
-          <IconUsers size={20} />
-        </span>
-        <div className='font-display text-[13px] font-semibold uppercase tracking-[0.1em] text-white/80'>
-          Friends need an account
+      <div className='deck-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-5 text-center'>
+        <div className='m-auto flex flex-col items-center gap-3 py-6'>
+          <span className='lb-state-icon'>
+            <IconUsers size={20} />
+          </span>
+          <div className='font-display text-[13px] font-semibold uppercase tracking-[0.1em] text-white/80'>
+            Friends need an account
+          </div>
+          <p className='max-w-[16rem] font-sans text-[12px] leading-relaxed text-white/50'>
+            Create a free account to add friends, join their lobbies and see who’s on.
+          </p>
+          <DeckButton onClick={onLogin} solid accent='emerald' size='sm' center>
+            Create account / Log in
+          </DeckButton>
         </div>
-        <p className='max-w-[16rem] font-sans text-[12px] leading-relaxed text-white/50'>
-          Create a free account to add friends, join their lobbies and see who’s on.
-        </p>
-        <DeckButton onClick={onLogin} solid accent='emerald' size='sm' center>
-          Create account / Log in
-        </DeckButton>
       </div>
     );
   }

@@ -180,6 +180,7 @@
 }
 .menu-dock .deck-tab {
   font-size: 12px;
+  padding: 0.5rem 0.5rem;
 }
 
 /* ── Shared progression primitives (Progress.tsx) ──────────────────────── */

@@ -166,8 +166,8 @@ export function SocialDock({
   if (!open) return null;
   return (
     <aside aria-label='Lobbies and chat' className='menu-dock clip-deck'>
-      <div className='flex shrink-0 items-center justify-between border-b border-white/10 pl-2 pr-3'>
-        <div role='tablist' aria-label='Social' className='flex'>
+      <div className='flex shrink-0 items-center justify-between gap-2 border-b border-white/10 pl-2 pr-3'>
+        <div role='tablist' aria-label='Social' className='deck-scroll flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'>
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -188,7 +188,7 @@ export function SocialDock({
           onClick={onToggle}
           aria-expanded={open}
           {...sfxProps('uiBack')}
-          className='font-display text-[12px] font-semibold uppercase tracking-[0.08em] text-white/50 transition hover:text-white/85'
+          className='shrink-0 font-display text-[12px] font-semibold uppercase tracking-[0.08em] text-white/50 transition hover:text-white/85'
         >
           Hide
         </button>

@@ -85,6 +85,7 @@ export function CasesTab({
     if (p && canPreview(id)) setPreview(p);
   };
   const [busy, setBusy] = useState(false);
+  const [autoRoll, setAutoRoll] = useState(false);
   const [reveal, setReveal] = useState<{ key: number; caseId: CaseId; res: OpenCaseResp; pay: CasePay } | null>(null);
   // Published rates: the server's effective odds (public call), with the shared
   // contract as a fallback so guests / offline still see rates.
@@ -150,6 +151,7 @@ export function CasesTab({
     setBusy(false);
     opening.current = false;
     if (!r.ok) {
+      setAutoRoll(false);
       toast(reasonText(r), { tone: 'err' });
       if (r.reason === 'insufficient' || r.reason === 'no_rolls') econ.reload();
       if (r.reason === 'daily_used') setDaily({ available: false, nextAt: Date.now() + 60_000 });
@@ -240,6 +242,17 @@ export function CasesTab({
                 >
                   <TicketGlyph size={18} />{' '}
                   {c.premium && !plus ? 'Credits only' : `Free roll · ${econ.freeRolls}`}
+                </button>
+                <button
+                  type='button'
+                  className={`lk-action ${autoRoll ? 'lk-action-done' : 'lk-action-ghost'}`}
+                  data-action='auto-roll-toggle'
+                  aria-pressed={autoRoll}
+                  onClick={() => setAutoRoll((v) => !v)}
+                  {...sfxProps('uiToggle')}
+                  title='Keep opening this case automatically until you stop or run out'
+                >
+                  Auto roll · {autoRoll ? 'On' : 'Off'}
                 </button>
                 {loggedIn && (!c.premium || plus) && (
                   <span className={`ec-daily ${daily.available ? 'is-ready' : 'is-used'}`}>
@@ -382,6 +395,8 @@ export function CasesTab({
           credits={econ.credits}
           freeRolls={econ.freeRolls}
           againPay={againPay}
+          autoRoll={autoRoll}
+          onAutoRoll={setAutoRoll}
           onAgain={() => {
             applyPending();
             if (!againPay) return;
