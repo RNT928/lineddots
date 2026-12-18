@@ -70,6 +70,8 @@ import {
   type UtilityId,
 } from '../src/game/constants';
 import { uniqueHandle } from '../src/game/handles';
+import { JOIN_WINDOW_MS, MATCH_LIMIT_MS } from '../src/game/tournaments';
+import { readyMatches, recordWinner, sendReminders, setMatchRoom } from './tournaments';
 import { grenadeBlast, grenadeVelocity } from '../src/game/grenade';
 import { TRAP_ARM_MS, TRAP_MAX_LIVE, TRAP_PLACE_AHEAD, TRAP_RADIUS } from '../src/game/characters';
 import {
@@ -507,6 +509,7 @@ type Room = {
   // duel room machinery (capacity 2, 1v1 maps + spawns) but ends via Elo update +
   // room dissolve instead of rounds/vote. Kept out of the public lobby list.
   isRanked: boolean;
+  tourney?: { tid: string; round: number; slot: number; a: string; b: string; createdAt: number; startedAt: number };
   capacity: number;
   hostId: ClientId | null;
   members: Set<ClientId>;
@@ -1941,6 +1944,7 @@ export function attachLinedWs(wss: WebSocketServer) {
     if (!record.playerId) assignGuestHandle(room, record);
     room.emptySince = 0;
     room.wasEverOccupied = true;
+    if (room.tourney && room.members.size === 2 && !room.tourney.startedAt) room.tourney.startedAt = Date.now();
     if (!room.hostId) room.hostId = record.id;
     // A match begins the moment a room fills from 1→2: give BOTH players a
     // get-ready warmup (the existing resumeAt shot-freeze) so neither can be
@@ -2153,7 +2157,10 @@ export function attachLinedWs(wss: WebSocketServer) {
     }
     // Duel: a player bailing mid-match forfeits — the lone survivor wins and the
     // map vote opens (size === 1 means the room had 2 and one just left).
-    if (room.mode === 'duel' && !room.isRanked && room.state === 'active' && room.members.size === 1) {
+    if (room.tourney && room.state === 'active' && room.members.size === 1 && room.tourney.startedAt) {
+      const remaining = room.members.values().next().value;
+      if (remaining) finishTourneyMatch(room, remaining, true);
+    } else if (room.mode === 'duel' && !room.isRanked && !room.tourney && room.state === 'active' && room.members.size === 1) {
       const remaining = room.members.values().next().value;
       if (remaining) startVote(room, remaining, null, true);
     }
@@ -2727,6 +2734,73 @@ export function attachLinedWs(wss: WebSocketServer) {
     broadcastRoomList(); // room left the joinable/active set
   };
 
+  const finishTourneyMatch = (room: Room, winnerClientId: ClientId | null, forfeit: boolean) => {
+    const t = room.tourney;
+    if (!t || room.state !== 'active') return;
+    room.state = 'voting';
+    room.vote = null;
+    const winnerPid = (winnerClientId ? clients.get(winnerClientId)?.playerId : '') || t.a;
+    try {
+      recordWinner(t.tid, t.round, t.slot, winnerPid);
+    } catch (err) {
+      console.error('[tournament] result failed', err);
+    }
+    settleRoom(room, winnerClientId, null, forfeit);
+    broadcastRoomList();
+    setTimeout(() => {
+      for (const id of [...room.members]) {
+        const c = clients.get(id);
+        if (!c) continue;
+        sendRaw(c.socket, { type: 'join-failed', reason: 'tournament' });
+        leaveRoom(c);
+      }
+    }, 4000);
+  };
+
+  const tourneyPlayers = (room: Room): Map<string, ClientId> => {
+    const out = new Map<string, ClientId>();
+    for (const id of room.members) {
+      const pid = clients.get(id)?.playerId;
+      if (pid) out.set(pid, id);
+    }
+    return out;
+  };
+
+  const tourneyTimer = setInterval(() => {
+    const now = Date.now();
+    let ready: ReturnType<typeof readyMatches> = [];
+    try {
+      sendReminders(now);
+      ready = readyMatches(now);
+    } catch (err) {
+      console.error('[tournament] tick failed', err);
+      return;
+    }
+    for (const m of ready) {
+      const existing = m.room_id ? rooms.get(m.room_id) : undefined;
+      if (!existing) {
+        const pool = mapPoolForMode('duel');
+        const mapId = pool[Math.floor(Math.random() * pool.length)] ?? DEFAULT_ARENA_ID;
+        const room = createRoom({ name: 'Tournament Match', mode: 'duel', mapId, isPublic: false, capacity: 2, hostId: null });
+        room.tourney = { tid: m.tid, round: m.round, slot: m.slot, a: m.a, b: m.b, createdAt: now, startedAt: 0 };
+        setMatchRoom(m, room.id, room.mapId);
+        continue;
+      }
+      const t = existing.tourney;
+      if (!t || existing.state !== 'active') continue;
+      const here = tourneyPlayers(existing);
+      if (!t.startedAt && here.has(t.a) && here.has(t.b)) t.startedAt = now;
+      if (!t.startedAt && now - t.createdAt > JOIN_WINDOW_MS) {
+        const lone = here.has(t.a) ? here.get(t.a) : here.get(t.b);
+        finishTourneyMatch(existing, lone ?? null, true);
+      } else if (t.startedAt && now - t.startedAt > MATCH_LIMIT_MS) {
+        const fa = clients.get(here.get(t.a) ?? '')?.frags ?? 0;
+        const fb = clients.get(here.get(t.b) ?? '')?.frags ?? 0;
+        finishTourneyMatch(existing, here.get(fb > fa ? t.b : t.a) ?? null, false);
+      }
+    }
+  }, 2000);
+
   // ── Kill scoring ──────────────────────────────────────────────────────
   // Shared by shots, blade swings and frag blasts: a victim at 0 HP is a frag,
   // with progression counters, the kill broadcast, respawn/CTF/LMS handling and
@@ -2843,6 +2917,8 @@ export function attachLinedWs(wss: WebSocketServer) {
         // First team to the frag limit wins; matches always play to the limit.
         if (mine >= TDM_FRAG_LIMIT) startVote(room, null, shooter.team);
       }
+    } else if (room.tourney) {
+      if (shooter.frags >= DUEL_FRAG_LIMIT) finishTourneyMatch(room, shooter.id, false);
     } else if (room.mode === 'duel') {
       // Casual Duel: a single first-to-N 1v1 race (same format as ranked, but it
       // ends in the normal map vote instead of an Elo update + dissolve).
@@ -4502,6 +4578,10 @@ export function attachLinedWs(wss: WebSocketServer) {
             sendRaw(socket, { type: 'join-failed', reason: 'gone' });
             break;
           }
+          if (room.tourney && record.playerId !== room.tourney.a && record.playerId !== room.tourney.b) {
+            sendRaw(socket, { type: 'join-failed', reason: 'full' });
+            break;
+          }
           if (handleSameAccount(record, room)) break; // reclaimed own slot, or 'duplicate'
           if (room.members.size >= room.capacity && !room.members.has(record.id)) {
             sendRaw(socket, { type: 'join-failed', reason: 'full' });
@@ -4577,6 +4657,10 @@ export function attachLinedWs(wss: WebSocketServer) {
           const room = msg.roomId ? rooms.get(msg.roomId) : undefined;
           if (!room) {
             sendRaw(socket, { type: 'join-failed', reason: 'gone' });
+            break;
+          }
+          if (room.tourney && record.playerId !== room.tourney.a && record.playerId !== room.tourney.b) {
+            sendRaw(socket, { type: 'join-failed', reason: 'full' });
             break;
           }
           if (handleSameAccount(record, room)) break; // reclaimed own slot, or 'duplicate'
@@ -5229,6 +5313,7 @@ export function attachLinedWs(wss: WebSocketServer) {
   snapshotTimer.unref?.();
   voteTimer.unref?.();
   rankedTimer.unref?.();
+  tourneyTimer.unref?.();
   sweepTimer.unref?.();
   roomPublishTimer.unref?.();
 
