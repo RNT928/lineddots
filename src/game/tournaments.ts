@@ -1,4 +1,4 @@
-export const SLOTS_UTC = [1, 5, 9, 13, 17];
+export const SLOTS_UTC = [14.5];
 export const DURATION_MS = 60 * 60 * 1000;
 
 export function tournamentsFor(now: number) {
