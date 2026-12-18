@@ -33,6 +33,8 @@ import { sfxProps, toast, useAnyModalOpen } from './deck-core';
 import { StatsModal } from './panels/Stats';
 import { LeaderboardModal } from './panels/Leaderboard';
 import { RankedModal } from './panels/Ranked';
+import { TournamentsModal } from './panels/Tournaments';
+import { useTournamentTeaser } from './useNextTournament';
 import { WeeklyChallengeModal } from './panels/WeeklyChallenge';
 import { AdminModal } from './panels/AdminPanel';
 import { fmtChallengeTime, type WeeklyChallengeMe } from './panels/shared';
@@ -872,6 +874,8 @@ function GameView({
                 ? 'The anti-cheat removed you from that match. Repeated invalid input is not allowed.'
                 : ev.reason === 'banned'
                   ? 'This account has been banned.'
+                  : ev.reason === 'tournament'
+                    ? 'Tournament match finished. Open Tournaments to see the bracket.'
                   : ev.reason === 'staff'
                     ? 'A staff member ended your match.'
                   : ev.reason === 'duplicate'
@@ -3965,6 +3969,7 @@ function Lobby({
   const [invite, setInvite] = useState<{ roomId: string; mapId: string } | null>(null);
   const [searching, setSearching] = useState(false); // quick-match in flight (#26e)
   const [rankedOpen, setRankedOpen] = useState(false);
+  const [tournamentsOpen, setTournamentsOpen] = useState(false);
   const [rankedStatus, setRankedStatus] = useState<RankedStatus | null>(null);
   const [rankedRooms, setRankedRooms] = useState<RankedRoom[]>([]);
   const [weeklyOpen, setWeeklyOpen] = useState(false);
@@ -4279,6 +4284,7 @@ function Lobby({
   };
 
   const online = lobbyStatus === 'open';
+  const tournamentTeaser = useTournamentTeaser(online && !tournamentsOpen);
 
 
   // Live 3D backdrop pauses under any open dialog (it's mostly dimmed out).
@@ -4497,6 +4503,15 @@ function Lobby({
                   delay={4}
                 >
                   Ranked duel
+                </MenuItem>
+                <MenuItem
+                  onClick={() => setTournamentsOpen(true)}
+                  disabled={!online}
+                  accent='amber'
+                  sub={tournamentTeaser}
+                  delay={4}
+                >
+                  Tournaments
                 </MenuItem>
                 <MenuItem onClick={() => setStoryOpen(true)} accent='cyan' sub='Single-player campaign' delay={5}>
                   Story mode
@@ -4800,6 +4815,20 @@ function Lobby({
       )}
       {leaderboardOpen && <LeaderboardModal onClose={() => setLeaderboardOpen(false)} />}
       {updatesOpen && <UpdateLogModal seen={updatesSeenOnOpen} onClose={() => setUpdatesOpen(false)} />}
+      {tournamentsOpen && (
+        <TournamentsModal
+          account={account}
+          onPlay={(roomId, mapId) => {
+            setTournamentsOpen(false);
+            startOnline(roomId, mapId, 'duel');
+          }}
+          onOpenLogin={() => {
+            setTournamentsOpen(false);
+            onOpenLogin();
+          }}
+          onClose={() => setTournamentsOpen(false)}
+        />
+      )}
       {rankedOpen && (
         <RankedModal
           account={account}
