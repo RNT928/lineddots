@@ -1,0 +1,680 @@
+diff --git a/server/index.ts b/server/index.ts
+index 9e3dd1fc..4cce017f 100644
+--- a/server/index.ts
++++ b/server/index.ts
+@@ -125,6 +125,7 @@ const playerRoutes = RUN_PLAYER
+       import('./services/player/leaderboard'),
+       import('./services/player/ranked'),
+       import('./services/player/challenge'),
++      import('./services/player/tournaments'),
+     ])
+   : null;
+ const economyRoutes = RUN_ECONOMY ? await import('./services/economy/economy-routes') : null;
+@@ -283,11 +284,12 @@ if (RUN_API) {
+ // The player's own data: career stats, profile, season, shop, leaderboard, ranked
+ // and the weekly challenge. Reads and writes the store, no live socket state.
+ if (RUN_PLAYER && playerRoutes) {
+-  const [stats, leaderboard, ranked, challenge] = playerRoutes;
++  const [stats, leaderboard, ranked, challenge, tournaments] = playerRoutes;
+   app.use('/api', stats.statsRouter);
+   app.use('/api', leaderboard.leaderboardRouter);
+   app.use('/api', ranked.rankedRouter);
+   app.use('/api', challenge.challengeRouter);
++  app.use('/api', tournaments.tournamentsRouter);
+ }
+ // Credits and items: inventory, cases, inbox, market, trades.
+ if (RUN_ECONOMY && economyRoutes) app.use('/api', economyRoutes.economyRouter);
+diff --git a/server/lined-game.ts b/server/lined-game.ts
+index 5381fa6d..67e732a6 100644
+--- a/server/lined-game.ts
++++ b/server/lined-game.ts
+@@ -70,6 +70,8 @@ import {
+   type UtilityId,
+ } from '../src/game/constants';
+ import { uniqueHandle } from '../src/game/handles';
++import { JOIN_WINDOW_MS, MATCH_LIMIT_MS } from '../src/game/tournaments';
++import { readyMatches, recordWinner, setMatchRoom } from './tournaments';
+ import { grenadeBlast, grenadeVelocity } from '../src/game/grenade';
+ import { TRAP_ARM_MS, TRAP_MAX_LIVE, TRAP_PLACE_AHEAD, TRAP_RADIUS } from '../src/game/characters';
+ import {
+@@ -507,6 +509,7 @@ type Room = {
+   // duel room machinery (capacity 2, 1v1 maps + spawns) but ends via Elo update +
+   // room dissolve instead of rounds/vote. Kept out of the public lobby list.
+   isRanked: boolean;
++  tourney?: { tid: string; round: number; slot: number; a: string; b: string; createdAt: number; startedAt: number };
+   capacity: number;
+   hostId: ClientId | null;
+   members: Set<ClientId>;
+@@ -1941,6 +1944,7 @@ export function attachLinedWs(wss: WebSocketServer) {
+     if (!record.playerId) assignGuestHandle(room, record);
+     room.emptySince = 0;
+     room.wasEverOccupied = true;
++    if (room.tourney && room.members.size === 2 && !room.tourney.startedAt) room.tourney.startedAt = Date.now();
+     if (!room.hostId) room.hostId = record.id;
+     // A match begins the moment a room fills from 1→2: give BOTH players a
+     // get-ready warmup (the existing resumeAt shot-freeze) so neither can be
+@@ -2153,7 +2157,10 @@ export function attachLinedWs(wss: WebSocketServer) {
+     }
+     // Duel: a player bailing mid-match forfeits — the lone survivor wins and the
+     // map vote opens (size === 1 means the room had 2 and one just left).
+-    if (room.mode === 'duel' && !room.isRanked && room.state === 'active' && room.members.size === 1) {
++    if (room.tourney && room.state === 'active' && room.members.size === 1 && room.tourney.startedAt) {
++      const remaining = room.members.values().next().value;
++      if (remaining) finishTourneyMatch(room, remaining, true);
++    } else if (room.mode === 'duel' && !room.isRanked && !room.tourney && room.state === 'active' && room.members.size === 1) {
+       const remaining = room.members.values().next().value;
+       if (remaining) startVote(room, remaining, null, true);
+     }
+@@ -2727,6 +2734,72 @@ export function attachLinedWs(wss: WebSocketServer) {
+     broadcastRoomList(); // room left the joinable/active set
+   };
+ 
++  const finishTourneyMatch = (room: Room, winnerClientId: ClientId | null, forfeit: boolean) => {
++    const t = room.tourney;
++    if (!t || room.state !== 'active') return;
++    room.state = 'voting';
++    room.vote = null;
++    const winnerPid = (winnerClientId ? clients.get(winnerClientId)?.playerId : '') || t.a;
++    try {
++      recordWinner(t.tid, t.round, t.slot, winnerPid);
++    } catch (err) {
++      console.error('[tournament] result failed', err);
++    }
++    settleRoom(room, winnerClientId, null, forfeit);
++    broadcastRoomList();
++    setTimeout(() => {
++      for (const id of [...room.members]) {
++        const c = clients.get(id);
++        if (!c) continue;
++        sendRaw(c.socket, { type: 'join-failed', reason: 'tournament' });
++        leaveRoom(c);
++      }
++    }, 4000);
++  };
++
++  const tourneyPlayers = (room: Room): Map<string, ClientId> => {
++    const out = new Map<string, ClientId>();
++    for (const id of room.members) {
++      const pid = clients.get(id)?.playerId;
++      if (pid) out.set(pid, id);
++    }
++    return out;
++  };
++
++  const tourneyTimer = setInterval(() => {
++    const now = Date.now();
++    let ready: ReturnType<typeof readyMatches> = [];
++    try {
++      ready = readyMatches(now);
++    } catch (err) {
++      console.error('[tournament] tick failed', err);
++      return;
++    }
++    for (const m of ready) {
++      const existing = m.room_id ? rooms.get(m.room_id) : undefined;
++      if (!existing) {
++        const pool = mapPoolForMode('duel');
++        const mapId = pool[Math.floor(Math.random() * pool.length)] ?? DEFAULT_ARENA_ID;
++        const room = createRoom({ name: 'Tournament Match', mode: 'duel', mapId, isPublic: false, capacity: 2, hostId: null });
++        room.tourney = { tid: m.tid, round: m.round, slot: m.slot, a: m.a, b: m.b, createdAt: now, startedAt: 0 };
++        setMatchRoom(m, room.id, room.mapId);
++        continue;
++      }
++      const t = existing.tourney;
++      if (!t || existing.state !== 'active') continue;
++      const here = tourneyPlayers(existing);
++      if (!t.startedAt && here.has(t.a) && here.has(t.b)) t.startedAt = now;
++      if (!t.startedAt && now - t.createdAt > JOIN_WINDOW_MS) {
++        const lone = here.has(t.a) ? here.get(t.a) : here.get(t.b);
++        finishTourneyMatch(existing, lone ?? null, true);
++      } else if (t.startedAt && now - t.startedAt > MATCH_LIMIT_MS) {
++        const fa = clients.get(here.get(t.a) ?? '')?.frags ?? 0;
++        const fb = clients.get(here.get(t.b) ?? '')?.frags ?? 0;
++        finishTourneyMatch(existing, here.get(fb > fa ? t.b : t.a) ?? null, false);
++      }
++    }
++  }, 2000);
++
+   // ── Kill scoring ──────────────────────────────────────────────────────
+   // Shared by shots, blade swings and frag blasts: a victim at 0 HP is a frag,
+   // with progression counters, the kill broadcast, respawn/CTF/LMS handling and
+@@ -2843,6 +2916,8 @@ export function attachLinedWs(wss: WebSocketServer) {
+         // First team to the frag limit wins; matches always play to the limit.
+         if (mine >= TDM_FRAG_LIMIT) startVote(room, null, shooter.team);
+       }
++    } else if (room.tourney) {
++      if (shooter.frags >= DUEL_FRAG_LIMIT) finishTourneyMatch(room, shooter.id, false);
+     } else if (room.mode === 'duel') {
+       // Casual Duel: a single first-to-N 1v1 race (same format as ranked, but it
+       // ends in the normal map vote instead of an Elo update + dissolve).
+@@ -4502,6 +4577,10 @@ export function attachLinedWs(wss: WebSocketServer) {
+             sendRaw(socket, { type: 'join-failed', reason: 'gone' });
+             break;
+           }
++          if (room.tourney && record.playerId !== room.tourney.a && record.playerId !== room.tourney.b) {
++            sendRaw(socket, { type: 'join-failed', reason: 'full' });
++            break;
++          }
+           if (handleSameAccount(record, room)) break; // reclaimed own slot, or 'duplicate'
+           if (room.members.size >= room.capacity && !room.members.has(record.id)) {
+             sendRaw(socket, { type: 'join-failed', reason: 'full' });
+@@ -4579,6 +4658,10 @@ export function attachLinedWs(wss: WebSocketServer) {
+             sendRaw(socket, { type: 'join-failed', reason: 'gone' });
+             break;
+           }
++          if (room.tourney && record.playerId !== room.tourney.a && record.playerId !== room.tourney.b) {
++            sendRaw(socket, { type: 'join-failed', reason: 'full' });
++            break;
++          }
+           if (handleSameAccount(record, room)) break; // reclaimed own slot, or 'duplicate'
+           if (room.members.size >= room.capacity && !room.members.has(record.id)) {
+             sendRaw(socket, { type: 'join-failed', reason: 'full' });
+@@ -5229,6 +5312,7 @@ export function attachLinedWs(wss: WebSocketServer) {
+   snapshotTimer.unref?.();
+   voteTimer.unref?.();
+   rankedTimer.unref?.();
++  tourneyTimer.unref?.();
+   sweepTimer.unref?.();
+   roomPublishTimer.unref?.();
+ 
+diff --git a/server/rewards.ts b/server/rewards.ts
+index bd30942a..e14ed839 100644
+--- a/server/rewards.ts
++++ b/server/rewards.ts
+@@ -184,6 +184,11 @@ function insertMessage(
+   return Number(info.lastInsertRowid);
+ }
+ 
++export function sendPrize(playerId: string, title: string, credits: number, rolls: number, now = Date.now()): void {
++  ensureRewardsSchema();
++  insertMessage(playerId, { kind: 'gift', title, reward: { credits, rolls }, sender: 'Lined Tournaments' }, now);
++}
++
+ // Staff-authored announcement with no attachments. Used for support-ticket
+ // replies; the reward schema is ensured here so a reply can never be lost to a
+ // not-yet-created inbox table on a fresh deployment.
+diff --git a/server/services/player/tournaments.ts b/server/services/player/tournaments.ts
+new file mode 100644
+index 00000000..8d9bb9e4
+--- /dev/null
++++ b/server/services/player/tournaments.ts
+@@ -0,0 +1,33 @@
++import { Router, type Request } from 'express';
++import { findUserById } from '../../db';
++import { accountId } from '../../auth';
++import { RateLimiter } from '../../security';
++import { listTournaments, setEntry } from '../../tournaments';
++
++export const tournamentsRouter = Router();
++
++const writes = new RateLimiter(10, 10_000);
++
++tournamentsRouter.get('/tournaments', (req: Request, res) => {
++  res.setHeader('Cache-Control', 'no-store');
++  res.json({ tournaments: listTournaments(accountId(req)) });
++});
++
++tournamentsRouter.post('/tournaments/:id/:action(join|leave)', (req: Request, res) => {
++  const id = accountId(req);
++  if (!id) {
++    res.status(401).json({ error: 'account_required' });
++    return;
++  }
++  if (!writes.allow(id, Date.now())) {
++    res.status(429).json({ error: 'rate_limited' });
++    return;
++  }
++  const name = findUserById(id)?.username ?? 'Player';
++  const error = setEntry(req.params.id, id, name, req.params.action === 'join');
++  if (error) {
++    res.status(409).json({ error });
++    return;
++  }
++  res.json({ tournaments: listTournaments(id) });
++});
+diff --git a/server/tournaments.ts b/server/tournaments.ts
+new file mode 100644
+index 00000000..4abd326e
+--- /dev/null
++++ b/server/tournaments.ts
+@@ -0,0 +1,186 @@
++import { randomInt } from 'node:crypto';
++import { sqlite } from './sqlite';
++import { sendPrize } from './rewards';
++import {
++  MAX_ENTRANTS,
++  MIN_ENTRANTS,
++  PRIZES,
++  slotId,
++  slotsAround,
++  type TournamentStatus,
++  type TournamentWire,
++} from '../src/game/tournaments';
++
++sqlite.exec(`
++CREATE TABLE IF NOT EXISTS lined_tourneys (
++  id        TEXT PRIMARY KEY,
++  starts_at INTEGER NOT NULL,
++  status    TEXT NOT NULL
++);
++CREATE TABLE IF NOT EXISTS lined_tourney_entries (
++  tid       TEXT NOT NULL,
++  player_id TEXT NOT NULL,
++  name      TEXT NOT NULL,
++  PRIMARY KEY (tid, player_id)
++);
++CREATE TABLE IF NOT EXISTS lined_tourney_matches (
++  tid     TEXT NOT NULL,
++  round   INTEGER NOT NULL,
++  slot    INTEGER NOT NULL,
++  a       TEXT NOT NULL DEFAULT '',
++  b       TEXT NOT NULL DEFAULT '',
++  winner  TEXT NOT NULL DEFAULT '',
++  done    INTEGER NOT NULL DEFAULT 0,
++  room_id TEXT NOT NULL DEFAULT '',
++  map_id  TEXT NOT NULL DEFAULT '',
++  PRIMARY KEY (tid, round, slot)
++);
++`);
++
++export type MatchRow = {
++  tid: string;
++  round: number;
++  slot: number;
++  a: string;
++  b: string;
++  winner: string;
++  done: number;
++  room_id: string;
++  map_id: string;
++};
++type TourneyRow = { id: string; starts_at: number; status: TournamentStatus };
++type EntryRow = { player_id: string; name: string };
++
++const q = (sql: string) => sqlite.prepare(sql);
++
++const ensureSlots = (now: number) => {
++  for (const startsAt of slotsAround(now)) {
++    if (startsAt <= now) continue;
++    q(`INSERT INTO lined_tourneys (id, starts_at, status) VALUES (?, ?, 'open') ON CONFLICT DO NOTHING`).run(slotId(startsAt), startsAt);
++  }
++};
++
++const tourney = (id: string) => q(`SELECT * FROM lined_tourneys WHERE id = ?`).get(id) as TourneyRow | undefined;
++const entriesOf = (tid: string) => q(`SELECT player_id, name FROM lined_tourney_entries WHERE tid = ?`).all(tid) as EntryRow[];
++const matchesOf = (tid: string) => q(`SELECT * FROM lined_tourney_matches WHERE tid = ? ORDER BY round, slot`).all(tid) as MatchRow[];
++
++export function setEntry(tid: unknown, playerId: string, name: string, joining: boolean, now = Date.now()): string {
++  ensureSlots(now);
++  const t = typeof tid === 'string' ? tourney(tid) : undefined;
++  if (!t || t.status !== 'open' || t.starts_at <= now) return 'Sign-up is closed.';
++  if (!joining) {
++    q(`DELETE FROM lined_tourney_entries WHERE tid = ? AND player_id = ?`).run(t.id, playerId);
++    return '';
++  }
++  const entries = entriesOf(t.id);
++  if (entries.some((e) => e.player_id === playerId)) return '';
++  if (entries.length >= MAX_ENTRANTS) return 'This tournament is full.';
++  q(`INSERT INTO lined_tourney_entries (tid, player_id, name) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`).run(t.id, playerId, name);
++  return '';
++}
++
++export function listTournaments(playerId: string, now = Date.now()): TournamentWire[] {
++  ensureSlots(now);
++  return slotsAround(now).flatMap((startsAt) => {
++    const t = tourney(slotId(startsAt));
++    if (!t) return [];
++    const entries = entriesOf(t.id);
++    const names = new Map(entries.map((e) => [e.player_id, e.name]));
++    const name = (id: string) => names.get(id) ?? '';
++    const matches = matchesOf(t.id);
++    const mine = playerId ? matches.find((m) => !m.done && m.room_id && (m.a === playerId || m.b === playerId)) : undefined;
++    const last = matches[matches.length - 1];
++    return [{
++      id: t.id,
++      startsAt: t.starts_at,
++      status: t.status,
++      entrants: entries.length,
++      joined: names.has(playerId),
++      matches: matches.map((m) => ({ round: m.round, slot: m.slot, a: name(m.a), b: name(m.b), winner: name(m.winner) })),
++      champion: t.status === 'done' && last ? name(last.winner) : '',
++      myRoom: mine ? { roomId: mine.room_id, mapId: mine.map_id } : null,
++    }];
++  });
++}
++
++const finishMatch = (tid: string, round: number, slot: number, winner: string): boolean => {
++  const done = q(`UPDATE lined_tourney_matches SET winner = ?, done = 1 WHERE tid = ? AND round = ? AND slot = ? AND done = 0`).run(winner, tid, round, slot);
++  if (!done.changes) return false;
++  const column = slot % 2 === 0 ? 'a' : 'b';
++  q(`UPDATE lined_tourney_matches SET ${column} = ? WHERE tid = ? AND round = ? AND slot = ?`).run(winner, tid, round + 1, Math.floor(slot / 2));
++  return true;
++};
++
++const advance = (tid: string) => {
++  for (;;) {
++    const all = matchesOf(tid);
++    const m = all.find((x) => {
++      if (x.done || (x.a && x.b)) return false;
++      const feeders = all.filter((f) => f.round === x.round - 1 && Math.floor(f.slot / 2) === x.slot);
++      return feeders.every((f) => f.done);
++    });
++    if (!m) return;
++    finishMatch(tid, m.round, m.slot, m.a || m.b);
++  }
++};
++
++const payOut = (tid: string) => {
++  const all = matchesOf(tid);
++  const final = all[all.length - 1];
++  if (!final?.done) return;
++  const claimed = q(`UPDATE lined_tourneys SET status = 'done' WHERE id = ? AND status = 'live'`).run(tid);
++  if (!claimed.changes) return;
++  const loser = (m: MatchRow) => (m.winner === m.a ? m.b : m.a);
++  if (final.winner) sendPrize(final.winner, 'Tournament champion', PRIZES.champion, 1);
++  if (final.winner && loser(final)) sendPrize(loser(final), 'Tournament runner-up', PRIZES.runnerUp, 0);
++  for (const m of all.filter((x) => x.round === final.round - 1)) {
++    if (m.winner && loser(m)) sendPrize(loser(m), 'Tournament semifinalist', PRIZES.semifinal, 0);
++  }
++};
++
++const start = (tid: string) => {
++  const ids = entriesOf(tid).map((e) => e.player_id);
++  if (ids.length < MIN_ENTRANTS) {
++    q(`UPDATE lined_tourneys SET status = 'cancelled' WHERE id = ?`).run(tid);
++    return;
++  }
++  for (let i = ids.length - 1; i > 0; i--) {
++    const j = randomInt(i + 1);
++    [ids[i], ids[j]] = [ids[j], ids[i]];
++  }
++  let size = 2;
++  while (size < ids.length) size *= 2;
++  const byes = size - ids.length;
++  const insert = q(`INSERT INTO lined_tourney_matches (tid, round, slot, a, b) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`);
++  let next = 0;
++  for (let slot = 0; slot < size / 2; slot++) {
++    const a = ids[next++] ?? '';
++    const b = slot < byes ? '' : (ids[next++] ?? '');
++    insert.run(tid, 0, slot, a, b);
++  }
++  for (let round = 1, count = size / 4; count >= 1; round++, count /= 2) {
++    for (let slot = 0; slot < count; slot++) insert.run(tid, round, slot, '', '');
++  }
++  q(`UPDATE lined_tourneys SET status = 'live' WHERE id = ?`).run(tid);
++  advance(tid);
++};
++
++export function recordWinner(tid: string, round: number, slot: number, winner: string): void {
++  if (!finishMatch(tid, round, slot, winner)) return;
++  advance(tid);
++  payOut(tid);
++}
++
++export function setMatchRoom(m: MatchRow, roomId: string, mapId: string): void {
++  q(`UPDATE lined_tourney_matches SET room_id = ?, map_id = ? WHERE tid = ? AND round = ? AND slot = ?`).run(roomId, mapId, m.tid, m.round, m.slot);
++}
++
++export function readyMatches(now = Date.now()): MatchRow[] {
++  ensureSlots(now);
++  const due = q(`SELECT * FROM lined_tourneys WHERE status = 'open' AND starts_at <= ?`).all(now) as TourneyRow[];
++  for (const t of due) start(t.id);
++  return q(
++    `SELECT m.* FROM lined_tourney_matches m JOIN lined_tourneys t ON t.id = m.tid
++     WHERE t.status = 'live' AND m.done = 0 AND m.a != '' AND m.b != ''`,
++  ).all() as MatchRow[];
++}
+diff --git a/src/LinedClient.tsx b/src/LinedClient.tsx
+index e2c99a77..018d0589 100644
+--- a/src/LinedClient.tsx
++++ b/src/LinedClient.tsx
+@@ -33,6 +33,7 @@ import { sfxProps, toast, useAnyModalOpen } from './deck-core';
+ import { StatsModal } from './panels/Stats';
+ import { LeaderboardModal } from './panels/Leaderboard';
+ import { RankedModal } from './panels/Ranked';
++import { TournamentsModal } from './panels/Tournaments';
+ import { WeeklyChallengeModal } from './panels/WeeklyChallenge';
+ import { AdminModal } from './panels/AdminPanel';
+ import { fmtChallengeTime, type WeeklyChallengeMe } from './panels/shared';
+@@ -872,6 +873,8 @@ function GameView({
+                 ? 'The anti-cheat removed you from that match. Repeated invalid input is not allowed.'
+                 : ev.reason === 'banned'
+                   ? 'This account has been banned.'
++                  : ev.reason === 'tournament'
++                    ? 'Tournament match finished. Open Tournaments to see the bracket.'
+                   : ev.reason === 'staff'
+                     ? 'A staff member ended your match.'
+                   : ev.reason === 'duplicate'
+@@ -3965,6 +3968,7 @@ function Lobby({
+   const [invite, setInvite] = useState<{ roomId: string; mapId: string } | null>(null);
+   const [searching, setSearching] = useState(false); // quick-match in flight (#26e)
+   const [rankedOpen, setRankedOpen] = useState(false);
++  const [tournamentsOpen, setTournamentsOpen] = useState(false);
+   const [rankedStatus, setRankedStatus] = useState<RankedStatus | null>(null);
+   const [rankedRooms, setRankedRooms] = useState<RankedRoom[]>([]);
+   const [weeklyOpen, setWeeklyOpen] = useState(false);
+@@ -4498,6 +4502,15 @@ function Lobby({
+                 >
+                   Ranked duel
+                 </MenuItem>
++                <MenuItem
++                  onClick={() => setTournamentsOpen(true)}
++                  disabled={!online}
++                  accent='amber'
++                  sub='5 daily, win rewards'
++                  delay={4}
++                >
++                  Tournaments
++                </MenuItem>
+                 <MenuItem onClick={() => setStoryOpen(true)} accent='cyan' sub='Single-player campaign' delay={5}>
+                   Story mode
+                 </MenuItem>
+@@ -4800,6 +4813,20 @@ function Lobby({
+       )}
+       {leaderboardOpen && <LeaderboardModal onClose={() => setLeaderboardOpen(false)} />}
+       {updatesOpen && <UpdateLogModal seen={updatesSeenOnOpen} onClose={() => setUpdatesOpen(false)} />}
++      {tournamentsOpen && (
++        <TournamentsModal
++          account={account}
++          onPlay={(roomId, mapId) => {
++            setTournamentsOpen(false);
++            startOnline(roomId, mapId, 'duel');
++          }}
++          onOpenLogin={() => {
++            setTournamentsOpen(false);
++            onOpenLogin();
++          }}
++          onClose={() => setTournamentsOpen(false)}
++        />
++      )}
+       {rankedOpen && (
+         <RankedModal
+           account={account}
+diff --git a/src/backend.ts b/src/backend.ts
+index 9bd0d443..38848f9f 100644
+--- a/src/backend.ts
++++ b/src/backend.ts
+@@ -62,6 +62,7 @@ const ROUTES: { root: string; origin: string }[] = [
+   { root: '/api/challenge', origin: playerOrigin },
+   { root: '/api/leaderboard', origin: playerOrigin },
+   { root: '/api/ranked', origin: playerOrigin },
++  { root: '/api/tournaments', origin: playerOrigin },
+   { root: '/api/inventory', origin: economyOrigin },
+   { root: '/api/cases', origin: economyOrigin },
+   { root: '/api/inbox', origin: economyOrigin },
+diff --git a/src/game/tournaments.ts b/src/game/tournaments.ts
+new file mode 100644
+index 00000000..5aa42bfc
+--- /dev/null
++++ b/src/game/tournaments.ts
+@@ -0,0 +1,30 @@
++export const SLOTS_UTC = [1, 5, 9, 13, 17];
++export const MAX_ENTRANTS = 16;
++export const MIN_ENTRANTS = 4;
++export const JOIN_WINDOW_MS = 90_000;
++export const MATCH_LIMIT_MS = 10 * 60_000;
++export const PRIZES = { champion: 1500, runnerUp: 750, semifinal: 300 } as const;
++
++export type TournamentStatus = 'open' | 'live' | 'done' | 'cancelled';
++export type TournamentMatch = { round: number; slot: number; a: string; b: string; winner: string };
++export type TournamentWire = {
++  id: string;
++  startsAt: number;
++  status: TournamentStatus;
++  entrants: number;
++  joined: boolean;
++  matches: TournamentMatch[];
++  champion: string;
++  myRoom: { roomId: string; mapId: string } | null;
++};
++
++const DAY_MS = 86_400_000;
++
++export const slotId = (startsAt: number) => `t-${startsAt}`;
++
++export function slotsAround(now: number): number[] {
++  const today = now - (now % DAY_MS);
++  const all = [-1, 0, 1].flatMap((d) => SLOTS_UTC.map((h) => today + d * DAY_MS + h * 3_600_000));
++  const next = all.findIndex((t) => t > now);
++  return all.slice(Math.max(0, next - 2), next + 5);
++}
+diff --git a/src/panels/Tournaments.tsx b/src/panels/Tournaments.tsx
+new file mode 100644
+index 00000000..a69b7e40
+--- /dev/null
++++ b/src/panels/Tournaments.tsx
+@@ -0,0 +1,134 @@
++import { useCallback, useEffect, useState } from 'react';
++import { apiFetch } from '../backend';
++import type { Account } from '../auth';
++import { DeckButton, ModalShell } from '../deck';
++import { MIN_ENTRANTS, PRIZES, type TournamentWire } from '../game/tournaments';
++
++const fmtTime = (ms: number) =>
++  new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
++const roundName = (round: number, rounds: number) =>
++  round === rounds - 1 ? 'Final' : round === rounds - 2 ? 'Semifinals' : `Round ${round + 1}`;
++
++function Bracket({ t }: { t: TournamentWire }) {
++  const rounds = t.matches.reduce((n, m) => Math.max(n, m.round + 1), 0);
++  return (
++    <div className='flex gap-4 overflow-x-auto pt-2'>
++      {Array.from({ length: rounds }, (_, round) => (
++        <div key={round} className='flex min-w-[130px] flex-col gap-2'>
++          <div className='deck-label'>{roundName(round, rounds)}</div>
++          {t.matches
++            .filter((m) => m.round === round)
++            .map((m) => (
++              <div key={m.slot} className='rounded border border-white/10 bg-white/5 px-2 py-1 font-sans text-[12px]'>
++                {[m.a, m.b].map((n, i) => (
++                  <div key={i} className={n && n === m.winner ? 'font-bold text-emerald-300' : 'text-white/70'}>
++                    {n || '—'}
++                  </div>
++                ))}
++              </div>
++            ))}
++        </div>
++      ))}
++    </div>
++  );
++}
++
++export function TournamentsModal({
++  account,
++  onPlay,
++  onOpenLogin,
++  onClose,
++}: {
++  account: Account;
++  onPlay: (roomId: string, mapId: string) => void;
++  onOpenLogin: () => void;
++  onClose: () => void;
++}) {
++  const [list, setList] = useState<TournamentWire[] | null>(null);
++  const [error, setError] = useState('');
++  const [open, setOpen] = useState('');
++  const [now, setNow] = useState(Date.now());
++
++  const load = useCallback(async () => {
++    try {
++      const r = await apiFetch('/api/tournaments');
++      if (r.ok) setList(((await r.json()) as { tournaments: TournamentWire[] }).tournaments);
++    } catch {
++      setError('Could not reach the tournament server.');
++    }
++  }, []);
++
++  useEffect(() => {
++    void load();
++    const poll = setInterval(() => void load(), 3000);
++    const tick = setInterval(() => setNow(Date.now()), 1000);
++    return () => {
++      clearInterval(poll);
++      clearInterval(tick);
++    };
++  }, [load]);
++
++  const act = async (id: string, action: 'join' | 'leave') => {
++    setError('');
++    const r = await apiFetch(`/api/tournaments/${id}/${action}`, { method: 'POST' });
++    const body = (await r.json()) as { tournaments?: TournamentWire[]; error?: string };
++    if (!r.ok) setError(body.error === 'account_required' ? 'Log in to enter.' : (body.error ?? 'Something went wrong.'));
++    else if (body.tournaments) setList(body.tournaments);
++  };
++
++  const mine = list?.find((t) => t.myRoom);
++
++  return (
++    <ModalShell title='Tournaments' tone='emerald' size='xl' onClose={onClose} bodyClassName='gap-3' scroll>
++      <p className='font-sans text-[12px] text-white/60'>
++        Five single-elimination 1v1 tournaments a day. Minimum {MIN_ENTRANTS} players. Champion {PRIZES.champion} credits
++        + 1 free roll, runner-up {PRIZES.runnerUp}, semifinalists {PRIZES.semifinal}. Prizes arrive in your inbox.
++      </p>
++      {!account && (
++        <DeckButton onClick={onOpenLogin} solid accent='emerald' center>
++          Log in to enter
++        </DeckButton>
++      )}
++      {mine?.myRoom && (
++        <DeckButton solid accent='emerald' center onClick={() => onPlay(mine.myRoom!.roomId, mine.myRoom!.mapId)}>
++          Your match is ready — play now
++        </DeckButton>
++      )}
++      {error && <div className='font-sans text-[12px] text-red-300'>{error}</div>}
++      {!list && <div className='font-sans text-[12px] text-white/50'>Loading…</div>}
++      {list?.map((t) => {
++        const wait = Math.max(0, t.startsAt - now);
++        return (
++          <div key={t.id} className='rounded border border-white/10 bg-white/5 p-3'>
++            <div className='flex flex-wrap items-center justify-between gap-2'>
++              <div>
++                <div className='font-display text-sm font-bold text-white'>{fmtTime(t.startsAt)}</div>
++                <div className='font-sans text-[12px] text-white/60'>
++                  {t.status === 'open' &&
++                    `Starts in ${Math.floor(wait / 3_600_000)}h ${Math.floor((wait % 3_600_000) / 60_000)}m ${Math.floor((wait % 60_000) / 1000)}s`}
++                  {t.status === 'live' && 'In progress'}
++                  {t.status === 'done' && `Champion: ${t.champion || '—'}`}
++                  {t.status === 'cancelled' && 'Cancelled — not enough players'}
++                  {` · ${t.entrants} entered`}
++                </div>
++              </div>
++              <div className='flex gap-2'>
++                {t.status === 'open' && account && (
++                  <DeckButton accent='emerald' solid={!t.joined} onClick={() => void act(t.id, t.joined ? 'leave' : 'join')}>
++                    {t.joined ? 'Leave' : 'Enter'}
++                  </DeckButton>
++                )}
++                {t.matches.length > 0 && (
++                  <DeckButton accent='cyan' onClick={() => setOpen(open === t.id ? '' : t.id)}>
++                    Bracket
++                  </DeckButton>
++                )}
++              </div>
++            </div>
++            {open === t.id && <Bracket t={t} />}
++          </div>
++        );
++      })}
++    </ModalShell>
++  );
++}
